@@ -1,0 +1,161 @@
+# CrustAgent — QUICKSTART.md
+
+> Get **CrustAgent** built, running, and pair-programming on your machine in minutes.  
+> **Target:** `v0.0.0.1` MVP (Tauri 2.0 + Rust + React/TypeScript).  
+> **Related Docs:** [README.md](./README.md) · [PHILOSOPHY.md](./PHILOSOPHY.md) · [INTENT.md](./INTENT.md) · [ARCHITECTURE.md](./ARCHITECTURE.md)
+
+---
+
+## 1. Prerequisites
+
+| Dependency | Requirement | Notes |
+| :--- | :--- | :--- |
+| **Rust Toolchain** | `rustc` + `cargo` (stable) | Install via [rustup.rs](https://rustup.rs) |
+| **Node.js** | Node `20+` & `npm` | Used to build the React/Vite WebView frontend |
+| **OpenRouter API Key** | `sk-or-v1-...` | Create at [openrouter.ai/keys](https://openrouter.ai/keys) |
+
+### OS System Dependencies (Tauri 2.0 + OS Keyring)
+
+#### Linux (Debian / Ubuntu)
+```bash
+sudo apt-get update && sudo apt-get install -y \
+  build-essential \
+  pkg-config \
+  libwebkit2gtk-4.1-dev \
+  libgtk-3-dev \
+  libayatana-appindicator3-dev \
+  librsvg2-dev
+```
+*(Note: CrustAgent uses pure-Rust `rustls`, bundled SQLite, and pure-Rust D-Bus Secret Service `keyring`, so `libssl-dev` and `libsecret-1-dev` C headers are not required—only a running Secret Service daemon such as `gnome-keyring` or `kwallet` at runtime.)*
+
+#### macOS
+```bash
+xcode-select --install
+```
+*(Uses macOS Keychain natively—no extra keyring packages required.)*
+
+#### Windows
+- Install **Microsoft C++ Build Tools** (Visual Studio Installer) and ensure **WebView2** is present (pre-installed on Windows 11).
+- *(Uses Windows Credential Manager natively.)*
+
+---
+
+## 2. Run from Source
+
+```bash
+# 1. Enter the CrustAgent repository
+cd CrustAgent
+
+# 2. Install frontend dependencies
+npm install
+
+# 3. Launch in desktop development mode (Rust backend + Vite WebView hot-reload)
+npm run tauri dev
+```
+
+### Build a Production Desktop Binary
+```bash
+npm run tauri build
+```
+
+### Run Local Verification Checks
+```bash
+# Frontend type-check & production bundle
+npm run build
+
+# Full Rust workspace tests (core engine + integration tests + Tauri check)
+cargo test --workspace
+
+# Fast headless core-engine-only test loop (no GTK/WebKit link needed)
+cargo test -p crustagent-core
+```
+
+---
+
+## 3. First-Boot Walkthrough
+
+```mermaid
+flowchart LR
+    S1["1. Open Settings<br/>Save OpenRouter Key"] --> S2["2. Add Workspace<br/>Folder or Worktree"]
+    S2 --> S3["3. Pair Program<br/>Stream + Tool Gates"]
+    S3 --> S4["4. Right Panel<br/>Artifacts &amp; Brain"]
+    S4 --> S5["5. Loop Hygiene<br/>Nudges &amp; Compaction"]
+
+    style S1 fill:#0f172a,stroke:#38bdf8,color:#f8fafc
+    style S2 fill:#1e1b4b,stroke:#a78bfa,color:#f8fafc
+    style S3 fill:#064e3b,stroke:#34d399,color:#f8fafc
+    style S4 fill:#451a03,stroke:#fbbf24,color:#f8fafc
+    style S5 fill:#1e293b,stroke:#94a3b8,color:#f8fafc
+```
+
+### Step 1 — Connect OpenRouter (OWASP Keyring)
+1. Open **Settings** from the bottom of the Left Sidebar.
+2. Paste your OpenRouter API key (`sk-or-v1-...`) and click **Save**.
+   - The key is stored directly in your OS credential store via Rust and **never returned to the UI** (you will only see a masked status like `sk-or-...a1b2`).
+3. Click **Sync Models**, pick your default model (check context length and tool-use badge), and choose your default permission mode (**Secure** recommended to start).
+4. All requests are attributed to **CrustAgent** automatically in your OpenRouter activity panel.
+
+### Step 2 — Add a Project (or Git Worktree)
+1. Click **+ Add Project** in the Left Sidebar and select a local folder (a standard Git repo, a **Git worktree**, or any plain project folder).
+2. *(Optional)* Open **Project Settings** on that workspace to:
+   - Override **Secure** vs. **Turbo** mode for just this project.
+   - Explicitly add **Allowed External Directories** if the agent needs read/write access to a sibling folder outside the workspace root.
+
+### Step 3 — Start the Core Loop
+1. Click **New Chat** in the Left Sidebar and give CrustAgent a real task.
+2. In the **Center Pane**, you will see:
+   - Collapsible **Thinking / Reasoning** blocks.
+   - Clean tool activity cards (`toolSummary` / `toolAction`).
+   - Inline **Permission Gate** cards whenever a terminal command runs in Secure mode, a tool touches a path outside your workspace + allowed dirs, or the **Hard Safety Floor** triggers:
+     - **Allow Once** — runs this single call.
+     - **Always Allow Prefix** — saves a safe command prefix rule (injection-guarded against `&&`, `;`, `|`, `$(...)`, backticks).
+     - **Deny** — refuses execution and returns your reason to the model so it can adapt.
+3. Click **Stop** at any time to abort streaming or terminate a running terminal command cleanly.
+
+### Step 4 — Inspect Artifacts & Your Living Brain
+Open the **Right Side Panel** to switch between:
+- **Artifacts:** Live-rendered Markdown, GFM tables, syntax-highlighted code, diffs, and Mermaid diagrams produced during the conversation.
+- **Brain Inspector:** Live view of:
+  - **Project Story** (`myStory.md`) — the active present-tense trail for the current workspace.
+  - **Global Promoted Memory** (`global/promoted.md`) — durable habits and preferences carried across all projects.
+
+### Step 5 — Nudges & Compaction
+- **Built-in Nudges** fire automatically on turn/step cadences to keep `myStory.md` truthful, trigger reflection, promote durable patterns, and hard-delete stale noise.
+- Add your own **Custom Nudges** in **Settings → Nudges** (prompt + cadence by turns or tool calls).
+- Watch the **Context Meter** in the Center Pane: compaction triggers automatically around `75%–80%` (running a Story Flush first), or click **Compact Now** at any milestone.
+
+---
+
+## 4. Where Your Data Lives
+
+CrustAgent keeps all runtime state cleanly outside your repositories under `~/.crustagent/brain/`:
+
+```text
+~/.crustagent/
+└── brain/
+    ├── crustagent.db                        # SQLite DB (workspaces, chats, messages, rules, nudges)
+    ├── global/
+    │   └── promoted.md                      # Tier 2: Global promoted habits & preferences
+    ├── projects/
+    │   └── <project-id>/
+    │       └── myStory.md                   # Tier 1: Per-project active working story
+    └── conversations/
+        └── <conversation-id>/
+            └── artifacts/                   # Saved Markdown artifacts per conversation
+```
+
+> **Security Note:** Your OpenRouter API key is **never** written to `~/.crustagent/brain/`, SQLite, logs, or frontend storage. It lives exclusively in your OS credential store.
+
+---
+
+## 5. Quick Troubleshooting
+
+- **Linux: Keyring unavailable / unlock prompt fails**  
+  Ensure a Secret Service daemon (`gnome-keyring-daemon` or `kwalletd`) is running in your desktop session.
+- **Linux: Blank or flickering WebView on Wayland / NVIDIA**  
+  Launch with WebKitGTK DMABUF disabled:
+  ```bash
+  WEBKIT_DISABLE_DMABUF_RENDERER=1 npm run tauri dev
+  ```
+- **Model does not invoke tools**  
+  Open **Settings → Models** and verify the selected OpenRouter model displays the **Tool Use** capability badge.

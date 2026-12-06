@@ -1,0 +1,399 @@
+import { create } from 'zustand';
+import { formatIpcError, ipc } from '../lib/ipc';
+import { StreamDeltaBuffer, type BufferedDeltas } from '../lib/streamBuffer';
+import type {
+  CompactionCheckpointRecord,
+  ConversationDetail,
+  GateDecision,
+  HarnessEvent,
+  IpcError,
+  MessageRecord,
+  PendingGateSnapshot,
+  ToolRunRecord,
+} from '../lib/types';
+
+export interface LiveToolCard {
+  toolRunId: string;
+  toolName: string;
+  toolSummary: string;
+  toolAction: string;
+  argsPreview: string;
+  outputStream: string;
+  resultJson: string | null;
+  status: string;
+  durationMs: number | null;
+}
+
+export interface LiveTurnState {
+  turnId: string;
+  modelId: string;
+  lastSeq: number;
+  reasoning: string;
+  text: string;
+  tools: LiveToolCard[];
+}
+
+export interface UsageState {
+  totalTokens: number;
+  contextLimit: number;
+  isEstimate: boolean;
+}
+
+export interface NudgeBanner {
+  summary: string;
+  kind: string;
+}
+
+interface ChatStreamState {
+  detailsByConv: Record<string, ConversationDetail>;
+  liveTurnsByConv: Record<string, LiveTurnState>;
+  pendingGatesByConv: Record<string, PendingGateSnapshot[]>;
+  usageByConv: Record<string, UsageState>;
+  nudgeByConv: Record<string, NudgeBanner | null>;
+  compactingByConv: Record<string, string | null>;
+  errorByConv: Record<string, IpcError | null>;
+  selectionSeq: number;
+
+  hydrateConversation: (convId: string) => Promise<void>;
+  applyBufferedDeltas: (batch: BufferedDeltas[]) => void;
+  handleEvent: (ev: HarnessEvent, onArtifact: (convId: string) => void, onBrain: (wsId: string) => void, onRefreshConvs: () => void) => void;
+  dismissNudge: (convId: string) => void;
+  clearError: (convId: string) => void;
+  updateConversationRecord: (conv: ConversationDetail['conversation']) => void;
+  resolveGate: (convId: string, gateId: string, decision: GateDecision) => Promise<void>;
+}
+
+let deltaBuffer: StreamDeltaBuffer | null = null;
+
+export function getDeltaBuffer(): StreamDeltaBuffer {
+  if (!deltaBuffer) {
+    deltaBuffer = new StreamDeltaBuffer((batch) => {
+      useChatStreamStore.getState().applyBufferedDeltas(batch);
+    });
+  }
+  return deltaBuffer;
+}
+
+export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
+  detailsByConv: {},
+  liveTurnsByConv: {},
+  pendingGatesByConv: {},
+  usageByConv: {},
+  nudgeByConv: {},
+  compactingByConv: {},
+  errorByConv: {},
+  selectionSeq: 0,
+
+  hydrateConversation: async (convId) => {
+    const reqId = get().selectionSeq + 1;
+    set({ selectionSeq: reqId });
+    try {
+      const detail = await ipc.getConversationDetail(convId);
+      if (get().selectionSeq !== reqId) return;
+
+      const lastAsst = [...detail.messages]
+        .reverse()
+        .find((m) => m.role === 'assistant' && m.prompt_tokens !== null);
+      const totalTokens = lastAsst
+        ? (lastAsst.prompt_tokens ?? 0) + (lastAsst.completion_tokens ?? 0)
+        : 0;
+
+      set((s) => {
+        const nextLive = { ...s.liveTurnsByConv };
+        if (detail.active_turn) {
+          nextLive[convId] = {
+            turnId: detail.active_turn.turn_id,
+            modelId: detail.active_turn.model_id,
+            lastSeq: detail.active_turn.last_seq,
+            reasoning: detail.active_turn.reasoning,
+            text: detail.active_turn.text,
+            tools: s.liveTurnsByConv[convId]?.tools ?? [],
+          };
+        } else {
+          delete nextLive[convId];
+        }
+        return {
+          detailsByConv: { ...s.detailsByConv, [convId]: detail },
+          liveTurnsByConv: nextLive,
+          pendingGatesByConv: { ...s.pendingGatesByConv, [convId]: detail.pending_gates },
+          usageByConv: {
+            ...s.usageByConv,
+            [convId]: {
+              totalTokens,
+              contextLimit: detail.context_limit,
+              isEstimate: totalTokens === 0,
+            },
+          },
+        };
+      });
+    } catch (e) {
+      set((s) => ({
+        errorByConv: {
+          ...s.errorByConv,
+          [convId]: { code: 'LOAD_ERROR', message: formatIpcError(e), retryable: true },
+        },
+      }));
+    }
+  },
+
+  applyBufferedDeltas: (batch) => {
+    set((s) => {
+      const nextLive = { ...s.liveTurnsByConv };
+      for (const item of batch) {
+        const cur = nextLive[item.conversationId];
+        if (!cur || cur.turnId !== item.turnId || item.lastSeq <= cur.lastSeq) continue;
+        const nextTools = cur.tools.map((t) =>
+          item.toolOutput[t.toolRunId]
+            ? { ...t, outputStream: t.outputStream + item.toolOutput[t.toolRunId] }
+            : t,
+        );
+        nextLive[item.conversationId] = {
+          ...cur,
+          lastSeq: item.lastSeq,
+          text: cur.text + item.text,
+          reasoning: cur.reasoning + item.reasoning,
+          tools: nextTools,
+        };
+      }
+      return { liveTurnsByConv: nextLive };
+    });
+  },
+
+  handleEvent: (ev, onArtifact, onBrain, onRefreshConvs) => {
+    const buf = getDeltaBuffer();
+    if (ev.type === 'text_delta') {
+      buf.pushText(ev.conversation_id, ev.turn_id, ev.seq, ev.delta);
+      return;
+    }
+    if (ev.type === 'reasoning_delta') {
+      buf.pushReasoning(ev.conversation_id, ev.turn_id, ev.seq, ev.delta);
+      return;
+    }
+    if (ev.type === 'tool_call_output_delta') {
+      buf.pushToolOutput(ev.conversation_id, ev.turn_id, ev.seq, ev.tool_run_id, ev.chunk);
+      return;
+    }
+
+    // Flush pending deltas BEFORE applying any control event
+    buf.flushNow();
+
+    switch (ev.type) {
+      case 'turn_started':
+        set((s) => ({
+          errorByConv: { ...s.errorByConv, [ev.conversation_id]: null },
+          liveTurnsByConv: {
+            ...s.liveTurnsByConv,
+            [ev.conversation_id]: {
+              turnId: ev.turn_id,
+              modelId: ev.model_id,
+              lastSeq: ev.seq,
+              reasoning: '',
+              text: '',
+              tools: [],
+            },
+          },
+        }));
+        onRefreshConvs();
+        break;
+
+      case 'tool_call_started':
+        set((s) => {
+          const cur = s.liveTurnsByConv[ev.conversation_id];
+          if (!cur || ev.seq <= cur.lastSeq) return s;
+          return {
+            liveTurnsByConv: {
+              ...s.liveTurnsByConv,
+              [ev.conversation_id]: {
+                ...cur,
+                lastSeq: ev.seq,
+                tools: [
+                  ...cur.tools,
+                  {
+                    toolRunId: ev.tool_run_id,
+                    toolName: ev.tool_name,
+                    toolSummary: ev.tool_summary,
+                    toolAction: ev.tool_action,
+                    argsPreview: ev.args_preview_json,
+                    outputStream: '',
+                    resultJson: null,
+                    status: 'running',
+                    durationMs: null,
+                  },
+                ],
+              },
+            },
+          };
+        });
+        break;
+
+      case 'tool_call_finished':
+        set((s) => {
+          const cur = s.liveTurnsByConv[ev.conversation_id];
+          if (!cur) return s;
+          return {
+            liveTurnsByConv: {
+              ...s.liveTurnsByConv,
+              [ev.conversation_id]: {
+                ...cur,
+                lastSeq: Math.max(cur.lastSeq, ev.seq),
+                tools: cur.tools.map((t) =>
+                  t.toolRunId === ev.tool_run_id
+                    ? { ...t, status: ev.status, resultJson: ev.result_json, durationMs: ev.duration_ms }
+                    : t,
+                ),
+              },
+            },
+          };
+        });
+        break;
+
+      case 'gate_requested':
+        set((s) => {
+          const list = s.pendingGatesByConv[ev.conversation_id] ?? [];
+          if (list.some((g) => g.gate_id === ev.gate_id)) return s;
+          const snap: PendingGateSnapshot = {
+            gate_id: ev.gate_id,
+            conversation_id: ev.conversation_id,
+            turn_id: ev.turn_id,
+            tool_run_id: ev.tool_run_id,
+            spec: {
+              tool_name: ev.tool_name,
+              tool_summary: ev.tool_summary,
+              reason: ev.reason,
+              reason_detail: ev.reason_detail,
+              target_display: ev.target_display,
+              suggested_prefix: ev.suggested_prefix,
+              allow_prefix_option: ev.allow_prefix_option,
+            },
+          };
+          return {
+            pendingGatesByConv: {
+              ...s.pendingGatesByConv,
+              [ev.conversation_id]: [...list, snap],
+            },
+          };
+        });
+        onRefreshConvs();
+        break;
+
+      case 'gate_resolved':
+        set((s) => ({
+          pendingGatesByConv: {
+            ...s.pendingGatesByConv,
+            [ev.conversation_id]: (s.pendingGatesByConv[ev.conversation_id] ?? []).filter(
+              (g) => g.gate_id !== ev.gate_id,
+            ),
+          },
+        }));
+        onRefreshConvs();
+        break;
+
+      case 'nudge_injected':
+        set((s) => ({
+          nudgeByConv: {
+            ...s.nudgeByConv,
+            [ev.conversation_id]: { summary: ev.summary, kind: ev.nudge_kind },
+          },
+        }));
+        break;
+
+      case 'usage_updated':
+        set((s) => ({
+          usageByConv: {
+            ...s.usageByConv,
+            [ev.conversation_id]: {
+              totalTokens: ev.total_tokens,
+              contextLimit: ev.context_limit,
+              isEstimate: ev.is_estimate,
+            },
+          },
+        }));
+        break;
+
+      case 'compaction_started':
+        set((s) => ({
+          compactingByConv: { ...s.compactingByConv, [ev.conversation_id]: ev.stage },
+        }));
+        break;
+
+      case 'compaction_completed':
+        set((s) => ({
+          compactingByConv: { ...s.compactingByConv, [ev.conversation_id]: null },
+          usageByConv: {
+            ...s.usageByConv,
+            [ev.conversation_id]: {
+              totalTokens: ev.new_token_estimate,
+              contextLimit: s.usageByConv[ev.conversation_id]?.contextLimit ?? 128_000,
+              isEstimate: true,
+            },
+          },
+        }));
+        void get().hydrateConversation(ev.conversation_id);
+        break;
+
+      case 'artifact_updated':
+        onArtifact(ev.conversation_id);
+        break;
+
+      case 'brain_updated':
+        onBrain(ev.workspace_id);
+        break;
+
+      case 'turn_completed':
+        set((s) => {
+          const next = { ...s.liveTurnsByConv };
+          delete next[ev.conversation_id];
+          return { liveTurnsByConv: next };
+        });
+        void get().hydrateConversation(ev.conversation_id);
+        onRefreshConvs();
+        break;
+
+      case 'turn_error':
+        set((s) => {
+          const next = { ...s.liveTurnsByConv };
+          delete next[ev.conversation_id];
+          return {
+            liveTurnsByConv: next,
+            errorByConv: { ...s.errorByConv, [ev.conversation_id]: ev.error },
+          };
+        });
+        void get().hydrateConversation(ev.conversation_id);
+        onRefreshConvs();
+        break;
+    }
+  },
+
+  dismissNudge: (convId) =>
+    set((s) => ({ nudgeByConv: { ...s.nudgeByConv, [convId]: null } })),
+
+  clearError: (convId) =>
+    set((s) => ({ errorByConv: { ...s.errorByConv, [convId]: null } })),
+
+  resolveGate: async (convId, gateId, decision) => {
+    try {
+      await ipc.resolveGate(gateId, decision);
+    } catch (e) {
+      set((s) => ({
+        errorByConv: {
+          ...s.errorByConv,
+          [convId]: { code: 'GATE_ERROR', message: formatIpcError(e), retryable: false },
+        },
+      }));
+    }
+  },
+
+  updateConversationRecord: (conv) =>
+    set((s) => {
+      const detail = s.detailsByConv[conv.id];
+      if (!detail) return s;
+      return {
+        detailsByConv: {
+          ...s.detailsByConv,
+          [conv.id]: { ...detail, conversation: conv },
+        },
+      };
+    }),
+}));
+
+export type { MessageRecord, ToolRunRecord, CompactionCheckpointRecord };

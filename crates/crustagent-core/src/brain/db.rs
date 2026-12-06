@@ -1,0 +1,326 @@
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+
+use chrono::Utc;
+use rusqlite::{params, Connection};
+
+use crate::brain::{set_file_0600, BrainPaths};
+use crate::error::{CoreError, CoreResult};
+
+const LATEST_MIGRATION_VERSION: i64 = 1;
+
+const MIGRATION_001_INITIAL: &str = r#"
+CREATE TABLE IF NOT EXISTS workspaces (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    root_path TEXT NOT NULL UNIQUE,
+    git_common_dir TEXT NULL,
+    is_worktree INTEGER NOT NULL DEFAULT 0,
+    permission_mode TEXT NULL CHECK(permission_mode IS NULL OR permission_mode IN ('secure', 'turbo')),
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS workspace_allowed_dirs (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    canonical_path TEXT NOT NULL,
+    added_at TEXT NOT NULL,
+    UNIQUE(workspace_id, canonical_path)
+);
+
+CREATE TABLE IF NOT EXISTS conversations (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    model_id TEXT NULL,
+    turn_count INTEGER NOT NULL DEFAULT 0,
+    tool_call_count INTEGER NOT NULL DEFAULT 0,
+    last_story_write_tool_count INTEGER NOT NULL DEFAULT 0,
+    last_reflect_tool_count INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS messages (
+    id TEXT PRIMARY KEY,
+    conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    seq INTEGER NOT NULL,
+    role TEXT NOT NULL,
+    content TEXT NOT NULL,
+    reasoning TEXT NULL,
+    reasoning_details_json TEXT NULL,
+    tool_calls_json TEXT NULL,
+    tool_call_id TEXT NULL,
+    prompt_tokens INTEGER NULL,
+    completion_tokens INTEGER NULL,
+    status TEXT NOT NULL DEFAULT 'complete' CHECK(status IN ('complete', 'cancelled', 'interrupted')),
+    created_at TEXT NOT NULL,
+    UNIQUE(conversation_id, seq)
+);
+
+CREATE TABLE IF NOT EXISTS tool_runs (
+    id TEXT PRIMARY KEY,
+    conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    provider_call_id TEXT NOT NULL,
+    call_index INTEGER NOT NULL,
+    tool_name TEXT NOT NULL,
+    tool_summary TEXT NOT NULL,
+    args_json TEXT NOT NULL,
+    result_json TEXT NULL,
+    gate_decision TEXT NOT NULL,
+    status TEXT NOT NULL,
+    duration_ms INTEGER NULL,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS compaction_checkpoints (
+    id TEXT PRIMARY KEY,
+    conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    up_to_message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    up_to_seq INTEGER NOT NULL,
+    summary_markdown TEXT NOT NULL,
+    token_estimate INTEGER NOT NULL,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS artifacts (
+    id TEXT PRIMARY KEY,
+    conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    filename TEXT NOT NULL,
+    title TEXT NOT NULL,
+    relative_path TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(conversation_id, filename COLLATE NOCASE)
+);
+
+CREATE TABLE IF NOT EXISTS permission_rules (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    rule_type TEXT NOT NULL,
+    pattern TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE(workspace_id, rule_type, pattern)
+);
+
+CREATE TABLE IF NOT EXISTS brain_entries (
+    id TEXT PRIMARY KEY,
+    tier TEXT NOT NULL CHECK(tier IN ('story', 'promoted')),
+    workspace_id TEXT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open', 'verified')),
+    summary TEXT NOT NULL,
+    content TEXT NOT NULL,
+    source_project TEXT NULL,
+    source_entry_id TEXT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    last_verified_at TEXT NULL,
+    CHECK((tier = 'story' AND workspace_id IS NOT NULL) OR (tier = 'promoted' AND workspace_id IS NULL))
+);
+
+CREATE TABLE IF NOT EXISTS brain_file_state (
+    target_key TEXT PRIMARY KEY,
+    dirty INTEGER NOT NULL DEFAULT 0,
+    last_hash TEXT NOT NULL,
+    rendered_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS custom_nudges (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    prompt TEXT NOT NULL,
+    cadence_type TEXT NOT NULL CHECK(cadence_type IN ('turns', 'tool_calls')),
+    cadence_value INTEGER NOT NULL CHECK(cadence_value >= 1),
+    enabled INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS nudge_fire_state (
+    conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    nudge_key TEXT NOT NULL,
+    last_fired_count INTEGER NOT NULL,
+    PRIMARY KEY (conversation_id, nudge_key)
+);
+
+CREATE TABLE IF NOT EXISTS app_settings (
+    key TEXT PRIMARY KEY,
+    value_json TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_conversations_ws_updated ON conversations(workspace_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_messages_conv_seq ON messages(conversation_id, seq ASC);
+CREATE INDEX IF NOT EXISTS idx_tool_runs_conv_created ON tool_runs(conversation_id, created_at ASC);
+CREATE INDEX IF NOT EXISTS idx_checkpoints_conv_seq ON compaction_checkpoints(conversation_id, up_to_seq DESC);
+CREATE INDEX IF NOT EXISTS idx_artifacts_conv_updated ON artifacts(conversation_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_brain_entries_tier_ws ON brain_entries(tier, workspace_id, created_at ASC);
+CREATE INDEX IF NOT EXISTS idx_perm_rules_ws ON permission_rules(workspace_id);
+CREATE INDEX IF NOT EXISTS idx_allowed_dirs_ws ON workspace_allowed_dirs(workspace_id);
+"#;
+
+#[derive(Clone)]
+pub struct BrainDb {
+    conn: Arc<Mutex<Connection>>,
+}
+
+impl BrainDb {
+    pub fn open_paths(paths: &BrainPaths) -> CoreResult<Self> {
+        paths.bootstrap()?;
+        Self::open_file(&paths.db_path())
+    }
+
+    pub fn open_file(path: &Path) -> CoreResult<Self> {
+        let conn = Connection::open(path)?;
+        set_file_0600(path)?;
+        configure_connection(&conn)?;
+        run_migrations(&conn)?;
+        Ok(Self {
+            conn: Arc::new(Mutex::new(conn)),
+        })
+    }
+
+    pub fn open_in_memory() -> CoreResult<Self> {
+        let conn = Connection::open_in_memory()?;
+        configure_connection(&conn)?;
+        run_migrations(&conn)?;
+        Ok(Self {
+            conn: Arc::new(Mutex::new(conn)),
+        })
+    }
+
+    pub fn with_conn<F, T>(&self, f: F) -> CoreResult<T>
+    where
+        F: FnOnce(&mut Connection) -> CoreResult<T>,
+    {
+        let mut guard = self
+            .conn
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        f(&mut guard)
+    }
+
+    /// Best-effort WAL truncate checkpoint called on graceful desktop exit.
+    pub fn checkpoint_truncate(&self) {
+        let _ = self.with_conn(|conn| {
+            conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
+            Ok(())
+        });
+    }
+
+    /// Cold-boot crash recovery: marks orphaned `running` tool_runs as `cancelled`
+    /// and inserts synthetic `role: "tool"` messages for any dangling assistant tool_call_ids
+    /// so follow-up OpenRouter calls never HTTP 400 on missing tool results.
+    pub fn recover_interrupted_runs(&self) -> CoreResult<usize> {
+        self.with_conn(|conn| {
+            let tx = conn.transaction()?;
+            let updated_runs = tx.execute(
+                "UPDATE tool_runs SET status = 'cancelled', result_json = COALESCE(result_json, '{\"error\":\"Interrupted by unexpected shutdown\"}') WHERE status = 'running'",
+                [],
+            )?;
+
+            // Inspect any assistant messages that have tool_calls_json and ensure every call id has a tool response
+            let mut stmt = tx.prepare(
+                "SELECT id, conversation_id, seq, tool_calls_json FROM messages WHERE role = 'assistant' AND tool_calls_json IS NOT NULL",
+            )?;
+            let rows: Vec<(String, String, i64, String)> = stmt
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+                .collect::<Result<Vec<_>, _>>()?;
+            drop(stmt);
+
+            let mut repaired = updated_runs;
+            for (_msg_id, conv_id, _seq, calls_json) in rows {
+                let calls: Vec<serde_json::Value> =
+                    serde_json::from_str(&calls_json).unwrap_or_default();
+                for call in calls {
+                    let Some(call_id) = call.get("id").and_then(|v| v.as_str()) else {
+                        continue;
+                    };
+                    let exists: i64 = tx.query_row(
+                        "SELECT COUNT(1) FROM messages WHERE conversation_id = ?1 AND role = 'tool' AND tool_call_id = ?2",
+                        params![conv_id, call_id],
+                        |r| r.get(0),
+                    )?;
+                    if exists == 0 {
+                        let next_seq: i64 = tx.query_row(
+                            "SELECT COALESCE(MAX(seq), 0) + 1 FROM messages WHERE conversation_id = ?1",
+                            params![conv_id],
+                            |r| r.get(0),
+                        )?;
+                        let now = Utc::now().to_rfc3339();
+                        tx.execute(
+                            "INSERT INTO messages (id, conversation_id, seq, role, content, tool_call_id, status, created_at)
+                             VALUES (?1, ?2, ?3, 'tool', ?4, ?5, 'interrupted', ?6)",
+                            params![
+                                uuid::Uuid::new_v4().to_string(),
+                                conv_id,
+                                next_seq,
+                                "{\"error\":\"Interrupted by unexpected shutdown\"}",
+                                call_id,
+                                now
+                            ],
+                        )?;
+                        repaired += 1;
+                    }
+                }
+            }
+            tx.commit()?;
+            Ok(repaired)
+        })
+    }
+}
+
+fn configure_connection(conn: &Connection) -> CoreResult<()> {
+    conn.execute_batch(
+        "PRAGMA journal_mode = WAL;
+         PRAGMA synchronous = NORMAL;
+         PRAGMA foreign_keys = ON;
+         PRAGMA busy_timeout = 5000;
+         PRAGMA secure_delete = ON;
+         PRAGMA temp_store = MEMORY;",
+    )?;
+    Ok(())
+}
+
+fn run_migrations(conn: &Connection) -> CoreResult<()> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS schema_migrations (
+            version INTEGER PRIMARY KEY,
+            name TEXT NOT NULL,
+            applied_at TEXT NOT NULL
+        );",
+    )?;
+
+    let current: i64 = conn.query_row(
+        "SELECT COALESCE(MAX(version), 0) FROM schema_migrations",
+        [],
+        |r| r.get(0),
+    )?;
+
+    if current > LATEST_MIGRATION_VERSION {
+        return Err(CoreError::Database(format!(
+            "database schema version ({current}) is newer than this binary ({LATEST_MIGRATION_VERSION}); refusing to downgrade"
+        )));
+    }
+
+    if current < 1 {
+        conn.execute_batch("BEGIN IMMEDIATE;")?;
+        let apply = (|| -> CoreResult<()> {
+            conn.execute_batch(MIGRATION_001_INITIAL)?;
+            conn.execute(
+                "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?1, ?2, ?3)",
+                params![1i64, "001_initial", Utc::now().to_rfc3339()],
+            )?;
+            Ok(())
+        })();
+        match apply {
+            Ok(()) => conn.execute_batch("COMMIT;")?,
+            Err(e) => {
+                let _ = conn.execute_batch("ROLLBACK;");
+                return Err(e);
+            }
+        }
+    }
+
+    Ok(())
+}

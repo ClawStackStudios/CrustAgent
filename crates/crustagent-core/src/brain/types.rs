@@ -1,0 +1,249 @@
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PermissionMode {
+    Secure,
+    Turbo,
+}
+
+impl PermissionMode {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Secure => "secure",
+            Self::Turbo => "turbo",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "secure" => Some(Self::Secure),
+            "turbo" => Some(Self::Turbo),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WorkspaceRecord {
+    pub id: String,
+    pub name: String,
+    pub root_path: String,
+    pub git_common_dir: Option<String>,
+    pub is_worktree: bool,
+    pub permission_mode: Option<PermissionMode>,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AllowedDirRecord {
+    pub id: String,
+    pub workspace_id: String,
+    pub canonical_path: String,
+    pub added_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ConversationRecord {
+    pub id: String,
+    pub workspace_id: String,
+    pub title: String,
+    pub model_id: Option<String>,
+    pub turn_count: i64,
+    pub tool_call_count: i64,
+    pub last_story_write_tool_count: i64,
+    pub last_reflect_tool_count: i64,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MessageRecord {
+    pub id: String,
+    pub conversation_id: String,
+    pub seq: i64,
+    pub role: String,
+    pub content: String,
+    pub reasoning: Option<String>,
+    pub reasoning_details_json: Option<String>,
+    pub tool_calls_json: Option<String>,
+    pub tool_call_id: Option<String>,
+    pub prompt_tokens: Option<i64>,
+    pub completion_tokens: Option<i64>,
+    pub status: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ToolRunRecord {
+    pub id: String,
+    pub conversation_id: String,
+    pub message_id: String,
+    pub provider_call_id: String,
+    pub call_index: i64,
+    pub tool_name: String,
+    pub tool_summary: String,
+    pub args_json: String,
+    pub result_json: Option<String>,
+    pub gate_decision: String,
+    pub status: String,
+    pub duration_ms: Option<i64>,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CompactionCheckpointRecord {
+    pub id: String,
+    pub conversation_id: String,
+    pub up_to_message_id: String,
+    pub up_to_seq: i64,
+    pub summary_markdown: String,
+    pub token_estimate: i64,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ArtifactRecord {
+    pub id: String,
+    pub conversation_id: String,
+    pub filename: String,
+    pub title: String,
+    pub relative_path: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PermissionRuleRecord {
+    pub id: String,
+    pub workspace_id: String,
+    pub rule_type: String,
+    pub pattern: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BrainTier {
+    Story,
+    Promoted,
+}
+
+impl BrainTier {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Story => "story",
+            Self::Promoted => "promoted",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "story" => Some(Self::Story),
+            "promoted" => Some(Self::Promoted),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BrainEntryStatus {
+    Open,
+    Verified,
+}
+
+impl BrainEntryStatus {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Open => "open",
+            Self::Verified => "verified",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "open" => Some(Self::Open),
+            "verified" => Some(Self::Verified),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BrainEntryRecord {
+    pub id: String,
+    pub tier: BrainTier,
+    pub workspace_id: Option<String>,
+    pub status: BrainEntryStatus,
+    pub summary: String,
+    pub content: String,
+    pub source_project: Option<String>,
+    pub source_entry_id: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+    pub last_verified_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BrainFileStateRecord {
+    pub target_key: String,
+    pub dirty: bool,
+    pub last_hash: String,
+    pub rendered_at: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NudgeCadenceType {
+    Turns,
+    ToolCalls,
+}
+
+impl NudgeCadenceType {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Turns => "turns",
+            Self::ToolCalls => "tool_calls",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "turns" => Some(Self::Turns),
+            "tool_calls" => Some(Self::ToolCalls),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CustomNudgeRecord {
+    pub id: String,
+    pub workspace_id: Option<String>,
+    pub name: String,
+    pub prompt: String,
+    pub cadence_type: NudgeCadenceType,
+    pub cadence_value: i64,
+    pub enabled: bool,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AppSettings {
+    pub default_model_id: Option<String>,
+    pub global_permission_mode: PermissionMode,
+    pub compaction_threshold_pct: u8,
+    pub favorite_model_ids: Vec<String>,
+}
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        Self {
+            default_model_id: None,
+            global_permission_mode: PermissionMode::Secure,
+            compaction_threshold_pct: 78,
+            favorite_model_ids: Vec::new(),
+        }
+    }
+}

@@ -1,0 +1,298 @@
+use chrono::Utc;
+use rusqlite::{params, OptionalExtension};
+use uuid::Uuid;
+
+use crate::brain::db::BrainDb;
+use crate::brain::types::{
+    AllowedDirRecord, AppSettings, PermissionMode, PermissionRuleRecord, WorkspaceRecord,
+};
+use crate::error::{CoreError, CoreResult};
+
+impl BrainDb {
+    pub fn add_or_get_workspace(
+        &self,
+        name: &str,
+        canonical_root: &str,
+        git_common_dir: Option<&str>,
+        is_worktree: bool,
+    ) -> CoreResult<WorkspaceRecord> {
+        self.with_conn(|conn| {
+            let existing: Option<WorkspaceRecord> = conn
+                .query_row(
+                    "SELECT id, name, root_path, git_common_dir, is_worktree, permission_mode, created_at
+                     FROM workspaces WHERE root_path = ?1",
+                    params![canonical_root],
+                    map_workspace,
+                )
+                .optional()?;
+            if let Some(ws) = existing {
+                return Ok(ws);
+            }
+
+            let id = Uuid::new_v4().to_string();
+            let now = Utc::now().to_rfc3339();
+            conn.execute(
+                "INSERT INTO workspaces (id, name, root_path, git_common_dir, is_worktree, permission_mode, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, NULL, ?6)",
+                params![id, name, canonical_root, git_common_dir, is_worktree as i64, now],
+            )?;
+            Ok(WorkspaceRecord {
+                id,
+                name: name.to_string(),
+                root_path: canonical_root.to_string(),
+                git_common_dir: git_common_dir.map(str::to_string),
+                is_worktree,
+                permission_mode: None,
+                created_at: now,
+            })
+        })
+    }
+
+    pub fn list_workspaces(&self) -> CoreResult<Vec<WorkspaceRecord>> {
+        self.with_conn(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT id, name, root_path, git_common_dir, is_worktree, permission_mode, created_at
+                 FROM workspaces ORDER BY created_at DESC",
+            )?;
+            let rows = stmt.query_map([], map_workspace)?;
+            Ok(rows.collect::<Result<Vec<_>, _>>()?)
+        })
+    }
+
+    pub fn get_workspace(&self, workspace_id: &str) -> CoreResult<WorkspaceRecord> {
+        self.with_conn(|conn| {
+            conn.query_row(
+                "SELECT id, name, root_path, git_common_dir, is_worktree, permission_mode, created_at
+                 FROM workspaces WHERE id = ?1",
+                params![workspace_id],
+                map_workspace,
+            )
+            .optional()?
+            .ok_or_else(|| CoreError::NotFound(format!("workspace {workspace_id}")))
+        })
+    }
+
+    pub fn update_workspace_permission_mode(
+        &self,
+        workspace_id: &str,
+        mode: Option<PermissionMode>,
+    ) -> CoreResult<WorkspaceRecord> {
+        self.with_conn(|conn| {
+            let affected = conn.execute(
+                "UPDATE workspaces SET permission_mode = ?2 WHERE id = ?1",
+                params![workspace_id, mode.map(|m| m.as_str())],
+            )?;
+            if affected == 0 {
+                return Err(CoreError::NotFound(format!("workspace {workspace_id}")));
+            }
+            Ok(())
+        })?;
+        self.get_workspace(workspace_id)
+    }
+
+    pub fn delete_workspace(&self, workspace_id: &str) -> CoreResult<Vec<String>> {
+        self.with_conn(|conn| {
+            let mut stmt = conn.prepare("SELECT id FROM conversations WHERE workspace_id = ?1")?;
+            let conv_ids: Vec<String> = stmt
+                .query_map(params![workspace_id], |r| r.get(0))?
+                .collect::<Result<Vec<_>, _>>()?;
+            drop(stmt);
+
+            let affected =
+                conn.execute("DELETE FROM workspaces WHERE id = ?1", params![workspace_id])?;
+            if affected == 0 {
+                return Err(CoreError::NotFound(format!("workspace {workspace_id}")));
+            }
+            Ok(conv_ids)
+        })
+    }
+
+    pub fn add_allowed_dir(
+        &self,
+        workspace_id: &str,
+        canonical_path: &str,
+    ) -> CoreResult<AllowedDirRecord> {
+        self.with_conn(|conn| {
+            let existing: Option<AllowedDirRecord> = conn
+                .query_row(
+                    "SELECT id, workspace_id, canonical_path, added_at FROM workspace_allowed_dirs
+                     WHERE workspace_id = ?1 AND canonical_path = ?2",
+                    params![workspace_id, canonical_path],
+                    |r| {
+                        Ok(AllowedDirRecord {
+                            id: r.get(0)?,
+                            workspace_id: r.get(1)?,
+                            canonical_path: r.get(2)?,
+                            added_at: r.get(3)?,
+                        })
+                    },
+                )
+                .optional()?;
+            if let Some(dir) = existing {
+                return Ok(dir);
+            }
+            let id = Uuid::new_v4().to_string();
+            let now = Utc::now().to_rfc3339();
+            conn.execute(
+                "INSERT INTO workspace_allowed_dirs (id, workspace_id, canonical_path, added_at) VALUES (?1, ?2, ?3, ?4)",
+                params![id, workspace_id, canonical_path, now],
+            )?;
+            Ok(AllowedDirRecord {
+                id,
+                workspace_id: workspace_id.to_string(),
+                canonical_path: canonical_path.to_string(),
+                added_at: now,
+            })
+        })
+    }
+
+    pub fn list_allowed_dirs(&self, workspace_id: &str) -> CoreResult<Vec<AllowedDirRecord>> {
+        self.with_conn(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT id, workspace_id, canonical_path, added_at FROM workspace_allowed_dirs
+                 WHERE workspace_id = ?1 ORDER BY added_at ASC",
+            )?;
+            let rows = stmt.query_map(params![workspace_id], |r| {
+                Ok(AllowedDirRecord {
+                    id: r.get(0)?,
+                    workspace_id: r.get(1)?,
+                    canonical_path: r.get(2)?,
+                    added_at: r.get(3)?,
+                })
+            })?;
+            Ok(rows.collect::<Result<Vec<_>, _>>()?)
+        })
+    }
+
+    pub fn remove_allowed_dir(&self, dir_id: &str) -> CoreResult<()> {
+        self.with_conn(|conn| {
+            conn.execute(
+                "DELETE FROM workspace_allowed_dirs WHERE id = ?1",
+                params![dir_id],
+            )?;
+            Ok(())
+        })
+    }
+
+    pub fn add_permission_rule(
+        &self,
+        workspace_id: &str,
+        rule_type: &str,
+        pattern: &str,
+    ) -> CoreResult<PermissionRuleRecord> {
+        self.with_conn(|conn| {
+            let existing: Option<PermissionRuleRecord> = conn
+                .query_row(
+                    "SELECT id, workspace_id, rule_type, pattern, created_at FROM permission_rules
+                     WHERE workspace_id = ?1 AND rule_type = ?2 AND pattern = ?3",
+                    params![workspace_id, rule_type, pattern],
+                    |r| {
+                        Ok(PermissionRuleRecord {
+                            id: r.get(0)?,
+                            workspace_id: r.get(1)?,
+                            rule_type: r.get(2)?,
+                            pattern: r.get(3)?,
+                            created_at: r.get(4)?,
+                        })
+                    },
+                )
+                .optional()?;
+            if let Some(rule) = existing {
+                return Ok(rule);
+            }
+            let id = Uuid::new_v4().to_string();
+            let now = Utc::now().to_rfc3339();
+            conn.execute(
+                "INSERT INTO permission_rules (id, workspace_id, rule_type, pattern, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![id, workspace_id, rule_type, pattern, now],
+            )?;
+            Ok(PermissionRuleRecord {
+                id,
+                workspace_id: workspace_id.to_string(),
+                rule_type: rule_type.to_string(),
+                pattern: pattern.to_string(),
+                created_at: now,
+            })
+        })
+    }
+
+    pub fn list_permission_rules(
+        &self,
+        workspace_id: &str,
+    ) -> CoreResult<Vec<PermissionRuleRecord>> {
+        self.with_conn(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT id, workspace_id, rule_type, pattern, created_at FROM permission_rules
+                 WHERE workspace_id = ?1 ORDER BY created_at ASC",
+            )?;
+            let rows = stmt.query_map(params![workspace_id], |r| {
+                Ok(PermissionRuleRecord {
+                    id: r.get(0)?,
+                    workspace_id: r.get(1)?,
+                    rule_type: r.get(2)?,
+                    pattern: r.get(3)?,
+                    created_at: r.get(4)?,
+                })
+            })?;
+            Ok(rows.collect::<Result<Vec<_>, _>>()?)
+        })
+    }
+
+    pub fn delete_permission_rule(&self, rule_id: &str) -> CoreResult<()> {
+        self.with_conn(|conn| {
+            conn.execute(
+                "DELETE FROM permission_rules WHERE id = ?1",
+                params![rule_id],
+            )?;
+            Ok(())
+        })
+    }
+
+    pub fn get_setting_json(&self, key: &str) -> CoreResult<Option<String>> {
+        self.with_conn(|conn| {
+            Ok(conn
+                .query_row(
+                    "SELECT value_json FROM app_settings WHERE key = ?1",
+                    params![key],
+                    |r| r.get(0),
+                )
+                .optional()?)
+        })
+    }
+
+    pub fn set_setting_json(&self, key: &str, value_json: &str) -> CoreResult<()> {
+        self.with_conn(|conn| {
+            conn.execute(
+                "INSERT INTO app_settings (key, value_json) VALUES (?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json",
+                params![key, value_json],
+            )?;
+            Ok(())
+        })
+    }
+
+    pub fn load_app_settings(&self) -> CoreResult<AppSettings> {
+        match self.get_setting_json("app_settings")? {
+            Some(raw) => Ok(serde_json::from_str(&raw).unwrap_or_default()),
+            None => Ok(AppSettings::default()),
+        }
+    }
+
+    pub fn save_app_settings(&self, settings: &AppSettings) -> CoreResult<()> {
+        let json = serde_json::to_string(settings)?;
+        self.set_setting_json("app_settings", &json)
+    }
+}
+
+fn map_workspace(r: &rusqlite::Row<'_>) -> rusqlite::Result<WorkspaceRecord> {
+    let mode_raw: Option<String> = r.get(5)?;
+    Ok(WorkspaceRecord {
+        id: r.get(0)?,
+        name: r.get(1)?,
+        root_path: r.get(2)?,
+        git_common_dir: r.get(3)?,
+        is_worktree: r.get::<_, i64>(4)? != 0,
+        permission_mode: mode_raw.as_deref().and_then(PermissionMode::parse),
+        created_at: r.get(6)?,
+    })
+}

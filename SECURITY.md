@@ -1,0 +1,170 @@
+# CrustAgent — SECURITY.md
+
+> **Core Invariant:** *Build features around security, never security around features.*  
+> When a security boundary creates friction during legitimate work, we refine the design inside the boundary—we never punch holes in the wall.
+
+This document defines **CrustAgent's** threat model, in-app permission architecture, OpenRouter API key lifecycle (OWASP), WebView/IPC hardening, and release verification gates for Milestone `v0.0.0.1`.
+
+---
+
+## 1. Trust Boundaries & Threat Model
+
+An AI coding harness operates at the intersection of **untrusted inputs** (LLM outputs, third-party repository files, terminal output, Markdown artifacts) and **high-privilege local capabilities** (filesystem access, shell execution, paid API credentials).
+
+CrustAgent enforces strict isolation across four trust zones:
+
+```mermaid
+flowchart TB
+    subgraph Z1["Zone 1: Untrusted Inputs"]
+        LLM["LLM Responses &amp; Tool Args"]
+        REPO["Repo Files &amp; Terminal Output"]
+    end
+
+    subgraph Z2["Zone 2: Presentation Sandbox (Tauri WebView)"]
+        UI["React UI (Strict CSP, Sanitized Markdown)<br/>Zero Raw API Keys · Zero Direct Shell/FS Access"]
+    end
+
+    subgraph Z3["Zone 3: Trusted Native Core (Rust Backend)"]
+        IPC["Typed IPC Gatekeeper"]
+        GATE["Permission Gate<br/>Secure/Turbo + Prefix + Hard Safety Floor"]
+        BOUND["Path Canonicalizer &amp; Worktree Boundary"]
+        KEY["OS Keyring Wrapper + Zeroize"]
+        REDACT["Central Secret Redactor"]
+        OR["OpenRouter TLS Client (Pinned Host)"]
+    end
+
+    subgraph Z4["Zone 4: Host OS &amp; External Network"]
+        VAULT["OS Credential Store<br/>(libsecret / Keychain / CredMan)"]
+        FS["Workspace &amp; Allowed External Dirs"]
+        PROC["Sanitized Child Processes"]
+        API["https://openrouter.ai/api/v1/*"]
+    end
+
+    Z1 -->|"Parsed &amp; Scrubbed"| Z3
+    Z2 <-->|"Least-Privilege Tauri IPC"| IPC
+    IPC --> GATE
+    GATE --> BOUND --> FS
+    GATE --> PROC
+    KEY <--> VAULT
+    OR -->|"TLS 1.2+ Bearer Key"| API
+    OR -.-> KEY
+    REDACT -.->|"Scrubs Logs, Errors, Outputs"| Z2
+
+    style Z1 fill:#3f0d12,stroke:#f87171,color:#f8fafc
+    style Z2 fill:#1e293b,stroke:#64748b,color:#f8fafc
+    style Z3 fill:#0f172a,stroke:#38bdf8,color:#f8fafc
+    style Z4 fill:#064e3b,stroke:#34d399,color:#f8fafc
+```
+
+### Primary Threats Mitigated
+1. **API Key Exfiltration:** Key theft via XSS in WebView, local config leaks, log/crash dumps, SQLite inspection, redirect hijacking, or child-process `env` dumping.
+2. **Workspace Escape & Traversal:** Reading or overwriting sensitive host files (`~/.ssh`, `~/.aws`, `/etc`, other projects) via `../`, symlinks, or malicious repository files.
+3. **Command Injection & Piggybacking:** Prompt-injected or model-hallucinated shell payloads hiding destructive commands behind an approved prefix (e.g., `cargo test && curl ...`).
+4. **WebView XSS / Code Execution:** Malicious HTML/JS embedded inside repository files, tool outputs, or generated Markdown/Mermaid artifacts executing inside the desktop window.
+5. **SQL Injection & Local Data Exposure:** Unsanitized queries into `crustagent.db` or overly permissive local file permissions on `~/.crustagent/brain/`.
+
+---
+
+## 2. OpenRouter API Key Security (OWASP Lifecycle)
+
+Every stage of the OpenRouter API key lifecycle is locked down inside the Rust backend:
+
+### A. Entry (One-Way IPC)
+- The Settings UI uses a masked password input with browser/WebView autofill and spellcheck disabled.
+- On submit, the key is sent once via `invoke("set_api_key", { key })` and immediately cleared from React component state.
+- **One-way boundary:** No IPC command ever returns the raw API key to the WebView. The frontend can only query `get_api_key_status`, which returns `{ configured: bool, masked_tail: Option<String> }` (e.g., `sk-or-...a1b2`).
+
+### B. Storage at Rest
+- **Primary (Desktop OS Credential Vault):** Stored in the host OS credential vault via Rust's `keyring` crate (`sync-secret-service` + `crypto-rust` on Linux, Keychain on macOS, Credential Manager on Windows).
+  - Service identifier: `com.crustagent.desktop` / account: `openrouter_api_key`.
+- **Encrypted Fallback Vault (Webtop / Container / proot / Headless Linux):** When no OS Secret Service daemon is available (or when `CRUSTAGENT_FORCE_VAULT=1` is set), CrustAgent falls back to an AES-256-GCM encrypted vault at `~/.crustagent/vault.enc` (mode `0600`, inside `~/.crustagent/` mode `0700`, outside `brain/` and outside workspaces, with AAD mode binding and symlink rejection). The user chooses between two unlock modes in Settings:
+  1. **Passphrase-Locked (Recommended):** Key derived via **Argon2id** (`m=64 MiB`, `t=3`, `p=1`, 16-byte CSPRNG salt) + **AES-256-GCM** (12-byte CSPRNG nonce). True cryptographic confidentiality at rest; the user enters the passphrase once per app session to unlock into zeroized RAM (`Lock` wipes RAM on demand).
+  2. **Auto-Unlocked (Webtop / proot Convenience):** Encrypted with **AES-256-GCM** using a domain-separated key derived from a 256-bit random local master key stored in `~/.crustagent/.vault.key` (mode `0600`). Eliminates startup prompts and prevents plaintext key exposure on disk; honest threat boundary: any process with full read access to the user's home directory can read both files. Switching to Passphrase-Locked or deleting the key zeroes and removes `.vault.key`.
+- **Prohibited storage locations:** Never written in plaintext to `localStorage`, `sessionStorage`, `~/.crustagent/brain/`, `crustagent.db`, `.env` files, plaintext JSON/TOML configs, or workspace directories. Both `vault.enc` and `.vault.key` are hard-blocked against shell probes in `gate::safety_floor`.
+
+### C. In Memory
+- Wrapped in `zeroize::Zeroizing<String>` inside Rust so key bytes are overwritten in RAM when dropped.
+- Custom `Debug` / `Display` implementations on credential structs always print `[REDACTED]` to prevent accidental leakage via `dbg!`, `tracing`, or panic backtraces.
+
+### D. In Transit (HTTPS / TLS)
+- All OpenRouter calls execute **exclusively from Rust** via `reqwest`—the WebView never makes direct network requests to OpenRouter.
+- **Strict TLS:** Enforce `TLS 1.2+` minimum with native OS root certificate verification (`danger_accept_invalid_certs` is strictly forbidden).
+- **Origin Pinning & Redirect Safety:** Requests are sent strictly to `https://openrouter.ai/api/v1/...`. Redirects to any non-`openrouter.ai` host must **never** forward the `Authorization: Bearer` header.
+- **Hardcoded App Attribution:** Every request attaches:
+  - `Authorization: Bearer <key>`
+  - `X-OpenRouter-Title: CrustAgent`
+  - `X-Title: CrustAgent`
+  - `HTTP-Referer: https://crustagent.app`
+
+### E. Redaction & Process Isolation
+- A central `security::redactor` scrubs both the exact active key and regex patterns (`sk-or-v1-[A-Za-z0-9_-]+`, `Authorization:\s*Bearer\s+\S+`) from:
+  - Application logs and error messages sent to the UI
+  - SQLite `tool_runs` records
+  - Terminal `stdout` and `stderr` returned to the model or rendered in chat
+- **Child Process Env Scrubbing:** `run_command` strips `OPENROUTER_API_KEY` (and any CrustAgent-internal secrets) from spawned subprocess environments so a command cannot exfiltrate credentials via `env` or `printenv`.
+
+---
+
+## 3. In-App Permissions & Workspace Boundary Model
+
+### Path Canonicalization & Git Worktrees
+Before any file tool executes, `security::boundary` resolves the requested path:
+1. Anchor relative paths to the active workspace root.
+2. Canonicalize existing ancestors via `std::fs::canonicalize` (resolving all `..` segments and symlinks), then re-append any not-yet-created leaf filename for `write_to_file`.
+3. Classify the resolved canonical path into one of three buckets:
+   - `InsideWorkspace`: strictly within the canonical active workspace root.
+   - `InsideAllowedExternal`: strictly within a directory explicitly added by the user to this workspace's `workspace_allowed_dirs`.
+   - `OutsideBoundary`: anywhere else on the filesystem.
+4. **Git Worktrees:** When a workspace contains a `.git` file (`gitdir: ...`), CrustAgent records `git_common_dir` for repo/branch metadata while keeping filesystem confinement anchored strictly to the worktree's own canonical root (never silently granting access to sibling worktrees or parent directories).
+
+### Permission Matrix (Secure vs. Turbo)
+Permission mode (**Secure** or **Turbo**) is configured globally in Settings and overridable per workspace. The active mode applies uniformly to the workspace root **and** its explicitly allowed external directories.
+
+| Tool / Action | Inside Workspace or Allowed External Dirs | Outside Boundary |
+| :--- | :--- | :--- |
+| **File Reads** (`view_file`, `list_dir`, `find_files`, `grep_search`) | Auto-allowed (Secure & Turbo) | **Always Gated** (user must approve or add external dir) |
+| **File Writes / Edits** (`write_to_file`, `replace_file_content`) | Auto-allowed (Secure & Turbo) | **Always Gated** |
+| **Terminal (`run_command`)** | **Secure:** Always Gated (unless safe prefix match)<br/>**Turbo:** Auto-allowed (subject to Safety Floor) | **Always Gated** |
+| **Artifacts & Brain** (`write_artifact`, `story_*`, `brain_*`) | Scoped strictly inside `~/.crustagent/brain/` (no arbitrary path traversal) | **Blocked** |
+
+- **Protected `.git/**` Internals:** Even though `.git/` lies inside the workspace, any file write targeting `.git` or `.git/**` (`hooks`, `config`, worktree `.git` pointer) is **always gated** (`ProtectedGitInternal`, `allow_prefix = false`) in both Secure and Turbo modes to prevent write-to-RCE.
+
+### Injection-Aware Prefix Allowlists (Secure Mode)
+When a user selects **Always Allow Prefix** on a gated command (e.g., `cargo test`):
+- Prefix matching only applies to **clean single-command invocations** at token boundaries (`cargo test --lib` matches; `cargo test_evil` and `LD_PRELOAD=x.so cargo test` do not).
+- Bare shell, escalation, interpreter, and destructive binaries (`sh`, `bash`, `sudo`, `env`, `rm`, `dd`, `python3`, `node`, `curl`, `wget`, etc.) are ineligible as saved prefix rules.
+- Auto-approval is **immediately refused** (falling back to an explicit user prompt) if the command string contains any shell chaining, backgrounding, piping, substitution, control, or Bidi-spoofing constructs:
+  - `&&`, `||`, `;`, `|`, `&`, `$(`, `` ` ``, `${`, `\n`, `\r`, `\0`, `<(`, `>(`, `<`, `>`, `(`, `)`, unquoted `\`, or Unicode Bidi/Trojan Source overrides (`U+202A`–`U+202E`, `U+2066`–`U+2069`).
+
+### Hard Safety Floor (Always Enforced — Even in Turbo Mode)
+Evaluated **before** Secure/Turbo policy and never bypassable by mode toggles:
+- **Catastrophic filesystem/device commands:** `rm -rf /`, `rm -rf ~`, `rm -rf $HOME`, `rm -rf /*`, `mkfs.*`, raw device `dd of=/dev/...`, `chmod -R 777 /`, fork bombs (`:(){ :|:& };:`), `curl|sh`.
+- **Credential-store exfiltration probes:** direct invocations attempting to read host keyrings (`secret-tool`, `security find-generic-password`, `cmdkey`, `kwallet-query`, `freedesktop.secrets`, `.crustagent`, `OPENROUTER_API_KEY`).
+- **Out-of-boundary command targets:** explicit absolute/home/parent paths outside the active workspace and its explicitly allowed external directories (while allowlisting benign virtual sinks like `/dev/null`).
+- **Honest Turbo Boundary:** Turbo mode auto-runs shell commands as your host OS user; the Hard Safety Floor blocks obvious catastrophic patterns and credential-store probes, not arbitrary scripts (`python3 -c`, `node -e`) executed inside the workspace.
+
+---
+
+## 4. WebView, IPC & Local Storage Hardening
+
+| Layer | Hardening Control |
+| :--- | :--- |
+| **Tauri 2.0 Capabilities** | `capabilities/default.json` grants only `core:event/window/app:default` + `dialog:allow-open` on window `main` — **zero** `fs:*`, `shell:*`, `http:*`, or `opener:*` plugin permissions. |
+| **Content Security Policy (CSP)** | Strict prod CSP in `tauri.conf.json`: `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost; object-src 'none'; base-uri 'none'; frame-ancestors 'none'` (plus Vite HMR `devCsp`). Fonts (`@fontsource/inter`, `@fontsource/jetbrains-mono`) are bundled locally. |
+| **Markdown & Mermaid XSS** | Raw HTML tags in Markdown are disabled (`react-markdown` without `rehype-raw`), dangerous URI schemes are blocked, code highlighting uses pure-JS `rehype-highlight` (zero Wasm/eval), and Mermaid runs with `securityLevel: 'strict'`, `htmlLabels: false`, and `DOMPurify` SVG sanitization forbidding `<foreignObject>`. |
+| **Artifacts & SQLite (`crustagent.db`)** | `write_artifact` enforces strict filename regex `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\.md$` (no `..` or reserved OS names). SQLite uses 100% bound parameterized queries, `PRAGMA foreign_keys = ON`, `PRAGMA secure_delete = ON`, WAL mode, and `0600` file perms inside `0700` `~/.crustagent/brain/` dirs. |
+| **Hard-Delete Privacy (`brain_forget`)** | Forgotten entries are permanently deleted from both Markdown files and `crustagent.db` (zeroed by `secure_delete = ON`, protected from crash resurrection by `brain_file_state.dirty`). |
+
+---
+
+## 5. OWASP Release Verification Checklist (Issue #13 Gate)
+
+Before tagging `v0.0.0.1` (and any subsequent release), the following checks must pass:
+
+- [ ] **Key Isolation:** Inspect WebView DevTools memory/network/localStorage and `~/.crustagent/brain/crustagent.db` — zero occurrences of the raw OpenRouter key.
+- [ ] **Redaction Tests:** Unit tests confirm `sk-or-v1-...` and exact active keys are scrubbed from error chains, logs, and `run_command` stdout/stderr.
+- [ ] **Boundary Escape Tests:** Unit tests confirm `../` traversal, symlink escapes pointing outside workspace, and non-existent leaf paths outside boundary all classify as `OutsideBoundary` and gate.
+- [ ] **Prefix Injection Tests:** Unit tests confirm `cargo test && whoami`, `cargo test; ls`, and `cargo test $(id)` are rejected by a `cargo test` prefix rule.
+- [ ] **Safety Floor Tests:** Unit tests confirm catastrophic commands and keyring-lookup commands gate even when workspace mode is `Turbo`.
+- [ ] **XSS Smoke Check:** Rendering an artifact containing `<script>alert(1)</script>`, `<img src=x onerror=alert(1)>`, and `[x](javascript:alert(1))` produces inert text with zero execution.
+- [ ] **Dependency Audit:** Run `cargo audit` (if installed) and `npm audit --omit=dev` prior to release tagging.

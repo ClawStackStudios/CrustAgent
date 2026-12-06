@@ -1,0 +1,12 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Least-privilege capabilities for CrustAgent main window: IPC events/window/app + folder picker open dialog only. Zero direct fs, shell, http, or opener permissions.",
+  "windows": ["main"],
+  "permissions": [
+    "core:event:default",
+    "core:window:default",
+    "core:app:default",
+    "dialog:allow-open"
+  ]
+}

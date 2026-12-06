@@ -1,0 +1,23 @@
+[package]
+name = "crustagent-desktop"
+version.workspace = true
+edition.workspace = true
+description = "CrustAgent native Tauri 2.0 desktop shell"
+
+[lib]
+name = "crustagent_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+crustagent-core = { path = "../crates/crustagent-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros"] }
+tokio-util = "0.7"
+tracing = "0.1"
+zeroize = { version = "1", features = ["serde"] }

@@ -1,0 +1,442 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  BookOpen,
+  FolderPlus,
+  KeyRound,
+  Lock,
+  PanelLeft,
+  PanelRight,
+  Sparkles,
+  Unlock,
+  X,
+} from 'lucide-react';
+import { formatIpcError, ipc } from '../../lib/ipc';
+import { useBrainPanelStore } from '../../state/useBrainPanelStore';
+import { useChatStreamStore } from '../../state/useChatStreamStore';
+import { useSettingsStore } from '../../state/useSettingsStore';
+import { useWorkbenchStore } from '../../state/useWorkbenchStore';
+import { MarkdownView } from '../shared/MarkdownView';
+import { ComposerDock } from './ComposerDock';
+import { MessageTurn } from './MessageTurn';
+import { PermissionGateCard } from './PermissionGateCard';
+import { ThinkingAccordion } from './ThinkingAccordion';
+import { ToolRunPill } from './ToolRunPill';
+
+export function CenterPane() {
+  const {
+    workspaces,
+    activeWorkspaceId,
+    activeConversationId,
+    leftSidebarOpen,
+    rightPanelOpen,
+    toggleLeftSidebar,
+    setRightPanelOpen,
+    addWorkspaceViaDialog,
+    createNewChat,
+  } = useWorkbenchStore();
+  const {
+    apiKeyStatus,
+    models,
+    settings,
+    error: settingsError,
+    openModal,
+    selectModel,
+    unlockVault,
+  } = useSettingsStore();
+  const {
+    detailsByConv,
+    liveTurnsByConv,
+    pendingGatesByConv,
+    usageByConv,
+    nudgeByConv,
+    compactingByConv,
+    errorByConv,
+    dismissNudge,
+    clearError,
+    resolveGate,
+  } = useChatStreamStore();
+  const setRightTab = useBrainPanelStore((s) => s.setActiveTab);
+
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [pinnedToBottom, setPinnedToBottom] = useState(true);
+
+  const activeWs = workspaces.find((w) => w.id === activeWorkspaceId) ?? null;
+  const detail = activeConversationId ? detailsByConv[activeConversationId] : undefined;
+  const liveTurn = activeConversationId ? liveTurnsByConv[activeConversationId] : undefined;
+  const gates = activeConversationId ? pendingGatesByConv[activeConversationId] ?? [] : [];
+  const usage = activeConversationId ? usageByConv[activeConversationId] ?? null : null;
+  const nudge = activeConversationId ? nudgeByConv[activeConversationId] ?? null : null;
+  const compactStage = activeConversationId ? compactingByConv[activeConversationId] ?? null : null;
+  const turnErr = activeConversationId ? errorByConv[activeConversationId] ?? null : null;
+
+  const selectedModelId =
+    settings.default_model_id ?? detail?.conversation.model_id ?? models[0]?.id ?? '';
+
+  const toolRunsByMsg = useMemo(() => {
+    const map = new Map<string, typeof detail extends undefined ? never : NonNullable<typeof detail>['tool_runs']>();
+    for (const tr of detail?.tool_runs ?? []) {
+      const list = map.get(tr.message_id) ?? [];
+      list.push(tr);
+      map.set(tr.message_id, list);
+    }
+    return map;
+  }, [detail?.tool_runs]);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || !pinnedToBottom) return;
+    el.scrollTop = el.scrollHeight;
+  }, [detail?.messages.length, liveTurn?.text, liveTurn?.reasoning, liveTurn?.tools.length, gates.length, pinnedToBottom]);
+
+  const handleSend = async (text: string) => {
+    let convId = activeConversationId;
+    if (!convId) {
+      convId = await createNewChat(selectedModelId || null);
+      if (!convId) return;
+    }
+    try {
+      await ipc.sendMessage(convId, text, selectedModelId || null);
+    } catch (e) {
+      useChatStreamStore.setState((s) => ({
+        errorByConv: {
+          ...s.errorByConv,
+          [convId!]: { code: 'SEND_ERROR', message: formatIpcError(e), retryable: false },
+        },
+      }));
+    }
+  };
+
+  const handleSelectModel = (modelId: string) => {
+    void selectModel(modelId, activeConversationId);
+  };
+
+  const handleCompact = () => {
+    if (!activeConversationId) return;
+    void ipc.compactConversation(activeConversationId).catch((e) => {
+      useChatStreamStore.setState((s) => ({
+        errorByConv: {
+          ...s.errorByConv,
+          [activeConversationId]: {
+            code: 'COMPACT_ERROR',
+            message: formatIpcError(e),
+            retryable: false,
+          },
+        },
+      }));
+    });
+  };
+
+  const [vaultPassInput, setVaultPassInput] = useState('');
+  const [unlockingVault, setUnlockingVault] = useState(false);
+
+  const vaultLocked = Boolean(apiKeyStatus?.configured && apiKeyStatus.locked);
+  const needsKey = !apiKeyStatus?.configured;
+  const usingFallbackVault = apiKeyStatus != null && !apiKeyStatus.os_keyring_available;
+  const needsWorkspace = !activeWs;
+  const composerDisabled = vaultLocked || needsKey || needsWorkspace;
+
+  const handleQuickUnlock = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!vaultPassInput || unlockingVault) return;
+    setUnlockingVault(true);
+    try {
+      await unlockVault(vaultPassInput);
+    } finally {
+      setVaultPassInput('');
+      setUnlockingVault(false);
+    }
+  };
+
+  return (
+    <main className="flex min-w-0 flex-1 flex-col bg-[#0d1117]">
+      {/* Top workbench bar */}
+      <header className="flex items-center justify-between border-b border-[#262c36] px-4 py-2.5">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <button
+            type="button"
+            onClick={toggleLeftSidebar}
+            className="rounded-md p-1.5 text-slate-400 hover:bg-[#161b22] hover:text-slate-100"
+            title={leftSidebarOpen ? 'Hide Sidebar (Ctrl+B)' : 'Show Sidebar (Ctrl+B)'}
+          >
+            <PanelLeft className="h-4 w-4" />
+          </button>
+          <h1 className="truncate text-sm font-semibold text-slate-100">
+            {detail?.conversation.title ?? activeWs?.name ?? 'CrustAgent'}
+          </h1>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              setRightTab('brain');
+              setRightPanelOpen(true);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-md border border-[#262c36] bg-[#131820] px-2.5 py-1 text-xs text-slate-300 transition hover:border-violet-400/50 hover:text-violet-200"
+            title="Inspect Project Story & Global Promoted Memory"
+          >
+            <BookOpen className="h-3.5 w-3.5 text-violet-400" />
+            Brain
+          </button>
+          <button
+            type="button"
+            onClick={() => setRightPanelOpen(!rightPanelOpen)}
+            className="rounded-md p-1.5 text-slate-400 hover:bg-[#161b22] hover:text-slate-100"
+            title="Toggle Right Panel (Ctrl+\)"
+          >
+            <PanelRight className="h-4 w-4" />
+          </button>
+        </div>
+      </header>
+
+      {/* Scrollable conversation / onboarding area */}
+      <div
+        ref={scrollRef}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          setPinnedToBottom(el.scrollHeight - el.scrollTop - el.clientHeight < 48);
+        }}
+        className="min-h-0 flex-1 overflow-y-auto px-4 py-5"
+      >
+        <div className="mx-auto max-w-3xl space-y-5">
+          {/* Deterministic zero-context onboarding & vault unlock states */}
+          {vaultLocked ? (
+            apiKeyStatus?.backend === 'encrypted_vault_passphrase' ? (
+              <div className="mx-auto mt-16 max-w-md rounded-xl border border-amber-500/30 bg-[#131820] p-6 text-center shadow-lg">
+                <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-xl border border-amber-500/30 bg-amber-500/10">
+                  <Lock className="h-5 w-5 text-amber-400" />
+                </div>
+                <h2 className="text-sm font-semibold text-slate-100">Unlock Encrypted Vault</h2>
+                <p className="mt-2 text-xs leading-relaxed text-slate-400">
+                  Your OpenRouter API key is encrypted at rest in{' '}
+                  <code className="font-mono text-slate-300">~/.crustagent/vault.enc</code>{' '}
+                  (Argon2id + AES-256-GCM). Enter your passphrase to unlock for this session.
+                </p>
+                {settingsError && (
+                  <p className="mt-2 rounded-md border border-red-500/30 bg-red-500/10 px-2.5 py-1.5 text-[11px] text-red-300">
+                    {settingsError}
+                  </p>
+                )}
+                <form onSubmit={(e) => void handleQuickUnlock(e)} className="mt-4 flex gap-2">
+                  <input
+                    type="password"
+                    value={vaultPassInput}
+                    onChange={(e) => setVaultPassInput(e.target.value)}
+                    placeholder="Vault passphrase..."
+                    autoComplete="off"
+                    spellCheck={false}
+                    className="flex-1 rounded-lg border border-[#262c36] bg-[#0d1117] px-3 py-2 text-xs text-slate-100 placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    disabled={unlockingVault || !vaultPassInput}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-amber-400 px-3.5 py-2 text-xs font-semibold text-slate-950 transition hover:bg-amber-300 disabled:opacity-40"
+                  >
+                    <Unlock className="h-3.5 w-3.5" />
+                    {unlockingVault ? 'Unlocking...' : 'Unlock'}
+                  </button>
+                </form>
+                <button
+                  type="button"
+                  onClick={() => openModal('openrouter')}
+                  className="mt-3 text-[11px] text-slate-400 underline-offset-2 hover:text-slate-200 hover:underline"
+                >
+                  Manage vault or rotate key in Settings
+                </button>
+              </div>
+            ) : (
+              <OnboardingCard
+                icon={<AlertTriangle className="h-5 w-5 text-amber-400" />}
+                title="Encrypted Vault Needs Attention"
+                body={
+                  apiKeyStatus?.diagnostic ??
+                  'Could not decrypt ~/.crustagent/vault.enc. Open Settings to re-enter your API key.'
+                }
+                ctaLabel="Open Settings"
+                onCta={() => openModal('openrouter')}
+              />
+            )
+          ) : needsKey ? (
+            <OnboardingCard
+              icon={<KeyRound className="h-5 w-5 text-sky-400" />}
+              title={
+                usingFallbackVault
+                  ? 'Connect OpenRouter (Encrypted Local Vault)'
+                  : 'Connect OpenRouter to Begin'
+              }
+              body={
+                usingFallbackVault
+                  ? 'No OS keyring detected (webtop / proot). Save your OpenRouter API key in CrustAgent’s AES-256-GCM encrypted vault using either Passphrase-Locked or Auto-Unlocked mode.'
+                  : 'Your OpenRouter API key is stored natively in your OS Keyring inside the Rust backend and never enters WebView storage or logs.'
+              }
+              ctaLabel={usingFallbackVault ? 'Configure Encrypted Vault' : 'Configure API Key'}
+              onCta={() => openModal('openrouter')}
+            />
+          ) : needsWorkspace ? (
+            <OnboardingCard
+              icon={<FolderPlus className="h-5 w-5 text-sky-400" />}
+              title="Add Your First Workspace or Git Worktree"
+              body="CrustAgent strictly confines file tools to your active workspace and explicitly approved external directories."
+              ctaLabel="Add Project Folder"
+              onCta={() => void addWorkspaceViaDialog()}
+            />
+          ) : (
+            <>
+              {(detail?.messages.length ?? 0) === 0 && !liveTurn && (
+                <div className="rounded-xl border border-dashed border-[#262c36] bg-[#131820]/60 p-8 text-center">
+                  <p className="text-sm font-medium text-slate-200">
+                    Ready to pair program in <span className="font-mono text-sky-300">{activeWs.name}</span>
+                  </p>
+                  <p className="mt-1.5 text-xs text-slate-400">
+                    Ask CrustAgent to explore files, make targeted edits, run gated terminal checks,
+                    or render a Markdown &amp; Mermaid artifact.
+                  </p>
+                </div>
+              )}
+
+              {detail?.messages.map((m) => (
+                <MessageTurn
+                  key={m.id}
+                  message={m}
+                  toolRuns={toolRunsByMsg.get(m.id) ?? []}
+                  isCompactionBoundary={detail.latest_checkpoint?.up_to_message_id === m.id}
+                />
+              ))}
+
+              {/* Active streaming turn (isolated hot render path) */}
+              {liveTurn && (
+                <div className="space-y-3">
+                  {liveTurn.reasoning && (
+                    <ThinkingAccordion reasoning={liveTurn.reasoning} isStreaming />
+                  )}
+                  {liveTurn.tools.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {liveTurn.tools.map((t) => (
+                        <ToolRunPill
+                          key={t.toolRunId}
+                          toolName={t.toolName}
+                          toolSummary={t.status === 'running' ? t.toolAction : t.toolSummary}
+                          status={t.status}
+                          argsJson={t.argsPreview}
+                          resultJson={t.resultJson}
+                          liveOutput={t.outputStream}
+                          durationMs={t.durationMs}
+                        />
+                      ))}
+                    </div>
+                  )}
+                  {liveTurn.text && <MarkdownView content={liveTurn.text} isStreaming />}
+                </div>
+              )}
+
+              {/* Inline Permission Gate cards */}
+              {gates.map((g) => (
+                <PermissionGateCard
+                  key={g.gate_id}
+                  gate={g}
+                  onResolve={(gid, dec) => resolveGate(activeConversationId!, gid, dec)}
+                />
+              ))}
+
+              {/* Ephemeral Nudge Banner */}
+              {nudge && activeConversationId && (
+                <div className="flex items-center justify-between rounded-lg border border-violet-400/35 bg-violet-500/10 px-3.5 py-2 text-xs text-violet-200">
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="h-3.5 w-3.5 text-violet-400" />
+                    <span>
+                      Nudge triggered: <strong>{nudge.summary}</strong> (ephemeral)
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => dismissNudge(activeConversationId)}
+                    className="rounded p-0.5 text-violet-300 hover:bg-violet-500/20"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
+
+              {/* Compaction progress cue */}
+              {compactStage && (
+                <div className="rounded-lg border border-sky-400/30 bg-sky-500/10 px-3.5 py-2 text-xs text-sky-200">
+                  Compacting conversation:{' '}
+                  <strong>
+                    {compactStage === 'story_flush'
+                      ? 'Flushing state to myStory.md...'
+                      : 'Summarizing checkpoint...'}
+                  </strong>
+                </div>
+              )}
+
+              {/* Redacted error banner */}
+              {turnErr && activeConversationId && (
+                <div className="flex items-start justify-between gap-2 rounded-lg border border-red-500/40 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-200">
+                  <div>
+                    <span className="font-mono font-semibold text-red-300">[{turnErr.code}]</span>{' '}
+                    {turnErr.message}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => clearError(activeConversationId)}
+                    className="rounded p-0.5 text-red-300 hover:bg-red-500/20"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+
+      <ComposerDock
+        disabled={composerDisabled}
+        isStreaming={Boolean(liveTurn)}
+        isCompacting={Boolean(compactStage)}
+        models={models}
+        selectedModelId={selectedModelId}
+        usage={usage}
+        compactionThresholdPct={settings.compaction_threshold_pct}
+        onSelectModel={handleSelectModel}
+        onSend={handleSend}
+        onCancel={() => {
+          if (activeConversationId) void ipc.cancelTurn(activeConversationId);
+        }}
+        onCompact={handleCompact}
+      />
+    </main>
+  );
+}
+
+function OnboardingCard({
+  icon,
+  title,
+  body,
+  ctaLabel,
+  onCta,
+}: {
+  icon: React.ReactNode;
+  title: string;
+  body: string;
+  ctaLabel: string;
+  onCta: () => void;
+}) {
+  return (
+    <div className="mx-auto mt-16 max-w-md rounded-xl border border-[#262c36] bg-[#131820] p-6 text-center shadow-lg">
+      <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-xl border border-[#262c36] bg-[#0d1117]">
+        {icon}
+      </div>
+      <h2 className="text-sm font-semibold text-slate-100">{title}</h2>
+      <p className="mt-2 text-xs leading-relaxed text-slate-400">{body}</p>
+      <button
+        type="button"
+        onClick={onCta}
+        className="mt-4 rounded-lg bg-sky-400 px-4 py-2 text-xs font-semibold text-slate-950 transition hover:bg-sky-300"
+      >
+        {ctaLabel}
+      </button>
+    </div>
+  );
+}

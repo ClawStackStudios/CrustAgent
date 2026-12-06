@@ -1,0 +1,188 @@
+use serde::Serialize;
+
+use crate::brain::db::BrainDb;
+use crate::brain::types::{ConversationRecord, NudgeCadenceType};
+use crate::error::CoreResult;
+use crate::loop_engine::context::EphemeralNudge;
+
+pub const TRAIL_CADENCE_TOOLS: i64 = 8;
+pub const REFLECT_CADENCE_TOOLS: i64 = 20;
+pub const REFLECT_CADENCE_TURNS: i64 = 10;
+
+#[derive(Debug, Clone, Serialize)]
+pub struct BuiltinNudgeDescriptor {
+    pub key: &'static str,
+    pub name: &'static str,
+    pub cadence_description: &'static str,
+    pub description: &'static str,
+}
+
+pub fn builtin_nudge_descriptors() -> Vec<BuiltinNudgeDescriptor> {
+    vec![
+        BuiltinNudgeDescriptor {
+            key: "builtin:trail",
+            name: "Working Trail Update",
+            cadence_description: "Every 8 tool calls since last story write",
+            description: "Reminds the agent to record verified facts, corrections, and open uncertainties in myStory.md.",
+        },
+        BuiltinNudgeDescriptor {
+            key: "builtin:reflect",
+            name: "Periodic Reflection & Metabolism",
+            cadence_description: "Every 20 tool calls or 10 turns",
+            description: "Prompts the agent to reconcile myStory.md, promote durable habits, and hard-forget stale noise.",
+        },
+        BuiltinNudgeDescriptor {
+            key: "builtin:pre_compaction",
+            name: "Pre-Compaction Story Flush",
+            cadence_description: "Before every auto or manual compaction",
+            description: "Ensures load-bearing state is flushed into the Brain before older turns are summarized.",
+        },
+    ]
+}
+
+pub fn pre_compaction_nudge() -> EphemeralNudge {
+    EphemeralNudge {
+        names: vec!["Pre-Compaction Story Flush".to_string()],
+        kind: "builtin".to_string(),
+        prompt: "Context compaction is about to run. Before older turns are summarized, review your active work using Brain tools ONLY: update `myStory.md` (`story_append` / `story_reflect`) with verified state and open threads, promote any durable cross-project preference (`brain_promote`), and hard-delete stale entries (`brain_forget`). Keep this brief.".to_string(),
+    }
+}
+
+/// Evaluate due built-in + custom nudges using persistent delta triggers (`current - last >= cadence`)
+/// with strict subsumption (`reflect > trail`), `step == 0` guard for turn-cadence nudges,
+/// and max 1 built-in + 2 custom nudges per step.
+pub fn select_due_nudges(
+    db: &BrainDb,
+    conv: &ConversationRecord,
+    step: usize,
+    supports_tools: bool,
+) -> CoreResult<Option<EphemeralNudge>> {
+    let mut parts: Vec<String> = Vec::new();
+    let mut names: Vec<String> = Vec::new();
+    let mut kind = "custom".to_string();
+
+    // 1. Built-in invariants (only when model supports tools so it can invoke Brain tools)
+    if supports_tools {
+        let last_reflect_turn = db.get_nudge_last_fired(&conv.id, "builtin:reflect:turns")?;
+        let reflect_due_tools =
+            (conv.tool_call_count - conv.last_reflect_tool_count) >= REFLECT_CADENCE_TOOLS;
+        let reflect_due_turns =
+            step == 0 && (conv.turn_count - last_reflect_turn) >= REFLECT_CADENCE_TURNS;
+
+        let last_trail_fired = db.get_nudge_last_fired(&conv.id, "builtin:trail")?;
+        let effective_trail_base = conv.last_story_write_tool_count.max(last_trail_fired);
+        let trail_due = (conv.tool_call_count - effective_trail_base) >= TRAIL_CADENCE_TOOLS;
+
+        if reflect_due_tools || reflect_due_turns {
+            kind = "builtin".to_string();
+            names.push("Periodic Reflection".to_string());
+            parts.push(
+                "Periodic reflection check: call `story_reflect` to reconcile your project `myStory.md` against verified reality, graduate any durable cross-project habits with `brain_promote`, and hard-delete stale or superseded entries with `brain_forget`.".to_string(),
+            );
+            db.set_nudge_last_fired(&conv.id, "builtin:reflect:turns", conv.turn_count)?;
+            db.set_nudge_last_fired(&conv.id, "builtin:trail", conv.tool_call_count)?;
+            let _ = db.increment_conversation_counters(&conv.id, 0, 0, true, true);
+        } else if trail_due {
+            kind = "builtin".to_string();
+            names.push("Working Trail Update".to_string());
+            parts.push(
+                "Trail check: consider recording a brief present-tense note via `story_append` covering what you have traced, verified, corrected, or left uncertain so a fresh session can pick up cold.".to_string(),
+            );
+            db.set_nudge_last_fired(&conv.id, "builtin:trail", conv.tool_call_count)?;
+        }
+    }
+
+    // 2. Custom user nudges (workspace-scoped prioritized over global; max 2 per step)
+    let mut custom = db.list_custom_nudges(Some(&conv.workspace_id))?;
+    custom.sort_by_key(|n| n.workspace_id.is_none());
+
+    let mut custom_added = 0usize;
+    for nudge in custom.into_iter().filter(|n| n.enabled) {
+        if custom_added >= 2 {
+            break;
+        }
+        let key = format!("custom:{}", nudge.id);
+        let last = db.get_nudge_last_fired(&conv.id, &key)?;
+        let (due, current_val) = match nudge.cadence_type {
+            NudgeCadenceType::Turns => (
+                step == 0 && conv.turn_count > 0 && (conv.turn_count - last) >= nudge.cadence_value,
+                conv.turn_count,
+            ),
+            NudgeCadenceType::ToolCalls => (
+                conv.tool_call_count > 0 && (conv.tool_call_count - last) >= nudge.cadence_value,
+                conv.tool_call_count,
+            ),
+        };
+        if due {
+            names.push(nudge.name.clone());
+            parts.push(format!("[Custom Nudge — {}]: {}", nudge.name, nudge.prompt));
+            db.set_nudge_last_fired(&conv.id, &key, current_val)?;
+            custom_added += 1;
+        }
+    }
+
+    if parts.is_empty() {
+        return Ok(None);
+    }
+
+    Ok(Some(EphemeralNudge {
+        names,
+        kind,
+        prompt: parts.join("\n\n"),
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn delta_triggering_handles_multi_tool_jumps_and_subsumes_trail_under_reflect() {
+        let db = BrainDb::open_in_memory().unwrap();
+        let ws = db.add_or_get_workspace("W", "/tmp/w", None, false).unwrap();
+        let conv = db.create_conversation(&ws.id, "C", None).unwrap();
+
+        // Jump from 0 -> 9 tool calls in one batch (passes cadence 8 without modulo skip)
+        let conv = db
+            .increment_conversation_counters(&conv.id, 1, 9, false, false)
+            .unwrap();
+        let n1 = select_due_nudges(&db, &conv, 1, true).unwrap().unwrap();
+        assert_eq!(n1.names, vec!["Working Trail Update"]);
+
+        // Immediate next step at count 9 should NOT spam again
+        assert!(select_due_nudges(&db, &conv, 2, true).unwrap().is_none());
+
+        // Jump to 21 tool calls -> Reflect fires and subsumes Trail
+        let conv = db
+            .increment_conversation_counters(&conv.id, 0, 12, false, false)
+            .unwrap();
+        let n2 = select_due_nudges(&db, &conv, 1, true).unwrap().unwrap();
+        assert_eq!(n2.names, vec!["Periodic Reflection"]);
+    }
+
+    #[test]
+    fn turn_cadence_custom_nudge_fires_only_at_step_zero() {
+        let db = BrainDb::open_in_memory().unwrap();
+        let ws = db.add_or_get_workspace("W", "/tmp/w", None, false).unwrap();
+        let conv = db.create_conversation(&ws.id, "C", None).unwrap();
+        db.upsert_custom_nudge(
+            None,
+            Some(&ws.id),
+            "Check Tests",
+            "Verify unit tests pass",
+            NudgeCadenceType::Turns,
+            2,
+            true,
+        )
+        .unwrap();
+
+        let conv = db
+            .increment_conversation_counters(&conv.id, 2, 0, false, false)
+            .unwrap();
+        // step=1 must NOT fire turn-cadence nudge
+        assert!(select_due_nudges(&db, &conv, 1, true).unwrap().is_none());
+        // step=0 fires cleanly
+        let fired = select_due_nudges(&db, &conv, 0, true).unwrap().unwrap();
+        assert_eq!(fired.names, vec!["Check Tests"]);
+    }
+}

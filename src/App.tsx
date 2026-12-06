@@ -1,0 +1,170 @@
+import { useEffect, useRef } from 'react';
+import { ipc, subscribeEvents } from './lib/ipc';
+import { CenterPane } from './components/chat/CenterPane';
+import { RightPanel } from './components/panel/RightPanel';
+import { SettingsModal } from './components/settings/SettingsModal';
+import { LeftSidebar } from './components/sidebar/LeftSidebar';
+import { ProjectSettingsModal } from './components/sidebar/ProjectSettingsModal';
+import { useBrainPanelStore } from './state/useBrainPanelStore';
+import { useChatStreamStore } from './state/useChatStreamStore';
+import { useSettingsStore } from './state/useSettingsStore';
+import { useWorkbenchStore } from './state/useWorkbenchStore';
+
+export function App() {
+  const {
+    activeWorkspaceId,
+    activeConversationId,
+    leftSidebarOpen,
+    rightPanelOpen,
+    leftWidth,
+    rightWidth,
+    hydrateWorkspaces,
+    refreshConversations,
+    createNewChat,
+    toggleLeftSidebar,
+    setRightPanelOpen,
+    setLeftWidth,
+    setRightWidth,
+  } = useWorkbenchStore();
+
+  const hydrateSettings = useSettingsStore((s) => s.hydrate);
+  const openSettings = useSettingsStore((s) => s.openModal);
+  const defaultModelId = useSettingsStore((s) => s.settings.default_model_id);
+  const hydrateConversation = useChatStreamStore((s) => s.hydrateConversation);
+  const handleEvent = useChatStreamStore((s) => s.handleEvent);
+  const { loadArtifacts, loadBrain, setActiveTab } = useBrainPanelStore();
+
+  const dragRef = useRef<'left' | 'right' | null>(null);
+
+  // Boot: bind Tauri v2 event channel + hydrate settings & workspaces
+  useEffect(() => {
+    void hydrateSettings();
+    void hydrateWorkspaces();
+
+    void subscribeEvents((ev) => {
+      const wb = useWorkbenchStore.getState();
+      handleEvent(
+        ev,
+        (convId) => {
+          if (convId === wb.activeConversationId) {
+            void useBrainPanelStore.getState().loadArtifacts(convId, true);
+            setActiveTab('artifacts');
+            wb.setRightPanelOpen(true);
+          }
+        },
+        (wsId) => {
+          if (wsId === wb.activeWorkspaceId) {
+            void useBrainPanelStore.getState().loadBrain(wsId);
+          }
+        },
+        () => {
+          void useWorkbenchStore.getState().refreshConversations();
+        },
+      );
+    });
+  }, [hydrateSettings, hydrateWorkspaces, handleEvent, setActiveTab]);
+
+  // Rehydrate Brain Inspector & custom nudges on workspace change
+  useEffect(() => {
+    if (!activeWorkspaceId) return;
+    void loadBrain(activeWorkspaceId);
+    void useSettingsStore.getState().loadNudges(activeWorkspaceId);
+  }, [activeWorkspaceId, loadBrain]);
+
+  // Rehydrate conversation detail & artifacts on chat selection
+  useEffect(() => {
+    if (!activeConversationId) return;
+    void hydrateConversation(activeConversationId);
+    void loadArtifacts(activeConversationId, false);
+  }, [activeConversationId, hydrateConversation, loadArtifacts]);
+
+  // Global keyboard shortcuts (Ctrl+B, Ctrl+\, Ctrl+,, Ctrl+N, Ctrl+.)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const mod = e.ctrlKey || e.metaKey;
+      if (!mod) return;
+      if (e.key === 'b' || e.key === 'B') {
+        e.preventDefault();
+        toggleLeftSidebar();
+      } else if (e.key === '\\') {
+        e.preventDefault();
+        setRightPanelOpen(!useWorkbenchStore.getState().rightPanelOpen);
+      } else if (e.key === ',') {
+        e.preventDefault();
+        openSettings();
+      } else if (e.key === 'n' || e.key === 'N') {
+        e.preventDefault();
+        void createNewChat(defaultModelId);
+      } else if (e.key === '.') {
+        const cid = useWorkbenchStore.getState().activeConversationId;
+        if (cid) {
+          e.preventDefault();
+          void ipc.cancelTurn(cid);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [toggleLeftSidebar, setRightPanelOpen, openSettings, createNewChat, defaultModelId, refreshConversations]);
+
+  // Resizable 4px pointer-capture gutters
+  useEffect(() => {
+    const onMove = (e: PointerEvent) => {
+      if (dragRef.current === 'left') {
+        setLeftWidth(e.clientX);
+      } else if (dragRef.current === 'right') {
+        setRightWidth(window.innerWidth - e.clientX);
+      }
+    };
+    const onUp = () => {
+      dragRef.current = null;
+      document.body.style.cursor = '';
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+  }, [setLeftWidth, setRightWidth]);
+
+  return (
+    <div className="flex h-screen w-screen overflow-hidden bg-[#0d1117] text-slate-100">
+      {leftSidebarOpen && (
+        <>
+          <div style={{ width: leftWidth }} className="h-full shrink-0">
+            <LeftSidebar />
+          </div>
+          <div
+            onPointerDown={() => {
+              dragRef.current = 'left';
+              document.body.style.cursor = 'col-resize';
+            }}
+            className="w-1 shrink-0 cursor-col-resize bg-transparent transition hover:bg-sky-400/40"
+          />
+        </>
+      )}
+
+      <CenterPane />
+
+      {rightPanelOpen && (
+        <>
+          <div
+            onPointerDown={() => {
+              dragRef.current = 'right';
+              document.body.style.cursor = 'col-resize';
+            }}
+            className="w-1 shrink-0 cursor-col-resize bg-transparent transition hover:bg-sky-400/40"
+          />
+          <div style={{ width: rightWidth }} className="h-full shrink-0">
+            <RightPanel />
+          </div>
+        </>
+      )}
+
+      <SettingsModal />
+      <ProjectSettingsModal />
+    </div>
+  );
+}
+export default App;

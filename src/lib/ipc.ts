@@ -1,0 +1,151 @@
+import { Channel, invoke } from '@tauri-apps/api/core';
+import { open } from '@tauri-apps/plugin-dialog';
+import type {
+  AllowedDirRecord,
+  ApiKeyStatus,
+  AppInfo,
+  AppSettings,
+  ArtifactContentPayload,
+  ArtifactRecord,
+  BrainSnapshot,
+  BrainTier,
+  CompactionCheckpointRecord,
+  ConversationDetail,
+  ConversationRecord,
+  ConversationSummary,
+  CustomNudgeRecord,
+  GateDecision,
+  HarnessEvent,
+  ModelInfo,
+  NudgeCadenceType,
+  NudgesPayload,
+  PermissionMode,
+  VaultUnlockMode,
+  WorkspaceSettingsPayload,
+  WorkspaceSummary,
+} from './types';
+
+export function subscribeEvents(onEvent: (ev: HarnessEvent) => void): Promise<void> {
+  const channel = new Channel<HarnessEvent>();
+  channel.onmessage = onEvent;
+  return invoke<void>('subscribe_events', { onEvent: channel });
+}
+
+export const ipc = {
+  ping: () => invoke<AppInfo>('ping'),
+
+  // Folder dialog (strictly dialog:allow-open)
+  pickDirectory: async (title: string): Promise<string | null> => {
+    const selected = await open({ directory: true, multiple: false, title });
+    return typeof selected === 'string' ? selected : null;
+  },
+
+  // Settings & OWASP Keyring / Encrypted Fallback Vault
+  getApiKeyStatus: () => invoke<ApiKeyStatus>('get_api_key_status'),
+  setApiKey: (key: string) => invoke<ApiKeyStatus>('set_api_key', { key }),
+  setApiKeyVault: (key: string, mode: VaultUnlockMode, passphrase?: string | null) =>
+    invoke<ApiKeyStatus>('set_api_key_vault', {
+      key,
+      mode,
+      passphrase: passphrase ?? null,
+    }),
+  unlockVault: (passphrase: string) => invoke<ApiKeyStatus>('unlock_vault', { passphrase }),
+  lockVault: () => invoke<ApiKeyStatus>('lock_vault'),
+  deleteApiKey: () => invoke<ApiKeyStatus>('delete_api_key'),
+  listModels: (forceRefresh = false) =>
+    invoke<ModelInfo[]>('list_models', { forceRefresh }),
+  getSettings: () => invoke<AppSettings>('get_settings'),
+  updateSettings: (patch: Partial<AppSettings>) =>
+    invoke<AppSettings>('update_settings', { patch }),
+  listNudges: (workspaceId?: string | null) =>
+    invoke<NudgesPayload>('list_nudges', { workspaceId: workspaceId ?? null }),
+  upsertCustomNudge: (input: {
+    id?: string | null;
+    workspace_id?: string | null;
+    name: string;
+    prompt: string;
+    cadence_type: NudgeCadenceType;
+    cadence_value: number;
+    enabled: boolean;
+  }) => invoke<CustomNudgeRecord>('upsert_custom_nudge', { input }),
+  deleteCustomNudge: (id: string) => invoke<void>('delete_custom_nudge', { id }),
+
+  // Workspaces & Conversations
+  listWorkspaces: () => invoke<WorkspaceSummary[]>('list_workspaces'),
+  addWorkspace: (rootPath: string) =>
+    invoke<WorkspaceSummary>('add_workspace', { rootPath }),
+  removeWorkspace: (workspaceId: string) =>
+    invoke<void>('remove_workspace', { workspaceId }),
+  getWorkspaceSettings: (workspaceId: string) =>
+    invoke<WorkspaceSettingsPayload>('get_workspace_settings', { workspaceId }),
+  updateWorkspacePermissionMode: (workspaceId: string, mode: PermissionMode | null) =>
+    invoke<WorkspaceSummary>('update_workspace_permission_mode', { workspaceId, mode }),
+  addAllowedExternalDir: (workspaceId: string, path: string) =>
+    invoke<AllowedDirRecord>('add_allowed_external_dir', { workspaceId, path }),
+  removeAllowedExternalDir: (dirId: string) =>
+    invoke<void>('remove_allowed_external_dir', { dirId }),
+  deletePermissionRule: (ruleId: string) =>
+    invoke<void>('delete_permission_rule', { ruleId }),
+
+  listConversations: (workspaceId: string, query?: string) =>
+    invoke<ConversationSummary[]>('list_conversations', {
+      workspaceId,
+      query: query ?? null,
+    }),
+  createConversation: (workspaceId: string, modelId?: string | null) =>
+    invoke<ConversationSummary>('create_conversation', {
+      workspaceId,
+      modelId: modelId ?? null,
+    }),
+  renameConversation: (conversationId: string, title: string) =>
+    invoke<ConversationRecord>('rename_conversation', { conversationId, title }),
+  deleteConversation: (conversationId: string) =>
+    invoke<void>('delete_conversation', { conversationId }),
+  getConversationDetail: (conversationId: string) =>
+    invoke<ConversationDetail>('get_conversation_detail', { conversationId }),
+
+  // Chat Loop & Gates
+  sendMessage: (conversationId: string, content: string, modelId?: string | null) =>
+    invoke<{ conversation_id: string; started: boolean }>('send_message', {
+      conversationId,
+      content,
+      modelId: modelId ?? null,
+    }),
+  cancelTurn: (conversationId: string) =>
+    invoke<boolean>('cancel_turn', { conversationId }),
+  resolveGate: (gateId: string, decision: GateDecision) =>
+    invoke<string | null>('resolve_gate', { gateId, decision }),
+  compactConversation: (conversationId: string) =>
+    invoke<CompactionCheckpointRecord>('compact_conversation', { conversationId }),
+  updateConversationModel: (conversationId: string, modelId: string) =>
+    invoke<ConversationRecord>('update_conversation_model', { conversationId, modelId }),
+
+  // Artifacts & Living Brain
+  listArtifacts: (conversationId: string) =>
+    invoke<ArtifactRecord[]>('list_artifacts', { conversationId }),
+  readArtifact: (conversationId: string, artifactId: string) =>
+    invoke<ArtifactContentPayload>('read_artifact', { conversationId, artifactId }),
+  getBrainState: (workspaceId: string) =>
+    invoke<BrainSnapshot>('get_brain_state', { workspaceId }),
+  promoteBrainEntry: (
+    workspaceId: string,
+    sourceEntryId: string | null,
+    summary: string,
+    content: string,
+  ) =>
+    invoke<BrainSnapshot>('promote_brain_entry', {
+      workspaceId,
+      sourceEntryId,
+      summary,
+      content,
+    }),
+  forgetBrainEntry: (tier: BrainTier, workspaceId: string, entryId: string) =>
+    invoke<BrainSnapshot>('forget_brain_entry', { tier, workspaceId, entryId }),
+};
+
+export function formatIpcError(err: unknown): string {
+  if (typeof err === 'object' && err !== null && 'message' in err) {
+    return String((err as { message: unknown }).message);
+  }
+  return String(err);
+}

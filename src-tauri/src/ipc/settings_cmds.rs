@@ -1,0 +1,204 @@
+use serde::{Deserialize, Serialize};
+use tauri::State;
+use zeroize::Zeroizing;
+
+use crustagent_core::brain::types::{
+    AppSettings, CustomNudgeRecord, NudgeCadenceType, PermissionMode,
+};
+use crustagent_core::loop_engine::nudges::{builtin_nudge_descriptors, BuiltinNudgeDescriptor};
+use crustagent_core::openrouter::models::ModelInfo;
+use crustagent_core::security::keyring::{ApiKey, ApiKeyStatus, VaultUnlockMode};
+
+use crate::ipc::{map_err, AppState, IpcResult};
+
+#[tauri::command]
+pub async fn get_api_key_status(state: State<'_, AppState>) -> IpcResult<ApiKeyStatus> {
+    Ok(state.secrets.status().await)
+}
+
+#[tauri::command]
+pub async fn set_api_key(state: State<'_, AppState>, key: String) -> IpcResult<ApiKeyStatus> {
+    let parsed = ApiKey::parse(Zeroizing::new(key)).map_err(|e| map_err(e, &state.redactor))?;
+    state
+        .secrets
+        .set_api_key(parsed)
+        .await
+        .map_err(|e| map_err(e, &state.redactor))
+}
+
+#[tauri::command]
+pub async fn set_api_key_vault(
+    state: State<'_, AppState>,
+    key: String,
+    mode: VaultUnlockMode,
+    passphrase: Option<String>,
+) -> IpcResult<ApiKeyStatus> {
+    let parsed = ApiKey::parse(Zeroizing::new(key)).map_err(|e| map_err(e, &state.redactor))?;
+    let pass = passphrase.map(Zeroizing::new);
+    state
+        .secrets
+        .set_api_key_vault(parsed, mode, pass)
+        .await
+        .map_err(|e| map_err(e, &state.redactor))
+}
+
+#[tauri::command]
+pub async fn unlock_vault(
+    state: State<'_, AppState>,
+    passphrase: String,
+) -> IpcResult<ApiKeyStatus> {
+    state
+        .secrets
+        .unlock_vault(Zeroizing::new(passphrase))
+        .await
+        .map_err(|e| map_err(e, &state.redactor))
+}
+
+#[tauri::command]
+pub async fn lock_vault(state: State<'_, AppState>) -> IpcResult<ApiKeyStatus> {
+    state
+        .secrets
+        .lock_vault()
+        .await
+        .map_err(|e| map_err(e, &state.redactor))
+}
+
+#[tauri::command]
+pub async fn delete_api_key(state: State<'_, AppState>) -> IpcResult<ApiKeyStatus> {
+    state
+        .secrets
+        .delete_api_key()
+        .await
+        .map_err(|e| map_err(e, &state.redactor))
+}
+
+#[tauri::command]
+pub async fn list_models(
+    state: State<'_, AppState>,
+    force_refresh: bool,
+) -> IpcResult<Vec<ModelInfo>> {
+    if !force_refresh {
+        if let Ok(guard) = state.models_cache.read() {
+            if !guard.is_empty() {
+                return Ok(guard.clone());
+            }
+        }
+    }
+
+    let models = state
+        .llm
+        .fetch_models()
+        .await
+        .map_err(|e| map_err(e, &state.redactor))?;
+
+    if let Ok(json) = serde_json::to_string(&models) {
+        let _ = state.db.set_setting_json("openrouter_models_cache", &json);
+    }
+    if let Ok(mut guard) = state.models_cache.write() {
+        *guard = models.clone();
+    }
+    Ok(models)
+}
+
+#[tauri::command]
+pub fn get_settings(state: State<'_, AppState>) -> IpcResult<AppSettings> {
+    state
+        .db
+        .load_app_settings()
+        .map_err(|e| map_err(e, &state.redactor))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AppSettingsPatch {
+    pub default_model_id: Option<String>,
+    pub global_permission_mode: Option<PermissionMode>,
+    pub compaction_threshold_pct: Option<u8>,
+    pub favorite_model_ids: Option<Vec<String>>,
+}
+
+#[tauri::command]
+pub fn update_settings(
+    state: State<'_, AppState>,
+    patch: AppSettingsPatch,
+) -> IpcResult<AppSettings> {
+    let mut settings = state
+        .db
+        .load_app_settings()
+        .map_err(|e| map_err(e, &state.redactor))?;
+    if let Some(m) = patch.default_model_id {
+        settings.default_model_id = if m.trim().is_empty() { None } else { Some(m) };
+    }
+    if let Some(mode) = patch.global_permission_mode {
+        settings.global_permission_mode = mode;
+    }
+    if let Some(pct) = patch.compaction_threshold_pct {
+        settings.compaction_threshold_pct = pct.clamp(50, 90);
+    }
+    if let Some(favs) = patch.favorite_model_ids {
+        settings.favorite_model_ids = favs;
+    }
+    state
+        .db
+        .save_app_settings(&settings)
+        .map_err(|e| map_err(e, &state.redactor))?;
+    Ok(settings)
+}
+
+#[derive(Debug, Serialize)]
+pub struct NudgesPayload {
+    pub builtin: Vec<BuiltinNudgeDescriptor>,
+    pub custom: Vec<CustomNudgeRecord>,
+}
+
+#[tauri::command]
+pub fn list_nudges(
+    state: State<'_, AppState>,
+    workspace_id: Option<String>,
+) -> IpcResult<NudgesPayload> {
+    let custom = state
+        .db
+        .list_custom_nudges(workspace_id.as_deref())
+        .map_err(|e| map_err(e, &state.redactor))?;
+    Ok(NudgesPayload {
+        builtin: builtin_nudge_descriptors(),
+        custom,
+    })
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UpsertCustomNudgeInput {
+    pub id: Option<String>,
+    pub workspace_id: Option<String>,
+    pub name: String,
+    pub prompt: String,
+    pub cadence_type: NudgeCadenceType,
+    pub cadence_value: i64,
+    pub enabled: bool,
+}
+
+#[tauri::command]
+pub fn upsert_custom_nudge(
+    state: State<'_, AppState>,
+    input: UpsertCustomNudgeInput,
+) -> IpcResult<CustomNudgeRecord> {
+    state
+        .db
+        .upsert_custom_nudge(
+            input.id.as_deref(),
+            input.workspace_id.as_deref(),
+            input.name.trim(),
+            input.prompt.trim(),
+            input.cadence_type,
+            input.cadence_value,
+            input.enabled,
+        )
+        .map_err(|e| map_err(e, &state.redactor))
+}
+
+#[tauri::command]
+pub fn delete_custom_nudge(state: State<'_, AppState>, id: String) -> IpcResult<()> {
+    state
+        .db
+        .delete_custom_nudge(&id)
+        .map_err(|e| map_err(e, &state.redactor))
+}

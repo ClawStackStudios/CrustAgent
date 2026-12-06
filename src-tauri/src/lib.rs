@@ -1,0 +1,72 @@
+pub mod ipc;
+
+use tauri::{Manager, RunEvent};
+
+use crustagent_core::security::redactor::Redactor;
+
+use crate::ipc::{brain_cmds, chat_cmds, settings_cmds, workspace_cmds, AppState};
+
+pub fn run() {
+    // Install global secret redactor, redacted tracing subscriber, and redacted panic hook FIRST
+    let redactor = Redactor::global();
+    Redactor::install_boot_hooks(redactor.clone());
+
+    let app = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .setup(move |app| {
+            let state = AppState::bootstrap(redactor.clone())
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+            app.manage(state);
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            ipc::ping,
+            ipc::subscribe_events,
+            settings_cmds::get_api_key_status,
+            settings_cmds::set_api_key,
+            settings_cmds::set_api_key_vault,
+            settings_cmds::unlock_vault,
+            settings_cmds::lock_vault,
+            settings_cmds::delete_api_key,
+            settings_cmds::list_models,
+            settings_cmds::get_settings,
+            settings_cmds::update_settings,
+            settings_cmds::list_nudges,
+            settings_cmds::upsert_custom_nudge,
+            settings_cmds::delete_custom_nudge,
+            workspace_cmds::list_workspaces,
+            workspace_cmds::add_workspace,
+            workspace_cmds::remove_workspace,
+            workspace_cmds::get_workspace_settings,
+            workspace_cmds::update_workspace_permission_mode,
+            workspace_cmds::add_allowed_external_dir,
+            workspace_cmds::remove_allowed_external_dir,
+            workspace_cmds::delete_permission_rule,
+            workspace_cmds::list_conversations,
+            workspace_cmds::create_conversation,
+            workspace_cmds::rename_conversation,
+            workspace_cmds::delete_conversation,
+            workspace_cmds::get_conversation_detail,
+            chat_cmds::send_message,
+            chat_cmds::cancel_turn,
+            chat_cmds::resolve_gate,
+            chat_cmds::compact_conversation,
+            chat_cmds::update_conversation_model,
+            brain_cmds::list_artifacts,
+            brain_cmds::read_artifact,
+            brain_cmds::get_brain_state,
+            brain_cmds::promote_brain_entry,
+            brain_cmds::forget_brain_entry,
+        ])
+        .build(tauri::generate_context!())
+        .expect("error building CrustAgent Tauri desktop shell");
+
+    app.run(|app_handle, event| {
+        if matches!(event, RunEvent::ExitRequested { .. } | RunEvent::Exit) {
+            if let Some(state) = app_handle.try_state::<AppState>() {
+                state.loop_engine.cancel_all();
+                state.db.checkpoint_truncate();
+            }
+        }
+    });
+}
