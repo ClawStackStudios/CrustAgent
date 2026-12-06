@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { ShieldAlert } from 'lucide-react';
+import { Globe, ShieldAlert } from 'lucide-react';
 import type { GateDecision, PendingGateSnapshot } from '../../lib/types';
+import { useSettingsStore } from '../../state/useSettingsStore';
 
 interface PermissionGateCardProps {
   gate: PendingGateSnapshot;
@@ -12,6 +13,7 @@ const REASON_LABELS: Record<string, string> = {
   outside_boundary: 'Permission Required: Outside Workspace Boundary',
   safety_floor: 'Hard Safety Floor Gate Triggered',
   protected_git_internal: 'Permission Required: Protected .git Internal Write',
+  web_fetch: 'Permission Required: Outbound Web Request',
 };
 
 export function PermissionGateCard({ gate, onResolve }: PermissionGateCardProps) {
@@ -23,15 +25,24 @@ export function PermissionGateCard({ gate, onResolve }: PermissionGateCardProps)
     setBusy(true);
     try {
       await onResolve(gate.gate_id, decision);
+      if (decision.kind === 'always_allow_site' || decision.kind === 'always_deny_site') {
+        void useSettingsStore.getState().loadWebRules();
+      }
     } finally {
       setBusy(false);
     }
   };
 
+  const isWebGate = gate.spec.reason === 'web_fetch';
+
   return (
     <div className="rounded-xl border border-amber-500/50 bg-[#1a1610] p-4 shadow-lg">
       <div className="flex items-center gap-2 text-xs font-semibold text-amber-300">
-        <ShieldAlert className="h-4 w-4 shrink-0" />
+        {isWebGate ? (
+          <Globe className="h-4 w-4 shrink-0" />
+        ) : (
+          <ShieldAlert className="h-4 w-4 shrink-0" />
+        )}
         <span>{REASON_LABELS[gate.spec.reason] ?? 'Permission Required'}</span>
       </div>
 
@@ -65,6 +76,37 @@ export function PermissionGateCard({ gate, onResolve }: PermissionGateCardProps)
           >
             Always Allow &ldquo;{gate.spec.suggested_prefix}&rdquo;
           </button>
+        )}
+
+        {gate.spec.allow_site_options && gate.spec.suggested_site && (
+          <>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                void submit({
+                  kind: 'always_allow_site',
+                  pattern: gate.spec.suggested_site!,
+                })
+              }
+              className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-medium text-emerald-200 transition hover:bg-emerald-500/20 disabled:opacity-50"
+            >
+              Always Allow &ldquo;{gate.spec.suggested_site}&rdquo;
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                void submit({
+                  kind: 'always_deny_site',
+                  pattern: gate.spec.suggested_site!,
+                })
+              }
+              className="rounded-lg border border-red-500/40 bg-red-500/15 px-3 py-1.5 text-xs font-medium text-red-200 transition hover:bg-red-500/25 disabled:opacity-50"
+            >
+              Always Deny &ldquo;{gate.spec.suggested_site}&rdquo;
+            </button>
+          </>
         )}
 
         <button

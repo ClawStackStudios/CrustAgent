@@ -264,6 +264,8 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
               target_display: ev.target_display,
               suggested_prefix: ev.suggested_prefix,
               allow_prefix_option: ev.allow_prefix_option,
+              suggested_site: ev.suggested_site,
+              allow_site_options: ev.allow_site_options,
             },
           };
           return {

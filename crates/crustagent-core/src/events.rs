@@ -60,6 +60,8 @@ pub enum HarnessEvent {
         target_display: String,
         suggested_prefix: Option<String>,
         allow_prefix_option: bool,
+        suggested_site: Option<String>,
+        allow_site_options: bool,
     },
     GateResolved {
         conversation_id: String,

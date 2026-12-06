@@ -1,6 +1,7 @@
 import { AlertTriangle, ShieldCheck, Zap } from 'lucide-react';
 import { useSettingsStore } from '../../state/useSettingsStore';
 import type { PermissionMode } from '../../lib/types';
+import { WebPermissionsSection } from './WebPermissionsSection';
 
 export function PermissionsTab() {
   const { settings, updateSettings } = useSettingsStore();
@@ -94,6 +95,8 @@ export function PermissionsTab() {
           className="w-full accent-sky-400"
         />
       </section>
+
+      <WebPermissionsSection />
     </div>
   );
 }

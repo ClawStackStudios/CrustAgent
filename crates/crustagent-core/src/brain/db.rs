@@ -7,7 +7,21 @@ use rusqlite::{params, Connection};
 use crate::brain::{set_file_0600, BrainPaths};
 use crate::error::{CoreError, CoreResult};
 
-const LATEST_MIGRATION_VERSION: i64 = 1;
+const LATEST_MIGRATION_VERSION: i64 = 2;
+
+const MIGRATION_002_WEB_PERMISSIONS: &str = r#"
+CREATE TABLE IF NOT EXISTS web_permission_rules (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    scope_key TEXT NOT NULL,
+    action TEXT NOT NULL CHECK(action IN ('allow', 'deny')),
+    pattern TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE(scope_key, pattern)
+);
+
+CREATE INDEX IF NOT EXISTS idx_web_perm_rules_scope ON web_permission_rules(scope_key, action);
+"#;
 
 const MIGRATION_001_INITIAL: &str = r#"
 CREATE TABLE IF NOT EXISTS workspaces (
@@ -310,6 +324,25 @@ fn run_migrations(conn: &Connection) -> CoreResult<()> {
             conn.execute(
                 "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?1, ?2, ?3)",
                 params![1i64, "001_initial", Utc::now().to_rfc3339()],
+            )?;
+            Ok(())
+        })();
+        match apply {
+            Ok(()) => conn.execute_batch("COMMIT;")?,
+            Err(e) => {
+                let _ = conn.execute_batch("ROLLBACK;");
+                return Err(e);
+            }
+        }
+    }
+
+    if current < 2 {
+        conn.execute_batch("BEGIN IMMEDIATE;")?;
+        let apply = (|| -> CoreResult<()> {
+            conn.execute_batch(MIGRATION_002_WEB_PERMISSIONS)?;
+            conn.execute(
+                "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?1, ?2, ?3)",
+                params![2i64, "002_web_permissions", Utc::now().to_rfc3339()],
             )?;
             Ok(())
         })();

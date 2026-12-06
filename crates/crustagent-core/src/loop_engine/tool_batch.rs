@@ -46,13 +46,6 @@ pub async fn execute_tool_batch(
     invalid_arg_strikes: &mut usize,
 ) -> CoreResult<()> {
     let mut batch_halted_reason: Option<(&'static str, &'static str)> = None;
-    let saved_prefixes: Vec<String> = deps
-        .db
-        .list_permission_rules(&ws.id)?
-        .into_iter()
-        .filter(|r| r.rule_type == "command_prefix")
-        .map(|r| r.pattern)
-        .collect();
 
     for (pos, tc) in tool_calls.iter().enumerate() {
         if let Some((syn_status, syn_reason)) = batch_halted_reason {
@@ -157,6 +150,16 @@ pub async fn execute_tool_batch(
             args_preview_json: redacted_args,
         });
 
+        // Reload rules per tool call so "Always Allow" on call #1 applies to call #2 in the same turn
+        let saved_prefixes: Vec<String> = deps
+            .db
+            .list_permission_rules(&ws.id)?
+            .into_iter()
+            .filter(|r| r.rule_type == "command_prefix")
+            .map(|r| r.pattern)
+            .collect();
+        let web_rules = deps.db.list_web_permission_rules(Some(&ws.id))?;
+
         let started = Instant::now();
         let tctx = ToolContext {
             workspace_id: &ws.id,
@@ -167,6 +170,7 @@ pub async fn execute_tool_batch(
             boundary,
             permission_mode: mode,
             saved_prefixes: &saved_prefixes,
+            web_rules: &web_rules,
             db: deps.db,
             paths: deps.paths,
             brain: deps.brain,
@@ -207,6 +211,8 @@ pub async fn execute_tool_batch(
                     target_display: snap.spec.target_display.clone(),
                     suggested_prefix: snap.spec.suggested_prefix.clone(),
                     allow_prefix_option: snap.spec.allow_prefix_option,
+                    suggested_site: snap.spec.suggested_site.clone(),
+                    allow_site_options: snap.spec.allow_site_options,
                 });
             },
             move |gate_id, decision, saved_prefix| {

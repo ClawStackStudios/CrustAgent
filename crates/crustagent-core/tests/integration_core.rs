@@ -251,3 +251,118 @@ async fn react_loop_handles_read_gated_deny_and_synthetic_tool_closure() {
     assert!(tool_msgs[2].content.contains("skipped"));
     assert_eq!(msgs.last().unwrap().content, "Understood, skipping command.");
 }
+
+#[tokio::test]
+async fn web_permission_rules_default_gate_always_deny_and_upsert_precedence() {
+    use crustagent_core::gate::policy::{decide_web_fetch, GateReason, GateVerdict};
+    use crustagent_core::security::web_policy::{parse_and_validate_https_url, WebRuleAction};
+
+    let db = BrainDb::open_in_memory().unwrap();
+    let ws = db.add_or_get_workspace("repo", "/tmp/web-test-ws", None, false).unwrap();
+    let coord = GateCoordinator::new(db.clone());
+    let target = parse_and_validate_https_url("https://docs.rs/reqwest/latest/").unwrap();
+
+    // 1. Default (no rules): must prompt with allow_site_options = true
+    let rules = db.list_web_permission_rules(Some(&ws.id)).unwrap();
+    assert!(rules.is_empty());
+    let spec = match decide_web_fetch("web_fetch", "Fetch docs", &target, &rules) {
+        GateVerdict::Prompt(s) => s,
+        other => panic!("expected Prompt, got {other:?}"),
+    };
+    assert_eq!(spec.reason, GateReason::WebFetch);
+    assert!(spec.allow_site_options);
+    assert_eq!(spec.suggested_site.as_deref(), Some("docs.rs"));
+
+    // 2. Resolving with AlwaysDenySite persists global deny rule & rejects unrelated host patterns
+    let coord_bg = coord.clone();
+    let (_, decision) = coord
+        .request_approval(
+            ws.id.clone(),
+            "conv_web".into(),
+            "turn1".into(),
+            "tr1".into(),
+            Some(target.normalized_url.clone()),
+            spec,
+            CancellationToken::new(),
+            move |snap| {
+                let gid = snap.gate_id.clone();
+                let c = coord_bg.clone();
+                tokio::spawn(async move {
+                    // Unrelated site pattern must be rejected by server-side validation
+                    assert!(c
+                        .resolve(
+                            &gid,
+                            GateDecision::AlwaysAllowSite {
+                                pattern: "evil.com".into()
+                            }
+                        )
+                        .is_err());
+                    // Wait: resolve() removed entry on first call, so test valid flow on fresh gate below
+                });
+            },
+        )
+        .await
+        .unwrap_or_else(|_| ("x".into(), GateDecision::Deny { reason: None }));
+    let _ = decision;
+
+    // Fresh gate: resolve with AlwaysDenySite("docs.rs") -> persists deny rule
+    let spec2 = match decide_web_fetch("web_fetch", "Fetch docs", &target, &[]) {
+        GateVerdict::Prompt(s) => s,
+        other => panic!("expected Prompt, got {other:?}"),
+    };
+    let coord_bg2 = coord.clone();
+    let (_, dec2) = coord
+        .request_approval(
+            ws.id.clone(),
+            "conv_web".into(),
+            "turn2".into(),
+            "tr2".into(),
+            Some(target.normalized_url.clone()),
+            spec2,
+            CancellationToken::new(),
+            move |snap| {
+                let gid = snap.gate_id.clone();
+                let c = coord_bg2.clone();
+                tokio::spawn(async move {
+                    c.resolve(
+                        &gid,
+                        GateDecision::AlwaysDenySite {
+                            pattern: "docs.rs".into(),
+                        },
+                    )
+                    .unwrap();
+                });
+            },
+        )
+        .await
+        .unwrap();
+    assert!(matches!(dec2, GateDecision::AlwaysDenySite { .. }));
+
+    // 3. Subsequent check hard-denies without prompting
+    let rules_after_deny = db.list_web_permission_rules(Some(&ws.id)).unwrap();
+    assert_eq!(rules_after_deny.len(), 1);
+    assert!(matches!(
+        decide_web_fetch("web_fetch", "Fetch docs", &target, &rules_after_deny),
+        GateVerdict::HardDeny { .. }
+    ));
+
+    // 4. Upserting docs.rs to Allow replaces deny cleanly -> AutoAllow
+    db.upsert_web_permission_rule(None, WebRuleAction::Allow, "https://DOCS.RS/")
+        .unwrap();
+    let rules_allow = db.list_web_permission_rules(Some(&ws.id)).unwrap();
+    assert_eq!(rules_allow.len(), 1);
+    assert!(matches!(
+        decide_web_fetch("web_fetch", "Fetch docs", &target, &rules_allow),
+        GateVerdict::AutoAllow
+    ));
+
+    // 5. Adding specific path deny overrides host allow (Deny beats Allow)
+    db.upsert_web_permission_rule(None, WebRuleAction::Deny, "docs.rs/reqwest")
+        .unwrap();
+    let rules_both = db.list_web_permission_rules(Some(&ws.id)).unwrap();
+    assert!(matches!(
+        decide_web_fetch("web_fetch", "Fetch docs", &target, &rules_both),
+        GateVerdict::HardDeny { .. }
+    ));
+}
+

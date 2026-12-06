@@ -14,12 +14,17 @@ use crate::brain::db::BrainDb;
 use crate::error::{CoreError, CoreResult};
 use crate::gate::policy::GatePromptSpec;
 use crate::gate::prefix::{matches_prefix_rules, validate_prefix_rule};
+use crate::security::web_policy::{
+    normalize_web_pattern, parse_and_validate_https_url, pattern_matches_target, WebRuleAction,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum GateDecision {
     AllowOnce,
     AlwaysAllowPrefix { prefix: String },
+    AlwaysAllowSite { pattern: String },
+    AlwaysDenySite { pattern: String },
     Deny { reason: Option<String> },
 }
 
@@ -41,7 +46,7 @@ struct PendingGateEntry {
 
 /// Async human-in-the-loop Permission Gate coordinator.
 /// Uses `std::sync::Mutex` (never held across `.await`), insert-before-emit ordering,
-/// RAII cleanup on cancellation/panic, and server-side prefix re-validation on resolve.
+/// RAII cleanup on cancellation/panic, and server-side rule re-validation on resolve.
 #[derive(Clone)]
 pub struct GateCoordinator {
     pending: Arc<Mutex<HashMap<String, PendingGateEntry>>>,
@@ -69,6 +74,7 @@ impl GateCoordinator {
 
     /// Register a pending gate BEFORE emitting the UI event, then pause until
     /// `resolve()` is called or `cancel` fires.
+    #[allow(clippy::too_many_arguments)]
     pub async fn request_approval<F>(
         &self,
         workspace_id: String,
@@ -127,7 +133,7 @@ impl GateCoordinator {
     }
 
     /// Resolve a pending gate atomically. Server-side re-validates `AlwaysAllowPrefix`
-    /// and persists approved prefix rules to SQLite before waking the waiting loop.
+    /// and `AlwaysAllowSite`/`AlwaysDenySite` rules before persisting to SQLite and waking the loop.
     pub fn resolve(&self, gate_id: &str, decision: GateDecision) -> CoreResult<Option<String>> {
         let entry = {
             let mut map = self
@@ -138,27 +144,53 @@ impl GateCoordinator {
                 .ok_or_else(|| CoreError::GateNotFound(gate_id.to_string()))?
         };
 
-        let mut saved_prefix = None;
-        if let GateDecision::AlwaysAllowPrefix { ref prefix } = decision {
-            if !entry.snapshot.spec.allow_prefix_option {
-                return Err(CoreError::Validation(
-                    "prefix auto-allow is not permitted for this gated action".into(),
-                ));
+        let mut saved_rule = None;
+        match &decision {
+            GateDecision::AlwaysAllowPrefix { prefix } => {
+                if !entry.snapshot.spec.allow_prefix_option {
+                    return Err(CoreError::Validation(
+                        "prefix auto-allow is not permitted for this gated action".into(),
+                    ));
+                }
+                validate_prefix_rule(prefix).map_err(CoreError::Validation)?;
+                let raw_cmd = entry.raw_command.as_deref().unwrap_or("");
+                if !matches_prefix_rules(raw_cmd, std::slice::from_ref(prefix)) {
+                    return Err(CoreError::Validation(
+                        "supplied prefix does not match the gated command".into(),
+                    ));
+                }
+                self.db
+                    .add_permission_rule(&entry.workspace_id, "command_prefix", prefix)?;
+                saved_rule = Some(prefix.clone());
             }
-            validate_prefix_rule(prefix).map_err(CoreError::Validation)?;
-            let raw_cmd = entry.raw_command.as_deref().unwrap_or("");
-            if !matches_prefix_rules(raw_cmd, std::slice::from_ref(prefix)) {
-                return Err(CoreError::Validation(
-                    "supplied prefix does not match the gated command".into(),
-                ));
+            GateDecision::AlwaysAllowSite { pattern } | GateDecision::AlwaysDenySite { pattern } => {
+                if !entry.snapshot.spec.allow_site_options {
+                    return Err(CoreError::Validation(
+                        "site allow/deny persistence is not permitted for this gated action".into(),
+                    ));
+                }
+                let normalized = normalize_web_pattern(pattern)?;
+                let raw_url = entry.raw_command.as_deref().unwrap_or("");
+                let target = parse_and_validate_https_url(raw_url)?;
+                if !pattern_matches_target(&normalized, &target) {
+                    return Err(CoreError::Validation(
+                        "supplied site pattern does not match the gated URL".into(),
+                    ));
+                }
+                let action = if matches!(decision, GateDecision::AlwaysAllowSite { .. }) {
+                    WebRuleAction::Allow
+                } else {
+                    WebRuleAction::Deny
+                };
+                self.db
+                    .upsert_web_permission_rule(None, action, &normalized)?;
+                saved_rule = Some(normalized);
             }
-            self.db
-                .add_permission_rule(&entry.workspace_id, "command_prefix", prefix)?;
-            saved_prefix = Some(prefix.clone());
+            GateDecision::AllowOnce | GateDecision::Deny { .. } => {}
         }
 
         let _ = entry.tx.send(decision);
-        Ok(saved_prefix)
+        Ok(saved_rule)
     }
 }
 
@@ -196,6 +228,8 @@ mod tests {
             target_display: "cargo test --lib".into(),
             allow_prefix_option: true,
             suggested_prefix: Some("cargo test".into()),
+            allow_site_options: false,
+            suggested_site: None,
         };
 
         let (_, decision) = coord

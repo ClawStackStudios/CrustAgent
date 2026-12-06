@@ -106,4 +106,21 @@ Changes landed:
 - `cargo check --workspace` (including `src-tauri`): **0 errors, 0 warnings**.
 - `npm run build` (`tsc --noEmit && vite build`): **0 errors** (`✓ built in 2m 39s`).
 
+## 2026-12-06 — Web Fetch, Zero-Key Web Search & Default-Gated URL Permissions (`feat/web-fetch-permissions`)
+
+Committed the clean `v0.0.0.1` baseline onto `main` (`b2e183f`) and cut `feat/web-fetch-permissions`. Mapped the surface in `WEB_FETCH_SURFACE_MAP.md` and aligned with Lucas on: both `web_fetch(url)` and zero-key `web_search(query)` routed through the same URL gate, strict `https://` only at the Hard Network Safety Floor, and pure-Rust `html2text` conversion.
+
+Changes landed:
+- **`crates/crustagent-core/src/security/web_policy.rs`**: strict `https://`-only parser, punycode/lowercase host normalization, embedded-credential rejection, IPv4/IPv6/mapped-IPv6 anti-SSRF classifier + `resolve_and_verify_public_addrs` DNS pinning helper, canonical pattern normalizer (`docs.rs`, `*.github.com`, `github.com/rust-lang/`, rejecting `*` and `*.com`), and Deny-wins-over-Allow matcher.
+- **`crates/crustagent-core/src/brain/{db,repo}.rs`**: forward-only Migration `002_web_permissions` adding `web_permission_rules` (`workspace_id NULL` for global rules, `UNIQUE(scope_key, pattern)` upsert semantics) and CRUD methods.
+- **`crates/crustagent-core/src/gate/{policy,mod}.rs`, `events.rs`, `loop_engine/tool_batch.rs`**: added `GateReason::WebFetch`, `decide_web_fetch`, `GateDecision::AlwaysAllowSite` / `AlwaysDenySite` with server-side host re-validation, and moved permission-rule loading *inside* the per-tool-call loop in `tool_batch.rs` so clicking "Always Allow `<host>`" on call #1 immediately applies to call #2 in the same turn.
+- **`crates/crustagent-core/src/tools/{web_fetch,schemas,mod}.rs` & `loop_engine/context.rs`**: added isolated `reqwest` HTTPS fetcher (zero OpenRouter credentials/cookies, DNS-pinned `resolve_to_addrs`, manual hop-by-hop redirect checks up to 5 hops refusing silent cross-host redirects to unlisted sites, 2 MiB streaming cap, `html2text` extraction capped at 24 KiB, `Redactor` pass, and untrusted-data envelope) plus zero-key DuckDuckGo HTML `web_search` parser. Note: `tools/mod.rs` grew to 555 lines and is a good candidate for splitting `resolve_verdict` out on the next touch.
+- **`src-tauri/` & `src/`**: exposed `list_web_rules`, `add_web_rule`, `delete_web_rule` IPC commands; extended `PermissionGateCard.tsx` with **Always Allow `<host>`** and **Always Deny `<host>`** buttons; added `WebPermissionsSection.tsx` inside Settings → Permissions & Safety; updated `SECURITY.md`.
+
+### Verification
+- `cargo test --workspace`: **39/39 passed** (35 unit tests covering strict HTTPS/SSRF blocking, wildcard validation, Deny-beats-Allow, `html2text` script stripping, DuckDuckGo `uddg` unwrapping + 4 integration tests including Migration 002 default gate, `AlwaysDenySite` persistence, server-side host validation, and upsert precedence).
+- `cargo check --workspace` (including `src-tauri`): **0 errors, 0 warnings**.
+- `npm run build` (`tsc --noEmit && vite build`): **0 errors** (`✓ built in 2m 31s`).
+
+
 

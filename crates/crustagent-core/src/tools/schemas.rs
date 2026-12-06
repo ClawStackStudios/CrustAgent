@@ -131,6 +131,26 @@ pub fn tool_schemas(brain_only: bool) -> Vec<Value> {
             })).unwrap(),
             vec!["filename", "title", "content"],
         ));
+
+        schemas.push(fn_schema(
+            "web_fetch",
+            "Fetch a public HTTPS webpage, doc page, JSON, or text document and return clean Markdown/text. Subject to the URL Allow/Deny permission gate (unlisted sites prompt by default; blacklisted sites and private/local networks are hard-denied).",
+            serde_json::from_value(json!({
+                "url": { "type": "string", "description": "Public https:// URL to fetch." },
+                "max_chars": { "type": "integer", "description": "Max returned characters (default 24000, range 1000-24000)." }
+            })).unwrap(),
+            vec!["url"],
+        ));
+
+        schemas.push(fn_schema(
+            "web_search",
+            "Search the web online using a zero-key HTTPS search provider (DuckDuckGo HTML) and return titles, URLs, and snippets. Routed through the same URL Allow/Deny permission gate.",
+            serde_json::from_value(json!({
+                "query": { "type": "string", "description": "Search query string." },
+                "max_results": { "type": "integer", "description": "Max results to return (default 8, max 15)." }
+            })).unwrap(),
+            vec!["query"],
+        ));
     }
 
     schemas.push(fn_schema(

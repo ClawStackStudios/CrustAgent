@@ -126,8 +126,18 @@ Permission mode (**Secure** or **Turbo**) is configured globally in Settings and
 | **File Writes / Edits** (`write_to_file`, `replace_file_content`) | Auto-allowed (Secure & Turbo) | **Always Gated** |
 | **Terminal (`run_command`)** | **Secure:** Always Gated (unless safe prefix match)<br/>**Turbo:** Auto-allowed (subject to Safety Floor) | **Always Gated** |
 | **Artifacts & Brain** (`write_artifact`, `story_*`, `brain_*`) | Scoped strictly inside `~/.crustagent/brain/` (no arbitrary path traversal) | **Blocked** |
+| **Web Fetch & Search** (`web_fetch`, `web_search`) | **Whitelisted site:** Auto-allowed<br/>**Blacklisted site:** Hard-denied (Deny beats Allow) | **Unlisted site (Default):** Always Gated (Secure & Turbo)<br/>**Private/Local/Non-HTTPS:** Hard-denied |
 
 - **Protected `.git/**` Internals:** Even though `.git/` lies inside the workspace, any file write targeting `.git` or `.git/**` (`hooks`, `config`, worktree `.git` pointer) is **always gated** (`ProtectedGitInternal`, `allow_prefix = false`) in both Secure and Turbo modes to prevent write-to-RCE.
+
+### Web Access & Hard Network Safety Floor (`web_fetch`, `web_search`)
+- **Default-Gated URL Policy:** When no matching Allow/Deny rule exists in Settings → Permissions & Safety (`web_permission_rules`), every `web_fetch` and `web_search` request pauses and surfaces the inline Permission Gate (`Allow Once`, `Always Allow "<host>"`, `Always Deny "<host>"`, or `Deny`). Blacklist (`deny`) rules always override whitelist (`allow`) rules.
+- **Canonical Patterns & Validation:** Supports exact host (`docs.rs`), subdomain wildcard (`*.github.com`, minimum 2 base labels — rejects `*`, `*.com`), and host + path prefix (`github.com/rust-lang/` on `/` segment boundaries).
+- **Hard Network Safety Floor (Non-Negotiable):**
+  - Strict **`https://` only** (rejects `http://`, `file://`, `ftp://`, `data:`, and embedded `user:pass@` credentials).
+  - **Anti-SSRF & DNS Pinning:** Resolves DNS via `tokio::net::lookup_host`, blocks all loopback (`127.0.0.0/8`, `::1`), RFC1918 private, link-local / cloud metadata (`169.254.0.0/16`), CGNAT (`100.64.0.0/10`), ULA (`fc00::/7`), and IPv4-mapped IPv6 equivalents, and pins validated `SocketAddr`s into `reqwest` via `resolve_to_addrs`.
+  - **Manual Hop-by-Hop Redirect Control:** Automatic redirects are disabled (`redirect::Policy::none()`); each redirect hop (max 5) re-runs the Safety Floor and Deny/Allow checks, refusing silent cross-host redirects to unlisted domains.
+  - **Client Isolation & Untrusted Framing:** Uses an isolated `reqwest` client with zero OpenRouter credentials or cookies, 2 MiB streaming download cap, text MIME allowlist, `html2text` extraction capped at 24 KiB, central `Redactor` scrubbing, and explicit untrusted-data framing.
 
 ### Injection-Aware Prefix Allowlists (Secure Mode)
 When a user selects **Always Allow Prefix** on a gated command (e.g., `cargo test`):
@@ -139,7 +149,7 @@ When a user selects **Always Allow Prefix** on a gated command (e.g., `cargo tes
 ### Hard Safety Floor (Always Enforced — Even in Turbo Mode)
 Evaluated **before** Secure/Turbo policy and never bypassable by mode toggles:
 - **Catastrophic filesystem/device commands:** `rm -rf /`, `rm -rf ~`, `rm -rf $HOME`, `rm -rf /*`, `mkfs.*`, raw device `dd of=/dev/...`, `chmod -R 777 /`, fork bombs (`:(){ :|:& };:`), `curl|sh`.
-- **Credential-store exfiltration probes:** direct invocations attempting to read host keyrings (`secret-tool`, `security find-generic-password`, `cmdkey`, `kwallet-query`, `freedesktop.secrets`, `.crustagent`, `OPENROUTER_API_KEY`).
+- **Credential-store exfiltration probes:** direct invocations attempting to read host keyrings (`secret-tool`, `security find-generic-password`, `cmdkey`, `kwallet-query`, `freedesktop.secrets`, `.crustagent`, `vault.enc`, `.vault.key`, `OPENROUTER_API_KEY`).
 - **Out-of-boundary command targets:** explicit absolute/home/parent paths outside the active workspace and its explicitly allowed external directories (while allowlisting benign virtual sinks like `/dev/null`).
 - **Honest Turbo Boundary:** Turbo mode auto-runs shell commands as your host OS user; the Hard Safety Floor blocks obvious catastrophic patterns and credential-store probes, not arbitrary scripts (`python3 -c`, `node -e`) executed inside the workspace.
 

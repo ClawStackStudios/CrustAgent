@@ -6,7 +6,18 @@ export type GateReason =
   | 'secure_command'
   | 'outside_boundary'
   | 'safety_floor'
-  | 'protected_git_internal';
+  | 'protected_git_internal'
+  | 'web_fetch';
+
+export type WebRuleAction = 'allow' | 'deny';
+
+export interface WebPermissionRuleRecord {
+  id: string;
+  workspace_id: string | null;
+  action: WebRuleAction;
+  pattern: string;
+  created_at: string;
+}
 
 export interface IpcError {
   code: string;
@@ -218,6 +229,8 @@ export interface GatePromptSpec {
   target_display: string;
   allow_prefix_option: boolean;
   suggested_prefix: string | null;
+  allow_site_options: boolean;
+  suggested_site: string | null;
 }
 
 export interface PendingGateSnapshot {
@@ -231,6 +244,8 @@ export interface PendingGateSnapshot {
 export type GateDecision =
   | { kind: 'allow_once' }
   | { kind: 'always_allow_prefix'; prefix: string }
+  | { kind: 'always_allow_site'; pattern: string }
+  | { kind: 'always_deny_site'; pattern: string }
   | { kind: 'deny'; reason: string | null };
 
 export interface ActiveTurnSnapshot {
@@ -265,7 +280,7 @@ export type HarnessEvent =
   | { type: 'text_delta'; conversation_id: string; turn_id: string; seq: number; delta: string }
   | { type: 'tool_call_started'; conversation_id: string; turn_id: string; seq: number; tool_run_id: string; tool_name: string; tool_summary: string; tool_action: string; args_preview_json: string }
   | { type: 'tool_call_output_delta'; conversation_id: string; turn_id: string; seq: number; tool_run_id: string; chunk: string }
-  | { type: 'gate_requested'; conversation_id: string; turn_id: string; seq: number; gate_id: string; tool_run_id: string; tool_name: string; tool_summary: string; reason: GateReason; reason_detail: string; target_display: string; suggested_prefix: string | null; allow_prefix_option: boolean }
+  | { type: 'gate_requested'; conversation_id: string; turn_id: string; seq: number; gate_id: string; tool_run_id: string; tool_name: string; tool_summary: string; reason: GateReason; reason_detail: string; target_display: string; suggested_prefix: string | null; allow_prefix_option: boolean; suggested_site: string | null; allow_site_options: boolean }
   | { type: 'gate_resolved'; conversation_id: string; turn_id: string; seq: number; gate_id: string; decision: GateDecision; saved_prefix: string | null }
   | { type: 'tool_call_finished'; conversation_id: string; turn_id: string; seq: number; tool_run_id: string; status: string; result_json: string; duration_ms: number }
   | { type: 'nudge_injected'; conversation_id: string; turn_id: string; seq: number; nudge_kind: string; nudge_names: string[]; summary: string }

@@ -8,6 +8,8 @@ import type {
   NudgeCadenceType,
   NudgesPayload,
   VaultUnlockMode,
+  WebPermissionRuleRecord,
+  WebRuleAction,
 } from '../lib/types';
 
 export type SettingsTab = 'openrouter' | 'permissions' | 'external' | 'nudges';
@@ -20,6 +22,7 @@ interface SettingsState {
   syncingModels: boolean;
   settings: AppSettings;
   nudges: NudgesPayload;
+  webRules: WebPermissionRuleRecord[];
   error: string | null;
 
   openModal: (tab?: SettingsTab) => void;
@@ -49,6 +52,9 @@ interface SettingsState {
     enabled: boolean;
   }) => Promise<void>;
   deleteCustomNudge: (id: string, workspaceId?: string | null) => Promise<void>;
+  loadWebRules: () => Promise<void>;
+  addWebRule: (action: WebRuleAction, pattern: string) => Promise<boolean>;
+  deleteWebRule: (id: string) => Promise<void>;
 }
 
 export const useSettingsStore = create<SettingsState>((set, get) => ({
@@ -64,6 +70,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     favorite_model_ids: [],
   },
   nudges: { builtin: [], custom: [] },
+  webRules: [],
   error: null,
 
   openModal: (tab) =>
@@ -73,12 +80,13 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
 
   hydrate: async (workspaceId) => {
     try {
-      const [keyStatus, settings, nudges] = await Promise.all([
+      const [keyStatus, settings, nudges, webRules] = await Promise.all([
         ipc.getApiKeyStatus(),
         ipc.getSettings(),
         ipc.listNudges(workspaceId),
+        ipc.listWebRules(null),
       ]);
-      set({ apiKeyStatus: keyStatus, settings, nudges, error: null });
+      set({ apiKeyStatus: keyStatus, settings, nudges, webRules, error: null });
       const cached = await ipc.listModels(false).catch(() => []);
       if (cached.length > 0) set({ models: cached });
     } catch (e) {
@@ -205,6 +213,37 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     try {
       await ipc.deleteCustomNudge(id);
       await get().loadNudges(workspaceId);
+    } catch (e) {
+      set({ error: formatIpcError(e) });
+    }
+  },
+
+  loadWebRules: async () => {
+    try {
+      const webRules = await ipc.listWebRules(null);
+      set({ webRules });
+    } catch (e) {
+      set({ error: formatIpcError(e) });
+    }
+  },
+
+  addWebRule: async (action, pattern) => {
+    try {
+      await ipc.addWebRule(action, pattern, null);
+      const webRules = await ipc.listWebRules(null);
+      set({ webRules, error: null });
+      return true;
+    } catch (e) {
+      set({ error: formatIpcError(e) });
+      return false;
+    }
+  },
+
+  deleteWebRule: async (id) => {
+    try {
+      await ipc.deleteWebRule(id);
+      const webRules = await ipc.listWebRules(null);
+      set({ webRules, error: null });
     } catch (e) {
       set({ error: formatIpcError(e) });
     }

@@ -8,6 +8,7 @@ use crustagent_core::brain::types::{
 use crustagent_core::loop_engine::nudges::{builtin_nudge_descriptors, BuiltinNudgeDescriptor};
 use crustagent_core::openrouter::models::ModelInfo;
 use crustagent_core::security::keyring::{ApiKey, ApiKeyStatus, VaultUnlockMode};
+use crustagent_core::security::web_policy::{WebPermissionRuleRecord, WebRuleAction};
 
 use crate::ipc::{map_err, AppState, IpcResult};
 
@@ -200,5 +201,37 @@ pub fn delete_custom_nudge(state: State<'_, AppState>, id: String) -> IpcResult<
     state
         .db
         .delete_custom_nudge(&id)
+        .map_err(|e| map_err(e, &state.redactor))
+}
+
+#[tauri::command]
+pub fn list_web_rules(
+    state: State<'_, AppState>,
+    workspace_id: Option<String>,
+) -> IpcResult<Vec<WebPermissionRuleRecord>> {
+    state
+        .db
+        .list_web_permission_rules(workspace_id.as_deref())
+        .map_err(|e| map_err(e, &state.redactor))
+}
+
+#[tauri::command]
+pub fn add_web_rule(
+    state: State<'_, AppState>,
+    workspace_id: Option<String>,
+    action: WebRuleAction,
+    pattern: String,
+) -> IpcResult<WebPermissionRuleRecord> {
+    state
+        .db
+        .upsert_web_permission_rule(workspace_id.as_deref(), action, &pattern)
+        .map_err(|e| map_err(e, &state.redactor))
+}
+
+#[tauri::command]
+pub fn delete_web_rule(state: State<'_, AppState>, id: String) -> IpcResult<()> {
+    state
+        .db
+        .delete_web_permission_rule(&id)
         .map_err(|e| map_err(e, &state.redactor))
 }

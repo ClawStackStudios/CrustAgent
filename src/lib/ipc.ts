@@ -21,6 +21,8 @@ import type {
   NudgesPayload,
   PermissionMode,
   VaultUnlockMode,
+  WebPermissionRuleRecord,
+  WebRuleAction,
   WorkspaceSettingsPayload,
   WorkspaceSummary,
 } from './types';
@@ -69,6 +71,15 @@ export const ipc = {
     enabled: boolean;
   }) => invoke<CustomNudgeRecord>('upsert_custom_nudge', { input }),
   deleteCustomNudge: (id: string) => invoke<void>('delete_custom_nudge', { id }),
+  listWebRules: (workspaceId?: string | null) =>
+    invoke<WebPermissionRuleRecord[]>('list_web_rules', { workspaceId: workspaceId ?? null }),
+  addWebRule: (action: WebRuleAction, pattern: string, workspaceId?: string | null) =>
+    invoke<WebPermissionRuleRecord>('add_web_rule', {
+      workspaceId: workspaceId ?? null,
+      action,
+      pattern,
+    }),
+  deleteWebRule: (id: string) => invoke<void>('delete_web_rule', { id }),
 
   // Workspaces & Conversations
   listWorkspaces: () => invoke<WorkspaceSummary[]>('list_workspaces'),

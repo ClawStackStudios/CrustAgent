@@ -6,6 +6,9 @@ use crate::brain::types::PermissionMode;
 use crate::gate::prefix::{matches_prefix_rules, sanitize_display, suggest_prefix};
 use crate::gate::safety_floor::{evaluate_command, SafetyFloorVerdict};
 use crate::security::boundary::{BoundaryClass, ResolvedPath, WorkspaceBoundary};
+use crate::security::web_policy::{
+    evaluate_web_rules, ParsedWebTarget, WebPermissionRuleRecord, WebRuleMatch,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -14,6 +17,7 @@ pub enum GateReason {
     OutsideBoundary,
     SafetyFloor,
     ProtectedGitInternal,
+    WebFetch,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -25,6 +29,8 @@ pub struct GatePromptSpec {
     pub target_display: String,
     pub allow_prefix_option: bool,
     pub suggested_prefix: Option<String>,
+    pub allow_site_options: bool,
+    pub suggested_site: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -32,6 +38,34 @@ pub enum GateVerdict {
     AutoAllow,
     HardDeny { reason: String },
     Prompt(GatePromptSpec),
+}
+
+pub fn decide_web_fetch(
+    tool_name: &str,
+    tool_summary: &str,
+    target: &ParsedWebTarget,
+    rules: &[WebPermissionRuleRecord],
+) -> GateVerdict {
+    match evaluate_web_rules(target, rules) {
+        WebRuleMatch::Denied { pattern } => GateVerdict::HardDeny {
+            reason: format!("Blocked by web deny rule '{pattern}'"),
+        },
+        WebRuleMatch::Allowed { .. } => GateVerdict::AutoAllow,
+        WebRuleMatch::Unmatched => GateVerdict::Prompt(GatePromptSpec {
+            tool_name: tool_name.to_string(),
+            tool_summary: tool_summary.to_string(),
+            reason: GateReason::WebFetch,
+            reason_detail: format!(
+                "Outbound HTTPS request to '{}' is not in Allowed Sites and requires approval",
+                target.host
+            ),
+            target_display: sanitize_display(&target.normalized_url),
+            allow_prefix_option: false,
+            suggested_prefix: None,
+            allow_site_options: true,
+            suggested_site: Some(target.host.clone()),
+        }),
+    }
 }
 
 pub fn decide_file_read(
@@ -49,6 +83,8 @@ pub fn decide_file_read(
             target_display: sanitize_display(&resolved.canonical.display().to_string()),
             allow_prefix_option: false,
             suggested_prefix: None,
+            allow_site_options: false,
+            suggested_site: None,
         });
     }
     match resolved.class {
@@ -64,6 +100,8 @@ pub fn decide_file_read(
             target_display: sanitize_display(&resolved.canonical.display().to_string()),
             allow_prefix_option: false,
             suggested_prefix: None,
+            allow_site_options: false,
+            suggested_site: None,
         }),
     }
 }
@@ -89,6 +127,8 @@ pub fn decide_file_write(
             target_display: sanitize_display(&resolved.canonical.display().to_string()),
             allow_prefix_option: false,
             suggested_prefix: None,
+            allow_site_options: false,
+            suggested_site: None,
         });
     }
     match resolved.class {
@@ -103,6 +143,8 @@ pub fn decide_file_write(
             target_display: sanitize_display(&resolved.canonical.display().to_string()),
             allow_prefix_option: false,
             suggested_prefix: None,
+            allow_site_options: false,
+            suggested_site: None,
         }),
     }
 }
@@ -127,6 +169,8 @@ pub fn decide_run_command(
                 target_display: sanitize_display(command),
                 allow_prefix_option: false,
                 suggested_prefix: None,
+                allow_site_options: false,
+                suggested_site: None,
             });
         }
         SafetyFloorVerdict::Clean => {}
@@ -148,6 +192,8 @@ pub fn decide_run_command(
                     target_display: sanitize_display(command),
                     allow_prefix_option: suggested.is_some(),
                     suggested_prefix: suggested,
+                    allow_site_options: false,
+                    suggested_site: None,
                 })
             }
         }

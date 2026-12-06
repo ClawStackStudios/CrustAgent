@@ -7,6 +7,9 @@ use crate::brain::types::{
     AllowedDirRecord, AppSettings, PermissionMode, PermissionRuleRecord, WorkspaceRecord,
 };
 use crate::error::{CoreError, CoreResult};
+use crate::security::web_policy::{
+    normalize_web_pattern, WebPermissionRuleRecord, WebRuleAction,
+};
 
 impl BrainDb {
     pub fn add_or_get_workspace(
@@ -282,6 +285,83 @@ impl BrainDb {
         let json = serde_json::to_string(settings)?;
         self.set_setting_json("app_settings", &json)
     }
+
+    pub fn upsert_web_permission_rule(
+        &self,
+        workspace_id: Option<&str>,
+        action: WebRuleAction,
+        raw_pattern: &str,
+    ) -> CoreResult<WebPermissionRuleRecord> {
+        let pattern = normalize_web_pattern(raw_pattern)?;
+        let scope_key = workspace_id.unwrap_or("").to_string();
+        let now = Utc::now().to_rfc3339();
+        let id = Uuid::new_v4().to_string();
+
+        self.with_conn(|conn| {
+            conn.execute(
+                "INSERT INTO web_permission_rules (id, workspace_id, scope_key, action, pattern, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                 ON CONFLICT(scope_key, pattern) DO UPDATE SET action = excluded.action, created_at = excluded.created_at",
+                params![id, workspace_id, scope_key, action.as_str(), pattern, now],
+            )?;
+            let rec = conn.query_row(
+                "SELECT id, workspace_id, action, pattern, created_at
+                 FROM web_permission_rules WHERE scope_key = ?1 AND pattern = ?2",
+                params![scope_key, pattern],
+                map_web_rule,
+            )?;
+            Ok(rec)
+        })
+    }
+
+    pub fn list_web_permission_rules(
+        &self,
+        workspace_id: Option<&str>,
+    ) -> CoreResult<Vec<WebPermissionRuleRecord>> {
+        self.with_conn(|conn| match workspace_id {
+            Some(ws_id) => {
+                let mut stmt = conn.prepare(
+                    "SELECT id, workspace_id, action, pattern, created_at
+                     FROM web_permission_rules
+                     WHERE workspace_id IS NULL OR workspace_id = ?1
+                     ORDER BY action ASC, pattern ASC",
+                )?;
+                let rows = stmt.query_map(params![ws_id], map_web_rule)?;
+                Ok(rows.collect::<Result<Vec<_>, _>>()?)
+            }
+            None => {
+                let mut stmt = conn.prepare(
+                    "SELECT id, workspace_id, action, pattern, created_at
+                     FROM web_permission_rules
+                     WHERE workspace_id IS NULL
+                     ORDER BY action ASC, pattern ASC",
+                )?;
+                let rows = stmt.query_map([], map_web_rule)?;
+                Ok(rows.collect::<Result<Vec<_>, _>>()?)
+            }
+        })
+    }
+
+    pub fn delete_web_permission_rule(&self, rule_id: &str) -> CoreResult<()> {
+        self.with_conn(|conn| {
+            conn.execute(
+                "DELETE FROM web_permission_rules WHERE id = ?1",
+                params![rule_id],
+            )?;
+            Ok(())
+        })
+    }
+}
+
+fn map_web_rule(r: &rusqlite::Row<'_>) -> rusqlite::Result<WebPermissionRuleRecord> {
+    let action_raw: String = r.get(2)?;
+    Ok(WebPermissionRuleRecord {
+        id: r.get(0)?,
+        workspace_id: r.get(1)?,
+        action: WebRuleAction::parse(&action_raw).unwrap_or(WebRuleAction::Deny),
+        pattern: r.get(3)?,
+        created_at: r.get(4)?,
+    })
 }
 
 fn map_workspace(r: &rusqlite::Row<'_>) -> rusqlite::Result<WorkspaceRecord> {

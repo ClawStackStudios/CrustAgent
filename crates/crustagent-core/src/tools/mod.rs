@@ -4,6 +4,7 @@ pub mod fs_read;
 pub mod fs_write;
 pub mod schemas;
 pub mod terminal;
+pub mod web_fetch;
 
 use std::sync::Arc;
 
@@ -16,11 +17,12 @@ use crate::brain::types::{ArtifactRecord, PermissionMode};
 use crate::brain::BrainPaths;
 use crate::error::{CoreError, CoreResult};
 use crate::gate::policy::{
-    decide_file_read, decide_file_write, decide_run_command, GateVerdict,
+    decide_file_read, decide_file_write, decide_run_command, decide_web_fetch, GateVerdict,
 };
 use crate::gate::{GateCoordinator, GateDecision, PendingGateSnapshot};
 use crate::security::boundary::WorkspaceBoundary;
 use crate::security::redactor::Redactor;
+use crate::security::web_policy::{parse_and_validate_https_url, WebPermissionRuleRecord};
 use crate::tools::artifacts::exec_write_artifact;
 use crate::tools::brain_tools::{
     exec_brain_forget, exec_brain_promote, exec_story_append, exec_story_reflect,
@@ -28,6 +30,7 @@ use crate::tools::brain_tools::{
 use crate::tools::fs_read::{exec_find_files, exec_grep_search, exec_list_dir, exec_view_file};
 use crate::tools::fs_write::{exec_replace_file_content, exec_write_to_file};
 use crate::tools::terminal::{exec_run_command, ActiveTerminalRegistry};
+use crate::tools::web_fetch::{build_search_url, exec_web_fetch, exec_web_search};
 
 #[derive(Debug, Clone)]
 pub enum ToolSideEffect {
@@ -53,6 +56,7 @@ pub struct ToolContext<'a> {
     pub boundary: &'a WorkspaceBoundary,
     pub permission_mode: PermissionMode,
     pub saved_prefixes: &'a [String],
+    pub web_rules: &'a [WebPermissionRuleRecord],
     pub db: &'a BrainDb,
     pub paths: &'a BrainPaths,
     pub brain: &'a BrainService,
@@ -372,6 +376,80 @@ where
             })
         }
 
+        "web_fetch" | "web_search" => {
+            let target_res = if tool_name == "web_fetch" {
+                let raw_url = args
+                    .get("url")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| CoreError::Validation("missing required 'url'".into()))?;
+                parse_and_validate_https_url(raw_url)
+            } else {
+                let query = args
+                    .get("query")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| CoreError::Validation("missing required 'query'".into()))?;
+                build_search_url(query)
+            };
+
+            let target = match target_res {
+                Ok(t) => t,
+                Err(CoreError::BoundaryViolation(reason)) => {
+                    return Ok(ToolExecResult {
+                        output: json!({ "denied": true, "reason": ctx.redactor.redact(&reason) }),
+                        gate_decision_label: "hard_blocked".into(),
+                        status: "denied".into(),
+                        denied: true,
+                        side_effect: None,
+                    });
+                }
+                Err(e) => return Err(e),
+            };
+
+            let verdict = decide_web_fetch(tool_name, tool_summary, &target, ctx.web_rules);
+            let (gate_label, denied) = resolve_verdict(
+                ctx,
+                verdict,
+                Some(target.normalized_url.clone()),
+                on_gate_request,
+                on_gate_resolved,
+            )
+            .await?;
+            if let Some(deny_res) = denied {
+                return Ok(deny_res);
+            }
+
+            let fresh_rules = ctx
+                .db
+                .list_web_permission_rules(Some(ctx.workspace_id))
+                .unwrap_or_else(|_| ctx.web_rules.to_vec());
+            let output = if tool_name == "web_fetch" {
+                let max_chars = args.get("max_chars").and_then(Value::as_u64).map(|v| v as usize);
+                exec_web_fetch(&target, max_chars, &fresh_rules, ctx.cancel.clone(), ctx.redactor)
+                    .await?
+            } else {
+                let query = args.get("query").and_then(Value::as_str).unwrap_or("");
+                let max_results =
+                    args.get("max_results").and_then(Value::as_u64).map(|v| v as usize);
+                exec_web_search(
+                    query,
+                    &target,
+                    max_results,
+                    &fresh_rules,
+                    ctx.cancel.clone(),
+                    ctx.redactor,
+                )
+                .await?
+            };
+
+            Ok(ToolExecResult {
+                output: redact_json(output, ctx.redactor),
+                gate_decision_label: gate_label,
+                status: "succeeded".into(),
+                denied: false,
+                side_effect: None,
+            })
+        }
+
         other => Err(CoreError::Validation(format!("unknown tool '{other}'"))),
     }
 }
@@ -422,6 +500,24 @@ where
                 GateDecision::AlwaysAllowPrefix { prefix } => {
                     on_gate_resolved(&gate_id, &decision, Some(prefix));
                     Ok(("always_allow_prefix".into(), None))
+                }
+                GateDecision::AlwaysAllowSite { pattern } => {
+                    on_gate_resolved(&gate_id, &decision, Some(pattern));
+                    Ok(("always_allow_site".into(), None))
+                }
+                GateDecision::AlwaysDenySite { pattern } => {
+                    on_gate_resolved(&gate_id, &decision, Some(pattern));
+                    let msg = format!("User permanently denied site '{pattern}'");
+                    Ok((
+                        "always_deny_site".into(),
+                        Some(ToolExecResult {
+                            output: json!({ "denied": true, "reason": ctx.redactor.redact(&msg) }),
+                            gate_decision_label: "always_deny_site".into(),
+                            status: "denied".into(),
+                            denied: true,
+                            side_effect: None,
+                        }),
+                    ))
                 }
                 GateDecision::Deny { reason } => {
                     on_gate_resolved(&gate_id, &decision, None);
