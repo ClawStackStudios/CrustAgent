@@ -18,9 +18,17 @@ use crate::brain::story::BrainService;
 use crate::brain::types::{ArtifactRecord, PermissionMode, SessionMode};
 use crate::brain::BrainPaths;
 use crate::error::{CoreError, CoreResult};
-use crate::gate::policy::{decide_file_read, decide_file_write, decide_run_command, decide_web_fetch};
+use crate::gate::policy::{
+    decide_file_read, decide_file_write, decide_run_command, decide_web_fetch, GatePromptSpec,
+    GateReason, GateVerdict,
+};
+use crate::gate::prefix::sanitize_display;
 use crate::gate::{GateCoordinator, GateDecision, PendingGateSnapshot};
-use crate::security::boundary::WorkspaceBoundary;
+pub use crate::hooks::system::{is_brain_tool, is_reconstruction_tool};
+use crate::hooks::types::{HookContext, HookDecision, HookEvent, HookOutcome};
+use crate::hooks::user_loader::load_user_hooks;
+use crate::hooks::{evaluate_post_tool_use, evaluate_pre_tool_use};
+use crate::security::boundary::{ResolvedPath, WorkspaceBoundary};
 use crate::security::redactor::Redactor;
 use crate::security::web_policy::{parse_and_validate_https_url, WebPermissionRuleRecord};
 use crate::tools::artifacts::exec_write_artifact;
@@ -71,32 +79,8 @@ pub struct ToolContext<'a> {
     pub cancel: CancellationToken,
 }
 
-pub fn is_brain_tool(name: &str) -> bool {
-    matches!(
-        name,
-        "story_append"
-            | "story_reflect"
-            | "story_update_sections"
-            | "brain_promote"
-            | "brain_forget"
-    )
-}
-
-pub fn is_reconstruction_tool(name: &str) -> bool {
-    matches!(
-        name,
-        "brain_read_history"
-            | "brain_user_profile"
-            | "brain_read_story"
-            | "list_artifacts"
-            | "read_artifact"
-            | "brain_read_transcript"
-            | "read_skill"
-    )
-}
-
 /// Single security choke point for all tool calls:
-/// Validate -> Reconstruction Lock -> Boundary -> Gate -> Execute(Cancel) -> Redact.
+/// Boundary -> System/User PreToolUse Hooks -> Gate -> Execute(Cancel) -> Redact -> PostToolUse Hooks.
 pub async fn dispatch_tool<FG, FGR, FC>(
     ctx: &ToolContext<'_>,
     tool_name: &str,
@@ -111,407 +95,285 @@ where
     FGR: FnOnce(&str, &GateDecision, Option<&str>),
     FC: Fn(&str) + Send + Sync + 'static,
 {
-    if ctx.session_mode.is_locked() && !is_reconstruction_tool(tool_name) {
+    let pre_resolved = pre_resolve_fs_target(ctx.boundary, tool_name, args)?;
+    let user_hooks = load_user_hooks(&ctx.paths.crustagent_home(), ctx.boundary.workspace_root());
+    // Track A2 wires `workspaces.hooks_trusted` from DB into ToolContext/BrainDb.
+    let hooks_trusted = false;
+
+    let pre_ctx = make_hook_ctx(ctx, HookEvent::PreToolUse, tool_name, tool_summary, args, pre_resolved.as_ref(), None, hooks_trusted);
+    let pre_hook = evaluate_pre_tool_use(&pre_ctx, &user_hooks).await;
+    if pre_hook.decision == HookDecision::Deny {
+        let msg = pre_hook.reason.as_deref().unwrap_or("Blocked by harness hook.");
         return Ok(ToolExecResult {
-            output: json!({
-                "denied": true,
-                "reason": "Session is locked in /session-open reconstruction mode. Complete the backward walk (Story -> Artifacts -> Transcript tail), emit '## Context Reconstruction', and wait for user confirmation before using workspace or mutation tools."
-            }),
-            gate_decision_label: "reconstruction_locked".into(),
+            output: json!({ "denied": true, "reason": ctx.redactor.redact(msg) }),
+            gate_decision_label: pre_hook.gate_label.unwrap_or_else(|| "hook_denied".into()),
             status: "denied".into(),
             denied: true,
             side_effect: None,
         });
     }
 
-    if let Some(res) = dispatch_reconstruction_tool(ctx, tool_name, args) {
+    let eff_args = pre_hook.overwrite_args.as_ref().unwrap_or(args);
+    let eff_resolved = if pre_hook.overwrite_args.is_some() {
+        pre_resolve_fs_target(ctx.boundary, tool_name, eff_args)?
+    } else {
+        pre_resolved
+    };
+
+    if let Some(res) = dispatch_reconstruction_tool(ctx, tool_name, eff_args) {
         return res;
     }
 
+    let result = match tool_name {
+        "view_file" | "list_dir" | "find_files" | "grep_search" | "write_to_file"
+        | "replace_file_content" => {
+            let resolved = eff_resolved.ok_or_else(|| CoreError::Internal("missing fs path".into()))?;
+            dispatch_fs(ctx, tool_name, tool_summary, eff_args, resolved, &pre_hook, on_gate_request, on_gate_resolved).await?
+        }
+        "run_command" => dispatch_run_command(ctx, tool_summary, eff_args, &pre_hook, on_gate_request, on_gate_resolved, on_terminal_chunk).await?,
+        "web_fetch" | "web_search" => dispatch_web(ctx, tool_name, tool_summary, eff_args, &pre_hook, on_gate_request, on_gate_resolved).await?,
+        _ => dispatch_misc_tool(ctx, tool_name, eff_args).await?,
+    };
+
+    if !result.denied {
+        let post_ctx = make_hook_ctx(ctx, HookEvent::PostToolUse, tool_name, tool_summary, eff_args, None, Some(&result.output), hooks_trusted);
+        let post_out = evaluate_post_tool_use(&post_ctx, &user_hooks, ctx.redactor).await;
+        for line in post_out.log_lines {
+            tracing::debug!(audit = %line, "post_tool_use");
+        }
+    }
+    Ok(result)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn make_hook_ctx<'a>(
+    ctx: &'a ToolContext<'a>,
+    event: HookEvent,
+    tool_name: &'a str,
+    tool_summary: &'a str,
+    args: &'a Value,
+    resolved_path: Option<&'a ResolvedPath>,
+    output: Option<&'a Value>,
+    hooks_trusted: bool,
+) -> HookContext<'a> {
+    HookContext {
+        event,
+        workspace_id: ctx.workspace_id,
+        workspace_root: ctx.boundary.workspace_root(),
+        conversation_id: ctx.conversation_id,
+        tool_name,
+        tool_summary,
+        args,
+        resolved_path,
+        command: args.get("command").and_then(Value::as_str),
+        output,
+        session_mode: ctx.session_mode,
+        plan_locked: false,
+        hooks_trusted,
+        boundary: ctx.boundary,
+        cancel: &ctx.cancel,
+    }
+}
+
+fn pre_resolve_fs_target(boundary: &WorkspaceBoundary, tool_name: &str, args: &Value) -> CoreResult<Option<ResolvedPath>> {
     match tool_name {
         "view_file" | "list_dir" | "find_files" | "grep_search" => {
-            let raw_path = args.get("path").and_then(Value::as_str).unwrap_or(".");
-            let resolved = ctx.boundary.resolve(raw_path)?;
-            let verdict = decide_file_read(tool_name, tool_summary, &resolved, ctx.boundary);
-            let (gate_label, denied) =
-                resolve_verdict(ctx, verdict, None, on_gate_request, on_gate_resolved).await?;
-            if let Some(deny_res) = denied {
-                return Ok(deny_res);
-            }
-
-            let canonical = resolved.canonical.clone();
-            let args_clone = args.clone();
-            let tool = tool_name.to_string();
-            let cancel = ctx.cancel.clone();
-            let output = tokio::task::spawn_blocking(move || match tool.as_str() {
-                "view_file" => exec_view_file(
-                    &canonical,
-                    args_clone.get("start_line").and_then(Value::as_u64).map(|v| v as usize),
-                    args_clone.get("end_line").and_then(Value::as_u64).map(|v| v as usize),
-                ),
-                "list_dir" => exec_list_dir(
-                    &canonical,
-                    args_clone.get("limit").and_then(Value::as_u64).map(|v| v as usize),
-                ),
-                "find_files" => {
-                    let pat = args_clone.get("pattern").and_then(Value::as_str).unwrap_or("*");
-                    exec_find_files(
-                        &canonical,
-                        pat,
-                        args_clone.get("limit").and_then(Value::as_u64).map(|v| v as usize),
-                        cancel,
-                    )
-                }
-                "grep_search" => {
-                    let q = args_clone.get("query").and_then(Value::as_str).unwrap_or("");
-                    let is_re = args_clone.get("is_regex").and_then(Value::as_bool).unwrap_or(false);
-                    exec_grep_search(
-                        &canonical,
-                        q,
-                        is_re,
-                        args_clone.get("limit").and_then(Value::as_u64).map(|v| v as usize),
-                        cancel,
-                    )
-                }
-                _ => unreachable!(),
-            })
-            .await
-            .map_err(|e| CoreError::Internal(e.to_string()))??;
-
-            Ok(ToolExecResult {
-                output: redact_json(output, ctx.redactor),
-                gate_decision_label: gate_label,
-                status: "succeeded".into(),
-                denied: false,
-                side_effect: None,
-            })
+            Ok(Some(boundary.resolve(args.get("path").and_then(Value::as_str).unwrap_or("."))?))
         }
+        "write_to_file" | "replace_file_content" => Ok(Some(boundary.resolve(req_str(args, "path")?)?)),
+        _ => Ok(None),
+    }
+}
 
-        "write_to_file" | "replace_file_content" => {
-            let raw_path = args
-                .get("path")
-                .and_then(Value::as_str)
-                .ok_or_else(|| CoreError::Validation("missing required 'path'".into()))?;
-            let resolved = ctx.boundary.resolve(raw_path)?;
-            let verdict = decide_file_write(tool_name, tool_summary, &resolved, ctx.boundary);
-            let (gate_label, denied) =
-                resolve_verdict(ctx, verdict, None, on_gate_request, on_gate_resolved).await?;
-            if let Some(deny_res) = denied {
-                return Ok(deny_res);
-            }
+fn apply_hook_prompt(verdict: GateVerdict, pre_hook: &HookOutcome, tool_name: &str, tool_summary: &str, target: &str) -> GateVerdict {
+    if !matches!(verdict, GateVerdict::AutoAllow) || !pre_hook.decision.is_prompt() {
+        return verdict;
+    }
+    let reason = match pre_hook.gate_label.as_deref() {
+        Some("protected_git_internal") => GateReason::ProtectedGitInternal,
+        Some("protected_customization") => GateReason::ProtectedCustomization,
+        Some("outside_boundary") => GateReason::OutsideBoundary,
+        Some("safety_floor") => GateReason::SafetyFloor,
+        _ => GateReason::SecureCommand,
+    };
+    GateVerdict::Prompt(GatePromptSpec {
+        tool_name: tool_name.to_string(),
+        tool_summary: tool_summary.to_string(),
+        reason,
+        reason_detail: pre_hook.reason.clone().unwrap_or_else(|| "Harness hook requires explicit approval.".into()),
+        target_display: sanitize_display(target),
+        allow_prefix_option: false,
+        suggested_prefix: None,
+        allow_site_options: false,
+        suggested_site: None,
+    })
+}
 
-            let canonical = resolved.canonical.clone();
-            let args_clone = args.clone();
-            let tool = tool_name.to_string();
-            let output = tokio::task::spawn_blocking(move || match tool.as_str() {
-                "write_to_file" => {
-                    let content = args_clone
-                        .get("content")
-                        .and_then(Value::as_str)
-                        .ok_or_else(|| CoreError::Validation("missing required 'content'".into()))?;
-                    let overwrite = args_clone
-                        .get("overwrite")
-                        .and_then(Value::as_bool)
-                        .unwrap_or(false);
-                    exec_write_to_file(&canonical, content, overwrite)
-                }
-                "replace_file_content" => {
-                    let start = args_clone
-                        .get("start_line")
-                        .and_then(Value::as_u64)
-                        .ok_or_else(|| CoreError::Validation("missing 'start_line'".into()))?
-                        as usize;
-                    let end = args_clone
-                        .get("end_line")
-                        .and_then(Value::as_u64)
-                        .ok_or_else(|| CoreError::Validation("missing 'end_line'".into()))?
-                        as usize;
-                    let target = args_clone
-                        .get("target_content")
-                        .and_then(Value::as_str)
-                        .ok_or_else(|| CoreError::Validation("missing 'target_content'".into()))?;
-                    let repl = args_clone
-                        .get("replacement_content")
-                        .and_then(Value::as_str)
-                        .ok_or_else(|| {
-                            CoreError::Validation("missing 'replacement_content'".into())
-                        })?;
-                    let allow_multi = args_clone
-                        .get("allow_multiple")
-                        .and_then(Value::as_bool)
-                        .unwrap_or(false);
-                    exec_replace_file_content(&canonical, start, end, target, repl, allow_multi)
-                }
-                _ => unreachable!(),
-            })
-            .await
-            .map_err(|e| CoreError::Internal(e.to_string()))??;
+#[allow(clippy::too_many_arguments)]
+async fn dispatch_fs<FG, FGR>(
+    ctx: &ToolContext<'_>,
+    tool_name: &str,
+    tool_summary: &str,
+    args: &Value,
+    resolved: ResolvedPath,
+    pre_hook: &HookOutcome,
+    on_gate_request: FG,
+    on_gate_resolved: FGR,
+) -> CoreResult<ToolExecResult>
+where
+    FG: FnOnce(&PendingGateSnapshot),
+    FGR: FnOnce(&str, &GateDecision, Option<&str>),
+{
+    let is_write = matches!(tool_name, "write_to_file" | "replace_file_content");
+    let base = if is_write {
+        decide_file_write(tool_name, tool_summary, &resolved, ctx.boundary)
+    } else {
+        decide_file_read(tool_name, tool_summary, &resolved, ctx.boundary)
+    };
+    let verdict = apply_hook_prompt(base, pre_hook, tool_name, tool_summary, &resolved.canonical.display().to_string());
+    let (gate_label, denied) = resolve_verdict(ctx, verdict, None, on_gate_request, on_gate_resolved).await?;
+    if let Some(deny_res) = denied {
+        return Ok(deny_res);
+    }
 
-            Ok(ToolExecResult {
-                output: redact_json(output, ctx.redactor),
-                gate_decision_label: gate_label,
-                status: "succeeded".into(),
-                denied: false,
+    let canonical = resolved.canonical;
+    let a = args.clone();
+    let tool = tool_name.to_string();
+    let cancel = ctx.cancel.clone();
+    let output = tokio::task::spawn_blocking(move || match tool.as_str() {
+        "view_file" => exec_view_file(&canonical, opt_usize(&a, "start_line"), opt_usize(&a, "end_line")),
+        "list_dir" => exec_list_dir(&canonical, opt_usize(&a, "limit")),
+        "find_files" => exec_find_files(&canonical, a.get("pattern").and_then(Value::as_str).unwrap_or("*"), opt_usize(&a, "limit"), cancel),
+        "grep_search" => exec_grep_search(&canonical, a.get("query").and_then(Value::as_str).unwrap_or(""), a.get("is_regex").and_then(Value::as_bool).unwrap_or(false), opt_usize(&a, "limit"), cancel),
+        "write_to_file" => exec_write_to_file(&canonical, req_str(&a, "content")?, a.get("overwrite").and_then(Value::as_bool).unwrap_or(false)),
+        "replace_file_content" => exec_replace_file_content(
+            &canonical, req_usize(&a, "start_line")?, req_usize(&a, "end_line")?,
+            req_str(&a, "target_content")?, req_str(&a, "replacement_content")?,
+            a.get("allow_multiple").and_then(Value::as_bool).unwrap_or(false),
+        ),
+        _ => unreachable!(),
+    }).await.map_err(|e| CoreError::Internal(e.to_string()))??;
+
+    Ok(ToolExecResult { output: redact_json(output, ctx.redactor), gate_decision_label: gate_label, status: "succeeded".into(), denied: false, side_effect: None })
+}
+
+async fn dispatch_run_command<FG, FGR, FC>(
+    ctx: &ToolContext<'_>,
+    tool_summary: &str,
+    args: &Value,
+    pre_hook: &HookOutcome,
+    on_gate_request: FG,
+    on_gate_resolved: FGR,
+    on_terminal_chunk: FC,
+) -> CoreResult<ToolExecResult>
+where
+    FG: FnOnce(&PendingGateSnapshot),
+    FGR: FnOnce(&str, &GateDecision, Option<&str>),
+    FC: Fn(&str) + Send + Sync + 'static,
+{
+    let command = req_str(args, "command")?;
+    let cwd_resolved = match args.get("cwd").and_then(Value::as_str) {
+        Some(raw) if !raw.trim().is_empty() => ctx.boundary.resolve(raw)?,
+        _ => ctx.boundary.resolve(".")?,
+    };
+    let base = decide_run_command(tool_summary, command, &cwd_resolved.canonical, ctx.permission_mode, ctx.saved_prefixes, ctx.boundary);
+    let verdict = apply_hook_prompt(base, pre_hook, "run_command", tool_summary, command);
+    let (gate_label, denied) = resolve_verdict(ctx, verdict, Some(command.to_string()), on_gate_request, on_gate_resolved).await?;
+    if let Some(deny_res) = denied {
+        return Ok(deny_res);
+    }
+
+    let output = exec_run_command(command, &cwd_resolved.canonical, args.get("timeout_secs").and_then(Value::as_u64), ctx.cancel.clone(), ctx.terminals, ctx.redactor, on_terminal_chunk).await?;
+    let status = if output["cancelled"].as_bool() == Some(true) { "cancelled" } else { "succeeded" };
+    Ok(ToolExecResult { output, gate_decision_label: gate_label, status: status.into(), denied: false, side_effect: None })
+}
+
+async fn dispatch_web<FG, FGR>(
+    ctx: &ToolContext<'_>,
+    tool_name: &str,
+    tool_summary: &str,
+    args: &Value,
+    pre_hook: &HookOutcome,
+    on_gate_request: FG,
+    on_gate_resolved: FGR,
+) -> CoreResult<ToolExecResult>
+where
+    FG: FnOnce(&PendingGateSnapshot),
+    FGR: FnOnce(&str, &GateDecision, Option<&str>),
+{
+    let target_res = if tool_name == "web_fetch" {
+        parse_and_validate_https_url(req_str(args, "url")?)
+    } else {
+        build_search_url(req_str(args, "query")?)
+    };
+    let target = match target_res {
+        Ok(t) => t,
+        Err(CoreError::BoundaryViolation(reason)) => {
+            return Ok(ToolExecResult {
+                output: json!({ "denied": true, "reason": ctx.redactor.redact(&reason) }),
+                gate_decision_label: "hard_blocked".into(),
+                status: "denied".into(),
+                denied: true,
                 side_effect: None,
-            })
+            });
         }
+        Err(e) => return Err(e),
+    };
 
-        "run_command" => {
-            let command = args
-                .get("command")
-                .and_then(Value::as_str)
-                .ok_or_else(|| CoreError::Validation("missing required 'command'".into()))?;
-            let cwd_resolved = match args.get("cwd").and_then(Value::as_str) {
-                Some(raw_cwd) if !raw_cwd.trim().is_empty() => ctx.boundary.resolve(raw_cwd)?,
-                _ => ctx.boundary.resolve(".")?,
-            };
-            let verdict = decide_run_command(
-                tool_summary,
-                command,
-                &cwd_resolved.canonical,
-                ctx.permission_mode,
-                ctx.saved_prefixes,
-                ctx.boundary,
-            );
-            let (gate_label, denied) = resolve_verdict(
-                ctx,
-                verdict,
-                Some(command.to_string()),
-                on_gate_request,
-                on_gate_resolved,
-            )
-            .await?;
-            if let Some(deny_res) = denied {
-                return Ok(deny_res);
-            }
+    let base = decide_web_fetch(tool_name, tool_summary, &target, ctx.web_rules);
+    let verdict = apply_hook_prompt(base, pre_hook, tool_name, tool_summary, &target.normalized_url);
+    let (gate_label, denied) = resolve_verdict(ctx, verdict, Some(target.normalized_url.clone()), on_gate_request, on_gate_resolved).await?;
+    if let Some(deny_res) = denied {
+        return Ok(deny_res);
+    }
 
-            let timeout_secs = args.get("timeout_secs").and_then(Value::as_u64);
-            let output = exec_run_command(
-                command,
-                &cwd_resolved.canonical,
-                timeout_secs,
-                ctx.cancel.clone(),
-                ctx.terminals,
-                ctx.redactor,
-                on_terminal_chunk,
-            )
-            .await?;
-            let status = if output["cancelled"].as_bool() == Some(true) {
-                "cancelled"
-            } else {
-                "succeeded"
-            };
-            Ok(ToolExecResult {
-                output,
-                gate_decision_label: gate_label,
-                status: status.into(),
-                denied: false,
-                side_effect: None,
-            })
-        }
+    let fresh_rules = ctx.db.list_web_permission_rules(Some(ctx.workspace_id)).unwrap_or_else(|_| ctx.web_rules.to_vec());
+    let output = if tool_name == "web_fetch" {
+        exec_web_fetch(&target, opt_usize(args, "max_chars"), &fresh_rules, ctx.cancel.clone(), ctx.redactor).await?
+    } else {
+        let query = args.get("query").and_then(Value::as_str).unwrap_or("");
+        exec_web_search(query, &target, opt_usize(args, "max_results"), &fresh_rules, ctx.cancel.clone(), ctx.redactor).await?
+    };
+    Ok(ToolExecResult { output: redact_json(output, ctx.redactor), gate_decision_label: gate_label, status: "succeeded".into(), denied: false, side_effect: None })
+}
 
+async fn dispatch_misc_tool(ctx: &ToolContext<'_>, tool_name: &str, args: &Value) -> CoreResult<ToolExecResult> {
+    match tool_name {
         "kill_command" => {
-            let cmd_id = args
-                .get("command_id")
-                .and_then(Value::as_str)
-                .ok_or_else(|| CoreError::Validation("missing 'command_id'".into()))?;
+            let cmd_id = req_str(args, "command_id")?;
             ctx.terminals.kill(cmd_id)?;
-            Ok(ToolExecResult {
-                output: json!({ "killed": true, "command_id": cmd_id }),
-                gate_decision_label: "auto_allow".into(),
-                status: "succeeded".into(),
-                denied: false,
-                side_effect: None,
-            })
+            Ok(ok_auto(json!({ "killed": true, "command_id": cmd_id }), None))
         }
-
         "write_artifact" => {
-            let filename = args
-                .get("filename")
-                .and_then(Value::as_str)
-                .ok_or_else(|| CoreError::Validation("missing 'filename'".into()))?;
+            let filename = req_str(args, "filename")?;
             let title = args.get("title").and_then(Value::as_str).unwrap_or(filename);
-            let summary = args.get("summary").and_then(Value::as_str);
-            let content = args
-                .get("content")
-                .and_then(Value::as_str)
-                .ok_or_else(|| CoreError::Validation("missing 'content'".into()))?;
-            let (record, _created, out) = exec_write_artifact(
-                ctx.db,
-                ctx.paths,
-                ctx.redactor,
-                ctx.conversation_id,
-                filename,
-                title,
-                summary,
-                content,
-            )?;
-            Ok(ToolExecResult {
-                output: out,
-                gate_decision_label: "auto_allow".into(),
-                status: "succeeded".into(),
-                denied: false,
-                side_effect: Some(ToolSideEffect::ArtifactUpdated(record)),
-            })
+            let (record, _created, out) = exec_write_artifact(ctx.db, ctx.paths, ctx.redactor, ctx.conversation_id, filename, title, args.get("summary").and_then(Value::as_str), req_str(args, "content")?)?;
+            Ok(ok_auto(out, Some(ToolSideEffect::ArtifactUpdated(record))))
         }
-
-        "story_append" => {
-            let out =
-                exec_story_append(ctx.brain, ctx.workspace_id, ctx.conversation_id, args).await?;
-            Ok(ToolExecResult {
-                output: out,
-                gate_decision_label: "auto_allow".into(),
-                status: "succeeded".into(),
-                denied: false,
-                side_effect: Some(ToolSideEffect::BrainUpdated {
-                    workspace_id: ctx.workspace_id.to_string(),
-                    scope: "story",
-                }),
-            })
-        }
-
+        "story_append" => Ok(ok_auto(exec_story_append(ctx.brain, ctx.workspace_id, ctx.conversation_id, args).await?, Some(ToolSideEffect::BrainUpdated { workspace_id: ctx.workspace_id.to_string(), scope: "story" }))),
         "story_reflect" => {
             let out = exec_story_reflect(ctx.brain, ctx.workspace_id, args).await?;
             let mutated = out["updated_count"].as_u64().unwrap_or(0) > 0;
-            Ok(ToolExecResult {
-                output: out,
-                gate_decision_label: "auto_allow".into(),
-                status: "succeeded".into(),
-                denied: false,
-                side_effect: mutated.then(|| ToolSideEffect::BrainUpdated {
-                    workspace_id: ctx.workspace_id.to_string(),
-                    scope: "story",
-                }),
-            })
+            Ok(ok_auto(out, mutated.then(|| ToolSideEffect::BrainUpdated { workspace_id: ctx.workspace_id.to_string(), scope: "story" })))
         }
-
-        "story_update_sections" => {
-            let out = exec_story_update_sections(
-                ctx.db,
-                ctx.paths,
-                ctx.workspace_id,
-                ctx.conversation_id,
-                args,
-            )?;
-            Ok(ToolExecResult {
-                output: out,
-                gate_decision_label: "auto_allow".into(),
-                status: "succeeded".into(),
-                denied: false,
-                side_effect: Some(ToolSideEffect::BrainUpdated {
-                    workspace_id: ctx.workspace_id.to_string(),
-                    scope: "story",
-                }),
-            })
-        }
-
-        "brain_promote" => {
-            let out = exec_brain_promote(ctx.brain, ctx.workspace_name, args).await?;
-            Ok(ToolExecResult {
-                output: out,
-                gate_decision_label: "auto_allow".into(),
-                status: "succeeded".into(),
-                denied: false,
-                side_effect: Some(ToolSideEffect::BrainUpdated {
-                    workspace_id: ctx.workspace_id.to_string(),
-                    scope: "promoted",
-                }),
-            })
-        }
-
+        "story_update_sections" => Ok(ok_auto(exec_story_update_sections(ctx.db, ctx.paths, ctx.workspace_id, ctx.conversation_id, args)?, Some(ToolSideEffect::BrainUpdated { workspace_id: ctx.workspace_id.to_string(), scope: "story" }))),
+        "brain_promote" => Ok(ok_auto(exec_brain_promote(ctx.brain, ctx.workspace_name, args).await?, Some(ToolSideEffect::BrainUpdated { workspace_id: ctx.workspace_id.to_string(), scope: "promoted" }))),
         "brain_forget" => {
             let out = exec_brain_forget(ctx.brain, ctx.workspace_id, args).await?;
-            let scope = if out["tier"].as_str() == Some("promoted") {
-                "promoted"
-            } else {
-                "story"
-            };
-            Ok(ToolExecResult {
-                output: out,
-                gate_decision_label: "auto_allow".into(),
-                status: "succeeded".into(),
-                denied: false,
-                side_effect: Some(ToolSideEffect::BrainUpdated {
-                    workspace_id: ctx.workspace_id.to_string(),
-                    scope,
-                }),
-            })
+            let scope = if out["tier"].as_str() == Some("promoted") { "promoted" } else { "story" };
+            Ok(ok_auto(out, Some(ToolSideEffect::BrainUpdated { workspace_id: ctx.workspace_id.to_string(), scope })))
         }
-
-        "web_fetch" | "web_search" => {
-            let target_res = if tool_name == "web_fetch" {
-                let raw_url = args
-                    .get("url")
-                    .and_then(Value::as_str)
-                    .ok_or_else(|| CoreError::Validation("missing required 'url'".into()))?;
-                parse_and_validate_https_url(raw_url)
-            } else {
-                let query = args
-                    .get("query")
-                    .and_then(Value::as_str)
-                    .ok_or_else(|| CoreError::Validation("missing required 'query'".into()))?;
-                build_search_url(query)
-            };
-
-            let target = match target_res {
-                Ok(t) => t,
-                Err(CoreError::BoundaryViolation(reason)) => {
-                    return Ok(ToolExecResult {
-                        output: json!({ "denied": true, "reason": ctx.redactor.redact(&reason) }),
-                        gate_decision_label: "hard_blocked".into(),
-                        status: "denied".into(),
-                        denied: true,
-                        side_effect: None,
-                    });
-                }
-                Err(e) => return Err(e),
-            };
-
-            let verdict = decide_web_fetch(tool_name, tool_summary, &target, ctx.web_rules);
-            let (gate_label, denied) = resolve_verdict(
-                ctx,
-                verdict,
-                Some(target.normalized_url.clone()),
-                on_gate_request,
-                on_gate_resolved,
-            )
-            .await?;
-            if let Some(deny_res) = denied {
-                return Ok(deny_res);
-            }
-
-            let fresh_rules = ctx
-                .db
-                .list_web_permission_rules(Some(ctx.workspace_id))
-                .unwrap_or_else(|_| ctx.web_rules.to_vec());
-            let output = if tool_name == "web_fetch" {
-                let max_chars = args.get("max_chars").and_then(Value::as_u64).map(|v| v as usize);
-                exec_web_fetch(&target, max_chars, &fresh_rules, ctx.cancel.clone(), ctx.redactor)
-                    .await?
-            } else {
-                let query = args.get("query").and_then(Value::as_str).unwrap_or("");
-                let max_results =
-                    args.get("max_results").and_then(Value::as_u64).map(|v| v as usize);
-                exec_web_search(
-                    query,
-                    &target,
-                    max_results,
-                    &fresh_rules,
-                    ctx.cancel.clone(),
-                    ctx.redactor,
-                )
-                .await?
-            };
-
-            Ok(ToolExecResult {
-                output: redact_json(output, ctx.redactor),
-                gate_decision_label: gate_label,
-                status: "succeeded".into(),
-                denied: false,
-                side_effect: None,
-            })
-        }
-
         other => Err(CoreError::Validation(format!("unknown tool '{other}'"))),
     }
+}
+
+fn req_str<'a>(args: &'a Value, key: &str) -> CoreResult<&'a str> {
+    args.get(key).and_then(Value::as_str).ok_or_else(|| CoreError::Validation(format!("missing required '{key}'")))
+}
+fn req_usize(args: &Value, key: &str) -> CoreResult<usize> {
+    args.get(key).and_then(Value::as_u64).map(|v| v as usize).ok_or_else(|| CoreError::Validation(format!("missing '{key}'")))
+}
+fn opt_usize(args: &Value, key: &str) -> Option<usize> { args.get(key).and_then(Value::as_u64).map(|v| v as usize) }
+fn ok_auto(output: Value, side_effect: Option<ToolSideEffect>) -> ToolExecResult {
+    ToolExecResult { output, gate_decision_label: "auto_allow".into(), status: "succeeded".into(), denied: false, side_effect }
 }
