@@ -2,8 +2,10 @@ pub mod artifacts;
 pub mod brain_tools;
 pub mod fs_read;
 pub mod fs_write;
+pub mod reconstruction_tools;
 pub mod schemas;
 pub mod terminal;
+pub mod verdict;
 pub mod web_fetch;
 
 use std::sync::Arc;
@@ -13,12 +15,10 @@ use tokio_util::sync::CancellationToken;
 
 use crate::brain::db::BrainDb;
 use crate::brain::story::BrainService;
-use crate::brain::types::{ArtifactRecord, PermissionMode};
+use crate::brain::types::{ArtifactRecord, PermissionMode, SessionMode};
 use crate::brain::BrainPaths;
 use crate::error::{CoreError, CoreResult};
-use crate::gate::policy::{
-    decide_file_read, decide_file_write, decide_run_command, decide_web_fetch, GateVerdict,
-};
+use crate::gate::policy::{decide_file_read, decide_file_write, decide_run_command, decide_web_fetch};
 use crate::gate::{GateCoordinator, GateDecision, PendingGateSnapshot};
 use crate::security::boundary::WorkspaceBoundary;
 use crate::security::redactor::Redactor;
@@ -26,16 +26,20 @@ use crate::security::web_policy::{parse_and_validate_https_url, WebPermissionRul
 use crate::tools::artifacts::exec_write_artifact;
 use crate::tools::brain_tools::{
     exec_brain_forget, exec_brain_promote, exec_story_append, exec_story_reflect,
+    exec_story_update_sections,
 };
 use crate::tools::fs_read::{exec_find_files, exec_grep_search, exec_list_dir, exec_view_file};
 use crate::tools::fs_write::{exec_replace_file_content, exec_write_to_file};
+use crate::tools::reconstruction_tools::dispatch_reconstruction_tool;
 use crate::tools::terminal::{exec_run_command, ActiveTerminalRegistry};
+use crate::tools::verdict::{redact_json, resolve_verdict};
 use crate::tools::web_fetch::{build_search_url, exec_web_fetch, exec_web_search};
 
 #[derive(Debug, Clone)]
 pub enum ToolSideEffect {
     ArtifactUpdated(ArtifactRecord),
     BrainUpdated { workspace_id: String, scope: &'static str },
+    SessionModeUpdated { mode: SessionMode },
 }
 
 #[derive(Debug, Clone)]
@@ -55,6 +59,7 @@ pub struct ToolContext<'a> {
     pub tool_run_id: &'a str,
     pub boundary: &'a WorkspaceBoundary,
     pub permission_mode: PermissionMode,
+    pub session_mode: SessionMode,
     pub saved_prefixes: &'a [String],
     pub web_rules: &'a [WebPermissionRuleRecord],
     pub db: &'a BrainDb,
@@ -69,12 +74,29 @@ pub struct ToolContext<'a> {
 pub fn is_brain_tool(name: &str) -> bool {
     matches!(
         name,
-        "story_append" | "story_reflect" | "brain_promote" | "brain_forget"
+        "story_append"
+            | "story_reflect"
+            | "story_update_sections"
+            | "brain_promote"
+            | "brain_forget"
+    )
+}
+
+pub fn is_reconstruction_tool(name: &str) -> bool {
+    matches!(
+        name,
+        "brain_read_history"
+            | "brain_user_profile"
+            | "brain_read_story"
+            | "list_artifacts"
+            | "read_artifact"
+            | "brain_read_transcript"
+            | "read_skill"
     )
 }
 
 /// Single security choke point for all tool calls:
-/// Validate -> Boundary -> Gate -> Execute(Cancel) -> Redact.
+/// Validate -> Reconstruction Lock -> Boundary -> Gate -> Execute(Cancel) -> Redact.
 pub async fn dispatch_tool<FG, FGR, FC>(
     ctx: &ToolContext<'_>,
     tool_name: &str,
@@ -89,6 +111,23 @@ where
     FGR: FnOnce(&str, &GateDecision, Option<&str>),
     FC: Fn(&str) + Send + Sync + 'static,
 {
+    if ctx.session_mode.is_locked() && !is_reconstruction_tool(tool_name) {
+        return Ok(ToolExecResult {
+            output: json!({
+                "denied": true,
+                "reason": "Session is locked in /session-open reconstruction mode. Complete the backward walk (Story -> Artifacts -> Transcript tail), emit '## Context Reconstruction', and wait for user confirmation before using workspace or mutation tools."
+            }),
+            gate_decision_label: "reconstruction_locked".into(),
+            status: "denied".into(),
+            denied: true,
+            side_effect: None,
+        });
+    }
+
+    if let Some(res) = dispatch_reconstruction_tool(ctx, tool_name, args) {
+        return res;
+    }
+
     match tool_name {
         "view_file" | "list_dir" | "find_files" | "grep_search" => {
             let raw_path = args.get("path").and_then(Value::as_str).unwrap_or(".");
@@ -292,6 +331,7 @@ where
                 .and_then(Value::as_str)
                 .ok_or_else(|| CoreError::Validation("missing 'filename'".into()))?;
             let title = args.get("title").and_then(Value::as_str).unwrap_or(filename);
+            let summary = args.get("summary").and_then(Value::as_str);
             let content = args
                 .get("content")
                 .and_then(Value::as_str)
@@ -303,6 +343,7 @@ where
                 ctx.conversation_id,
                 filename,
                 title,
+                summary,
                 content,
             )?;
             Ok(ToolExecResult {
@@ -315,7 +356,8 @@ where
         }
 
         "story_append" => {
-            let out = exec_story_append(ctx.brain, ctx.workspace_id, args).await?;
+            let out =
+                exec_story_append(ctx.brain, ctx.workspace_id, ctx.conversation_id, args).await?;
             Ok(ToolExecResult {
                 output: out,
                 gate_decision_label: "auto_allow".into(),
@@ -337,6 +379,26 @@ where
                 status: "succeeded".into(),
                 denied: false,
                 side_effect: mutated.then(|| ToolSideEffect::BrainUpdated {
+                    workspace_id: ctx.workspace_id.to_string(),
+                    scope: "story",
+                }),
+            })
+        }
+
+        "story_update_sections" => {
+            let out = exec_story_update_sections(
+                ctx.db,
+                ctx.paths,
+                ctx.workspace_id,
+                ctx.conversation_id,
+                args,
+            )?;
+            Ok(ToolExecResult {
+                output: out,
+                gate_decision_label: "auto_allow".into(),
+                status: "succeeded".into(),
+                denied: false,
+                side_effect: Some(ToolSideEffect::BrainUpdated {
                     workspace_id: ctx.workspace_id.to_string(),
                     scope: "story",
                 }),
@@ -451,105 +513,5 @@ where
         }
 
         other => Err(CoreError::Validation(format!("unknown tool '{other}'"))),
-    }
-}
-
-async fn resolve_verdict<FG, FGR>(
-    ctx: &ToolContext<'_>,
-    verdict: GateVerdict,
-    raw_command: Option<String>,
-    on_gate_request: FG,
-    on_gate_resolved: FGR,
-) -> CoreResult<(String, Option<ToolExecResult>)>
-where
-    FG: FnOnce(&PendingGateSnapshot),
-    FGR: FnOnce(&str, &GateDecision, Option<&str>),
-{
-    match verdict {
-        GateVerdict::AutoAllow => Ok(("auto_allow".into(), None)),
-        GateVerdict::HardDeny { reason } => Ok((
-            "hard_blocked".into(),
-            Some(ToolExecResult {
-                output: json!({ "denied": true, "reason": ctx.redactor.redact(&reason) }),
-                gate_decision_label: "hard_blocked".into(),
-                status: "denied".into(),
-                denied: true,
-                side_effect: None,
-            }),
-        )),
-        GateVerdict::Prompt(spec) => {
-            let (gate_id, decision) = ctx
-                .gate
-                .request_approval(
-                    ctx.workspace_id.to_string(),
-                    ctx.conversation_id.to_string(),
-                    ctx.turn_id.to_string(),
-                    ctx.tool_run_id.to_string(),
-                    raw_command,
-                    spec,
-                    ctx.cancel.clone(),
-                    on_gate_request,
-                )
-                .await?;
-
-            match &decision {
-                GateDecision::AllowOnce => {
-                    on_gate_resolved(&gate_id, &decision, None);
-                    Ok(("allow_once".into(), None))
-                }
-                GateDecision::AlwaysAllowPrefix { prefix } => {
-                    on_gate_resolved(&gate_id, &decision, Some(prefix));
-                    Ok(("always_allow_prefix".into(), None))
-                }
-                GateDecision::AlwaysAllowSite { pattern } => {
-                    on_gate_resolved(&gate_id, &decision, Some(pattern));
-                    Ok(("always_allow_site".into(), None))
-                }
-                GateDecision::AlwaysDenySite { pattern } => {
-                    on_gate_resolved(&gate_id, &decision, Some(pattern));
-                    let msg = format!("User permanently denied site '{pattern}'");
-                    Ok((
-                        "always_deny_site".into(),
-                        Some(ToolExecResult {
-                            output: json!({ "denied": true, "reason": ctx.redactor.redact(&msg) }),
-                            gate_decision_label: "always_deny_site".into(),
-                            status: "denied".into(),
-                            denied: true,
-                            side_effect: None,
-                        }),
-                    ))
-                }
-                GateDecision::Deny { reason } => {
-                    on_gate_resolved(&gate_id, &decision, None);
-                    let msg = reason
-                        .as_deref()
-                        .filter(|s| !s.trim().is_empty())
-                        .unwrap_or("User denied tool execution");
-                    Ok((
-                        "denied".into(),
-                        Some(ToolExecResult {
-                            output: json!({ "denied": true, "reason": ctx.redactor.redact(msg) }),
-                            gate_decision_label: "denied".into(),
-                            status: "denied".into(),
-                            denied: true,
-                            side_effect: None,
-                        }),
-                    ))
-                }
-            }
-        }
-    }
-}
-
-fn redact_json(val: Value, redactor: &Redactor) -> Value {
-    match val {
-        Value::String(s) => Value::String(redactor.redact(&s)),
-        Value::Array(arr) => Value::Array(arr.into_iter().map(|v| redact_json(v, redactor)).collect()),
-        Value::Object(map) => Value::Object(
-            map.into_iter()
-                .map(|(k, v)| (k, redact_json(v, redactor)))
-                .collect(),
-        ),
-        other => other,
     }
 }

@@ -43,6 +43,36 @@ pub struct AllowedDirRecord {
     pub added_at: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SessionMode {
+    Normal,
+    ReconstructionLocked,
+    ReconstructionAwaitingConfirm,
+}
+
+impl SessionMode {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Normal => "normal",
+            Self::ReconstructionLocked => "reconstruction_locked",
+            Self::ReconstructionAwaitingConfirm => "reconstruction_awaiting_confirm",
+        }
+    }
+
+    pub fn parse(s: &str) -> Self {
+        match s {
+            "reconstruction_locked" => Self::ReconstructionLocked,
+            "reconstruction_awaiting_confirm" => Self::ReconstructionAwaitingConfirm,
+            _ => Self::Normal,
+        }
+    }
+
+    pub fn is_locked(&self) -> bool {
+        !matches!(self, Self::Normal)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ConversationRecord {
     pub id: String,
@@ -53,6 +83,8 @@ pub struct ConversationRecord {
     pub tool_call_count: i64,
     pub last_story_write_tool_count: i64,
     pub last_reflect_tool_count: i64,
+    pub session_mode: SessionMode,
+    pub session_intent: Option<String>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -108,7 +140,20 @@ pub struct ArtifactRecord {
     pub conversation_id: String,
     pub filename: String,
     pub title: String,
+    pub summary: String,
     pub relative_path: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WorkspaceArtifactSummary {
+    pub artifact_id: String,
+    pub conversation_id: String,
+    pub conversation_title: String,
+    pub filename: String,
+    pub title: String,
+    pub summary: String,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -175,11 +220,13 @@ pub struct BrainEntryRecord {
     pub id: String,
     pub tier: BrainTier,
     pub workspace_id: Option<String>,
+    pub conversation_id: Option<String>,
     pub status: BrainEntryStatus,
     pub summary: String,
     pub content: String,
     pub source_project: Option<String>,
     pub source_entry_id: Option<String>,
+    pub artifact_refs: Vec<String>,
     pub created_at: String,
     pub updated_at: String,
     pub last_verified_at: Option<String>,

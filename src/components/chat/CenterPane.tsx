@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { formatIpcError, ipc } from '../../lib/ipc';
+import type { SkillSummary } from '../../lib/types';
 import { useBrainPanelStore } from '../../state/useBrainPanelStore';
 import { useChatStreamStore } from '../../state/useChatStreamStore';
 import { useSettingsStore } from '../../state/useSettingsStore';
@@ -20,6 +21,7 @@ import { MarkdownView } from '../shared/MarkdownView';
 import { ComposerDock } from './ComposerDock';
 import { MessageTurn } from './MessageTurn';
 import { PermissionGateCard } from './PermissionGateCard';
+import { ReconstructionBanner } from './ReconstructionBanner';
 import { ThinkingAccordion } from './ThinkingAccordion';
 import { ToolRunPill } from './ToolRunPill';
 
@@ -55,11 +57,24 @@ export function CenterPane() {
     dismissNudge,
     clearError,
     resolveGate,
+    updateConversationRecord,
   } = useChatStreamStore();
   const setRightTab = useBrainPanelStore((s) => s.setActiveTab);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const [pinnedToBottom, setPinnedToBottom] = useState(true);
+  const [skills, setSkills] = useState<SkillSummary[]>([]);
+
+  useEffect(() => {
+    if (!activeWorkspaceId) {
+      setSkills([]);
+      return;
+    }
+    void ipc
+      .listWorkspaceSkills(activeWorkspaceId)
+      .then(setSkills)
+      .catch(() => setSkills([]));
+  }, [activeWorkspaceId]);
 
   const activeWs = workspaces.find((w) => w.id === activeWorkspaceId) ?? null;
   const detail = activeConversationId ? detailsByConv[activeConversationId] : undefined;
@@ -391,11 +406,24 @@ export function CenterPane() {
         </div>
       </div>
 
+      {detail && activeConversationId && (
+        <ReconstructionBanner
+          sessionMode={detail.conversation.session_mode}
+          sessionIntent={detail.conversation.session_intent}
+          onRelease={() => {
+            void ipc
+              .releaseReconstructionMode(activeConversationId)
+              .then(updateConversationRecord);
+          }}
+        />
+      )}
+
       <ComposerDock
         disabled={composerDisabled}
         isStreaming={Boolean(liveTurn)}
         isCompacting={Boolean(compactStage)}
         models={models}
+        skills={skills}
         selectedModelId={selectedModelId}
         usage={usage}
         compactionThresholdPct={settings.compaction_threshold_pct}

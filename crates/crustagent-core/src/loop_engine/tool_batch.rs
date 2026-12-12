@@ -161,6 +161,7 @@ pub async fn execute_tool_batch(
         let web_rules = deps.db.list_web_permission_rules(Some(&ws.id))?;
 
         let started = Instant::now();
+        let conv_now = deps.db.get_conversation(conversation_id)?;
         let tctx = ToolContext {
             workspace_id: &ws.id,
             workspace_name: &ws.name,
@@ -169,6 +170,7 @@ pub async fn execute_tool_batch(
             tool_run_id: &tool_run_id,
             boundary,
             permission_mode: mode,
+            session_mode: conv_now.session_mode,
             saved_prefixes: &saved_prefixes,
             web_rules: &web_rules,
             db: deps.db,
@@ -272,6 +274,22 @@ pub async fn execute_tool_batch(
                     is_reflect,
                 )?;
 
+                let _ = crate::brain::transcript::append_transcript_step(
+                    deps.paths,
+                    deps.redactor,
+                    conversation_id,
+                    crate::brain::transcript::TranscriptStepType::ToolCall,
+                    &tool_summary,
+                    None,
+                    vec![crate::brain::transcript::TranscriptToolCall {
+                        id: tc.id.clone(),
+                        name: tc.name.clone(),
+                        args: args_val.clone(),
+                        result: Some(out_str.clone()),
+                    }],
+                    &res.status,
+                );
+
                 if let Some(side) = res.side_effect {
                     match side {
                         ToolSideEffect::ArtifactUpdated(art) => {
@@ -284,6 +302,18 @@ pub async fn execute_tool_batch(
                             deps.sink.emit(HarnessEvent::BrainUpdated {
                                 workspace_id,
                                 scope: scope.to_string(),
+                            });
+                        }
+                        ToolSideEffect::SessionModeUpdated { mode } => {
+                            let intent = deps
+                                .db
+                                .get_conversation(conversation_id)
+                                .ok()
+                                .and_then(|c| c.session_intent);
+                            deps.sink.emit(HarnessEvent::SessionModeChanged {
+                                conversation_id: conversation_id.to_string(),
+                                session_mode: mode,
+                                session_intent: intent,
                             });
                         }
                     }

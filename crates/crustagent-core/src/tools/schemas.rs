@@ -1,5 +1,12 @@
 use serde_json::{json, Value};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SchemaMode {
+    Normal,
+    BrainOnly,
+    ReconstructionLocked,
+}
+
 fn fn_schema(name: &str, description: &str, mut props: serde_json::Map<String, Value>, mut required: Vec<&str>) -> Value {
     props.insert(
         "toolSummary".into(),
@@ -26,12 +33,20 @@ fn fn_schema(name: &str, description: &str, mut props: serde_json::Map<String, V
     })
 }
 
-/// Deterministic ordered JSON tool schemas (KV-cache friendly).
-/// When `brain_only` is true (Pre-Compaction Story Flush), only Brain tools are exposed.
+/// Backward-compatible wrapper.
 pub fn tool_schemas(brain_only: bool) -> Vec<Value> {
+    tool_schemas_for_mode(if brain_only {
+        SchemaMode::BrainOnly
+    } else {
+        SchemaMode::Normal
+    })
+}
+
+/// Deterministic ordered JSON tool schemas (KV-cache friendly).
+pub fn tool_schemas_for_mode(mode: SchemaMode) -> Vec<Value> {
     let mut schemas = Vec::new();
 
-    if !brain_only {
+    if mode == SchemaMode::Normal {
         schemas.push(fn_schema(
             "view_file",
             "Read a UTF-8 file with 1-indexed line numbers (capped at 500 lines / 40 KiB).",
@@ -123,10 +138,11 @@ pub fn tool_schemas(brain_only: bool) -> Vec<Value> {
 
         schemas.push(fn_schema(
             "write_artifact",
-            "Create or update a Markdown artifact rendered live in the right-side panel.",
+            "Create or update a Markdown artifact + .metadata.json sidecar in this conversation's brain directory.",
             serde_json::from_value(json!({
                 "filename": { "type": "string", "description": "Simple .md filename without directories (e.g. 'PLAN.md')." },
                 "title": { "type": "string", "description": "Human-readable artifact title." },
+                "summary": { "type": "string", "description": "Optional 1-2 sentence summary stored in .metadata.json and index." },
                 "content": { "type": "string", "description": "Markdown content (GFM, code blocks, Mermaid diagrams)." }
             })).unwrap(),
             vec!["filename", "title", "content"],
@@ -134,7 +150,7 @@ pub fn tool_schemas(brain_only: bool) -> Vec<Value> {
 
         schemas.push(fn_schema(
             "web_fetch",
-            "Fetch a public HTTPS webpage, doc page, JSON, or text document and return clean Markdown/text. Subject to the URL Allow/Deny permission gate (unlisted sites prompt by default; blacklisted sites and private/local networks are hard-denied).",
+            "Fetch a public HTTPS webpage, doc page, JSON, or text document and return clean Markdown/text. Subject to the URL Allow/Deny permission gate.",
             serde_json::from_value(json!({
                 "url": { "type": "string", "description": "Public https:// URL to fetch." },
                 "max_chars": { "type": "integer", "description": "Max returned characters (default 24000, range 1000-24000)." }
@@ -144,68 +160,169 @@ pub fn tool_schemas(brain_only: bool) -> Vec<Value> {
 
         schemas.push(fn_schema(
             "web_search",
-            "Search the web online using a zero-key HTTPS search provider (DuckDuckGo HTML) and return titles, URLs, and snippets. Routed through the same URL Allow/Deny permission gate.",
+            "Search the web online using a zero-key HTTPS search provider (DuckDuckGo HTML) and return titles, URLs, and snippets. Routed through the URL Allow/Deny permission gate.",
             serde_json::from_value(json!({
                 "query": { "type": "string", "description": "Search query string." },
                 "max_results": { "type": "integer", "description": "Max results to return (default 8, max 15)." }
             })).unwrap(),
             vec!["query"],
         ));
+
+        schemas.push(fn_schema(
+            "brain_enter_reconstruction",
+            "Enter /session-open reconstruction_locked mode when the user opens a new session with a returning greeting (e.g. 'Hello CrustAgent, my name is ...').",
+            serde_json::from_value(json!({
+                "intent": { "type": "string", "description": "Session intent extracted from the user's opening greeting." }
+            })).unwrap(),
+            vec![],
+        ));
     }
 
-    schemas.push(fn_schema(
-        "story_append",
-        "Append a present-tense working trail entry to this project's living myStory.md.",
-        serde_json::from_value(json!({
-            "summary": { "type": "string", "description": "Concise entry headline." },
-            "content": { "type": "string", "description": "Honest present-tense trail: what was traced, verified, corrected, or left uncertain." },
-            "status": { "type": "string", "enum": ["open", "verified"] }
-        })).unwrap(),
-        vec!["summary", "content"],
-    ));
+    if matches!(mode, SchemaMode::Normal | SchemaMode::ReconstructionLocked) {
+        schemas.push(fn_schema(
+            "brain_read_history",
+            "Read ~/.crustagent/history.jsonl reverse-chronologically (newest sessions first).",
+            serde_json::from_value(json!({
+                "workspace_only": { "type": "boolean", "description": "Filter to active workspace only (default true)." },
+                "user_name": { "type": "string", "description": "Optional user_name filter." },
+                "limit": { "type": "integer", "description": "Max sessions (default 20, max 50)." }
+            })).unwrap(),
+            vec![],
+        ));
 
-    schemas.push(fn_schema(
-        "story_reflect",
-        "Inspect all active project myStory.md entries and optionally reconcile/verify specific entries by ID.",
-        serde_json::from_value(json!({
-            "updates": {
-                "type": "array",
-                "items": {
-                    "type": "object",
-                    "properties": {
-                        "id": { "type": "string" },
-                        "summary": { "type": "string" },
-                        "content": { "type": "string" },
-                        "status": { "type": "string", "enum": ["open", "verified"] }
-                    },
-                    "required": ["id"]
+        schemas.push(fn_schema(
+            "brain_user_profile",
+            "Get or set the user's name and preferred address in user_profile.json.",
+            serde_json::from_value(json!({
+                "action": { "type": "string", "enum": ["get", "set"] },
+                "user_name": { "type": "string", "description": "Required when action='set'." },
+                "preferred_address": { "type": "string", "description": "Optional preferred form of address." }
+            })).unwrap(),
+            vec!["action"],
+        ));
+
+        schemas.push(fn_schema(
+            "brain_read_story",
+            "Read brain/<conversation-id>/story.md verbatim (current or prior same-workspace session).",
+            serde_json::from_value(json!({
+                "conversation_id": { "type": "string", "description": "Optional conversation ID (defaults to active session)." }
+            })).unwrap(),
+            vec![],
+        ));
+
+        schemas.push(fn_schema(
+            "list_artifacts",
+            "List Markdown artifacts + summaries + UTC timestamps for the current session or across the active workspace.",
+            serde_json::from_value(json!({
+                "scope": { "type": "string", "enum": ["current_session", "workspace"], "description": "Default 'current_session'." },
+                "conversation_id": { "type": "string", "description": "Optional specific same-workspace conversation ID." },
+                "limit": { "type": "integer", "description": "Max workspace artifacts (default 30)." }
+            })).unwrap(),
+            vec![],
+        ));
+
+        schemas.push(fn_schema(
+            "read_artifact",
+            "Read a Markdown artifact from the current session or a prior same-workspace session.",
+            serde_json::from_value(json!({
+                "filename": { "type": "string", "description": "Artifact filename (e.g. 'PLAN.md')." },
+                "conversation_id": { "type": "string", "description": "Optional same-workspace conversation ID (defaults to active session)." },
+                "start_line": { "type": "integer" },
+                "end_line": { "type": "integer" }
+            })).unwrap(),
+            vec!["filename"],
+        ));
+
+        schemas.push(fn_schema(
+            "brain_read_transcript",
+            "Walk a same-workspace session's transcript backwards (newest step_index first) or read a specific step_index.",
+            serde_json::from_value(json!({
+                "conversation_id": { "type": "string", "description": "Optional same-workspace conversation ID (defaults to active session)." },
+                "tail": { "type": "integer", "description": "Number of recent steps to walk backwards (default 20, max 50)." },
+                "step_index": { "type": "integer", "description": "Optional exact step_index to read from transcript_full.jsonl." },
+                "full": { "type": "boolean", "description": "Read full untruncated entries (default false -> uses transcript_compact.jsonl)." }
+            })).unwrap(),
+            vec![],
+        ));
+
+        schemas.push(fn_schema(
+            "read_skill",
+            "Load the full SKILL.md instructions for an installed global or workspace skill by name.",
+            serde_json::from_value(json!({
+                "name": { "type": "string", "description": "Skill name (e.g. 'session-open', 'session-close')." }
+            })).unwrap(),
+            vec!["name"],
+        ));
+    }
+
+    if mode != SchemaMode::ReconstructionLocked {
+        schemas.push(fn_schema(
+            "story_append",
+            "Append a timestamped working trail entry to this session's story.md and project brain.",
+            serde_json::from_value(json!({
+                "summary": { "type": "string", "description": "Concise entry headline." },
+                "content": { "type": "string", "description": "Honest present-tense trail: what was traced, verified, corrected, or left uncertain." },
+                "status": { "type": "string", "enum": ["open", "verified"] },
+                "artifact_refs": { "type": "array", "items": { "type": "string" }, "description": "Optional artifact filenames linked to this entry." }
+            })).unwrap(),
+            vec!["summary", "content"],
+        ));
+
+        schemas.push(fn_schema(
+            "story_reflect",
+            "Inspect all active project story entries with timestamps and optionally reconcile/verify specific entries by ID.",
+            serde_json::from_value(json!({
+                "updates": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "id": { "type": "string" },
+                            "summary": { "type": "string" },
+                            "content": { "type": "string" },
+                            "status": { "type": "string", "enum": ["open", "verified"] }
+                        },
+                        "required": ["id"]
+                    }
                 }
-            }
-        })).unwrap(),
-        vec![],
-    ));
+            })).unwrap(),
+            vec![],
+        ));
 
-    schemas.push(fn_schema(
-        "brain_promote",
-        "Promote a verified, durable cross-project habit or preference into global/promoted.md.",
-        serde_json::from_value(json!({
-            "summary": { "type": "string" },
-            "content": { "type": "string" },
-            "existing_promoted_id": { "type": "string", "description": "Optional pr_... ID to refine in place." },
-            "source_story_id": { "type": "string", "description": "Optional st_... ID this came from." }
-        })).unwrap(),
-        vec!["summary", "content"],
-    ));
+        schemas.push(fn_schema(
+            "story_update_sections",
+            "Update the active session story.md sections (User, Goal, Trajectory, Open Threads) for clean backward walks and /session-close.",
+            serde_json::from_value(json!({
+                "user": { "type": "string" },
+                "goal": { "type": "string" },
+                "trajectory": { "type": "string" },
+                "open_threads": { "type": "string" }
+            })).unwrap(),
+            vec![],
+        ));
 
-    schemas.push(fn_schema(
-        "brain_forget",
-        "Permanently hard-delete a stale or superseded entry from myStory.md or global/promoted.md.",
-        serde_json::from_value(json!({
-            "entry_id": { "type": "string", "description": "Short entry ID (st_... or pr_...)." },
-            "tier": { "type": "string", "enum": ["story", "promoted"] }
-        })).unwrap(),
-        vec!["entry_id", "tier"],
-    ));
+        schemas.push(fn_schema(
+            "brain_promote",
+            "Promote a verified, durable cross-project habit or preference into global/promoted.md.",
+            serde_json::from_value(json!({
+                "summary": { "type": "string" },
+                "content": { "type": "string" },
+                "existing_promoted_id": { "type": "string", "description": "Optional pr_... ID to refine in place." },
+                "source_story_id": { "type": "string", "description": "Optional st_... ID this came from." }
+            })).unwrap(),
+            vec!["summary", "content"],
+        ));
+
+        schemas.push(fn_schema(
+            "brain_forget",
+            "Permanently hard-delete a stale or superseded entry from myStory.md or global/promoted.md.",
+            serde_json::from_value(json!({
+                "entry_id": { "type": "string", "description": "Short entry ID (st_... or pr_...)." },
+                "tier": { "type": "string", "enum": ["story", "promoted"] }
+            })).unwrap(),
+            vec!["entry_id", "tier"],
+        ));
+    }
 
     schemas
 }

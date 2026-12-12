@@ -5,7 +5,7 @@ use uuid::Uuid;
 use crate::brain::db::BrainDb;
 use crate::brain::types::{
     ArtifactRecord, BrainEntryRecord, BrainEntryStatus, BrainFileStateRecord, BrainTier,
-    CustomNudgeRecord, NudgeCadenceType,
+    CustomNudgeRecord, NudgeCadenceType, WorkspaceArtifactSummary,
 };
 use crate::error::{CoreError, CoreResult};
 
@@ -19,13 +19,14 @@ impl BrainDb {
         conv_id: &str,
         filename: &str,
         title: &str,
+        summary: &str,
         relative_path: &str,
     ) -> CoreResult<(ArtifactRecord, bool)> {
         self.with_conn(|conn| {
             let now = Utc::now().to_rfc3339();
             let existing: Option<ArtifactRecord> = conn
                 .query_row(
-                    "SELECT id, conversation_id, filename, title, relative_path, created_at, updated_at
+                    "SELECT id, conversation_id, filename, title, summary, relative_path, created_at, updated_at
                      FROM artifacts WHERE conversation_id = ?1 AND filename = ?2 COLLATE NOCASE",
                     params![conv_id, filename],
                     map_artifact,
@@ -34,11 +35,12 @@ impl BrainDb {
 
             if let Some(mut art) = existing {
                 conn.execute(
-                    "UPDATE artifacts SET filename = ?2, title = ?3, relative_path = ?4, updated_at = ?5 WHERE id = ?1",
-                    params![art.id, filename, title, relative_path, now],
+                    "UPDATE artifacts SET filename = ?2, title = ?3, summary = ?4, relative_path = ?5, updated_at = ?6 WHERE id = ?1",
+                    params![art.id, filename, title, summary, relative_path, now],
                 )?;
                 art.filename = filename.to_string();
                 art.title = title.to_string();
+                art.summary = summary.to_string();
                 art.relative_path = relative_path.to_string();
                 art.updated_at = now;
                 return Ok((art, false));
@@ -46,9 +48,9 @@ impl BrainDb {
 
             let id = Uuid::new_v4().to_string();
             conn.execute(
-                "INSERT INTO artifacts (id, conversation_id, filename, title, relative_path, created_at, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                params![id, conv_id, filename, title, relative_path, now, now],
+                "INSERT INTO artifacts (id, conversation_id, filename, title, summary, relative_path, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![id, conv_id, filename, title, summary, relative_path, now, now],
             )?;
             Ok((
                 ArtifactRecord {
@@ -56,6 +58,7 @@ impl BrainDb {
                     conversation_id: conv_id.to_string(),
                     filename: filename.to_string(),
                     title: title.to_string(),
+                    summary: summary.to_string(),
                     relative_path: relative_path.to_string(),
                     created_at: now.clone(),
                     updated_at: now,
@@ -68,7 +71,7 @@ impl BrainDb {
     pub fn list_artifacts(&self, conv_id: &str) -> CoreResult<Vec<ArtifactRecord>> {
         self.with_conn(|conn| {
             let mut stmt = conn.prepare(
-                "SELECT id, conversation_id, filename, title, relative_path, created_at, updated_at
+                "SELECT id, conversation_id, filename, title, summary, relative_path, created_at, updated_at
                  FROM artifacts WHERE conversation_id = ?1 ORDER BY updated_at DESC",
             )?;
             let rows = stmt.query_map(params![conv_id], map_artifact)?;
@@ -79,13 +82,60 @@ impl BrainDb {
     pub fn get_artifact(&self, conv_id: &str, artifact_id: &str) -> CoreResult<ArtifactRecord> {
         self.with_conn(|conn| {
             conn.query_row(
-                "SELECT id, conversation_id, filename, title, relative_path, created_at, updated_at
+                "SELECT id, conversation_id, filename, title, summary, relative_path, created_at, updated_at
                  FROM artifacts WHERE conversation_id = ?1 AND id = ?2",
                 params![conv_id, artifact_id],
                 map_artifact,
             )
             .optional()?
             .ok_or_else(|| CoreError::NotFound(format!("artifact {artifact_id}")))
+        })
+    }
+
+    pub fn get_artifact_by_filename(
+        &self,
+        conv_id: &str,
+        filename: &str,
+    ) -> CoreResult<ArtifactRecord> {
+        self.with_conn(|conn| {
+            conn.query_row(
+                "SELECT id, conversation_id, filename, title, summary, relative_path, created_at, updated_at
+                 FROM artifacts WHERE conversation_id = ?1 AND filename = ?2 COLLATE NOCASE",
+                params![conv_id, filename],
+                map_artifact,
+            )
+            .optional()?
+            .ok_or_else(|| CoreError::NotFound(format!("artifact '{filename}' in conversation {conv_id}")))
+        })
+    }
+
+    pub fn list_workspace_artifacts(
+        &self,
+        workspace_id: &str,
+        limit: usize,
+    ) -> CoreResult<Vec<WorkspaceArtifactSummary>> {
+        self.with_conn(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT a.id, a.conversation_id, c.title, a.filename, a.title, a.summary, a.created_at, a.updated_at
+                 FROM artifacts a
+                 JOIN conversations c ON c.id = a.conversation_id
+                 WHERE c.workspace_id = ?1
+                 ORDER BY a.updated_at DESC
+                 LIMIT ?2",
+            )?;
+            let rows = stmt.query_map(params![workspace_id, limit as i64], |r| {
+                Ok(WorkspaceArtifactSummary {
+                    artifact_id: r.get(0)?,
+                    conversation_id: r.get(1)?,
+                    conversation_title: r.get(2)?,
+                    filename: r.get(3)?,
+                    title: r.get(4)?,
+                    summary: r.get(5)?,
+                    created_at: r.get(6)?,
+                    updated_at: r.get(7)?,
+                })
+            })?;
+            Ok(rows.collect::<Result<Vec<_>, _>>()?)
         })
     }
 
@@ -102,20 +152,22 @@ impl BrainDb {
                     CoreError::Validation("workspace_id required for story tier".into())
                 })?;
                 let mut stmt = conn.prepare(
-                    "SELECT id, tier, workspace_id, status, summary, content, source_project,
-                            source_entry_id, created_at, updated_at, last_verified_at
+                    "SELECT id, tier, workspace_id, conversation_id, status, summary, content,
+                            source_project, source_entry_id, artifact_refs_json,
+                            created_at, updated_at, last_verified_at
                      FROM brain_entries WHERE tier = 'story' AND workspace_id = ?1
-                     ORDER BY created_at ASC, id ASC",
+                     ORDER BY updated_at DESC, id ASC",
                 )?;
                 let rows = stmt.query_map(params![ws_id], map_brain_entry)?;
                 Ok(rows.collect::<Result<Vec<_>, _>>()?)
             }
             BrainTier::Promoted => {
                 let mut stmt = conn.prepare(
-                    "SELECT id, tier, workspace_id, status, summary, content, source_project,
-                            source_entry_id, created_at, updated_at, last_verified_at
+                    "SELECT id, tier, workspace_id, conversation_id, status, summary, content,
+                            source_project, source_entry_id, artifact_refs_json,
+                            created_at, updated_at, last_verified_at
                      FROM brain_entries WHERE tier = 'promoted' AND workspace_id IS NULL
-                     ORDER BY created_at ASC, id ASC",
+                     ORDER BY updated_at DESC, id ASC",
                 )?;
                 let rows = stmt.query_map([], map_brain_entry)?;
                 Ok(rows.collect::<Result<Vec<_>, _>>()?)
@@ -293,27 +345,32 @@ fn map_artifact(r: &rusqlite::Row<'_>) -> rusqlite::Result<ArtifactRecord> {
         conversation_id: r.get(1)?,
         filename: r.get(2)?,
         title: r.get(3)?,
-        relative_path: r.get(4)?,
-        created_at: r.get(5)?,
-        updated_at: r.get(6)?,
+        summary: r.get(4)?,
+        relative_path: r.get(5)?,
+        created_at: r.get(6)?,
+        updated_at: r.get(7)?,
     })
 }
 
 fn map_brain_entry(r: &rusqlite::Row<'_>) -> rusqlite::Result<BrainEntryRecord> {
     let tier_s: String = r.get(1)?;
-    let status_s: String = r.get(3)?;
+    let status_s: String = r.get(4)?;
+    let refs_json: String = r.get(9)?;
+    let artifact_refs: Vec<String> = serde_json::from_str(&refs_json).unwrap_or_default();
     Ok(BrainEntryRecord {
         id: r.get(0)?,
         tier: BrainTier::parse(&tier_s).unwrap_or(BrainTier::Story),
         workspace_id: r.get(2)?,
+        conversation_id: r.get(3)?,
         status: BrainEntryStatus::parse(&status_s).unwrap_or(BrainEntryStatus::Open),
-        summary: r.get(4)?,
-        content: r.get(5)?,
-        source_project: r.get(6)?,
-        source_entry_id: r.get(7)?,
-        created_at: r.get(8)?,
-        updated_at: r.get(9)?,
-        last_verified_at: r.get(10)?,
+        summary: r.get(5)?,
+        content: r.get(6)?,
+        source_project: r.get(7)?,
+        source_entry_id: r.get(8)?,
+        artifact_refs,
+        created_at: r.get(10)?,
+        updated_at: r.get(11)?,
+        last_verified_at: r.get(12)?,
     })
 }
 

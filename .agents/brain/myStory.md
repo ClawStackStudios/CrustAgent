@@ -122,5 +122,51 @@ Changes landed:
 - `cargo check --workspace` (including `src-tauri`): **0 errors, 0 warnings**.
 - `npm run build` (`tsc --noEmit && vite build`): **0 errors** (`✓ built in 2m 31s`).
 
+## 2026-12-06 — Chronological Brain, Symmetric `.crustagent` Homes & `/session-open` State Lock (`feat/chronological-brain-artifacts`)
 
+Committed `feat/web-fetch-permissions` (`2663477`) and cut `feat/chronological-brain-artifacts`. Mapped Antigravity's Brain, Rules/Skills, and `/goal` state-lock architecture in `ANTIGRAVITY_BRAIN_KNOWLEDGE_MAP.md` and implemented the full 6-stroke system across core, IPC, and React UI:
+
+- **Symmetric `.crustagent` Homes & `T12` Guard (`brain/{mod,customizations,default_templates}.rs`, `security/boundary.rs`, `gate/policy.rs`):** Bootstraps `~/.crustagent/{CRUSTAGENT.md,rules,skills,plugins,history.jsonl,brain}` on launch (seeding `CRUSTAGENT.md`, `skills/session-open/SKILL.md`, and `skills/session-close/SKILL.md` with `disable-model-invocation: false`) and ensures `<workspace>/.crustagent/{rules,skills,plugins}` on `add_workspace`. Implements 6-layer rules tiering (`CRUSTAGENT.md` > `AGENTS.md`, workspace > global, 24 KB / 16k token caps) and `GateReason::ProtectedCustomization` (`T12`) gating writes to `.crustagent/**`. Note: caught a subtle unit-test seam where `is_inside_brain` initially treated `brain_root.parent()` as `~/.crustagent` even in temp test directories; scoped the parent check strictly to directories named `.crustagent`.
+- **Per-Session Story Orbit, JSONL Fragment Trails & Artifact Sidecars (`brain/{db,types,history,session_story,transcript,story,story_markdown,repo_brain,repo_chat}.rs`, `tools/artifacts.rs`):** Forward-only Migration `003_chronology_and_artifacts` (`conversations.session_mode`, `session_intent`, `artifacts.summary`, `brain_entries.conversation_id`, `artifact_refs_json`). Each session now owns `~/.crustagent/brain/<conversation-id>/{story.md, user_profile.json, artifacts/<name>.md + .metadata.json, transcript_full.jsonl, transcript_compact.jsonl}` (migrating legacy `brain/conversations/<id>` on boot). Explicit UTC ISO-8601 timestamps and session/artifact provenance now render in prompts, Markdown, Brain tool outputs, `BrainInspector.tsx`, and `ArtifactViewer.tsx` (`This Session` | `Workspace History`).
+- **`/session-open` Rust State Lock & Backward-Walk Tools (`tools/{reconstruction_tools,schemas,mod,verdict}.rs`, `loop_engine/{mod,session_lock,context,tool_batch}.rs`):** Added `ReconstructionLocked` schema/dispatcher lock stripping workspace mutation/shell/web tools, Stop-hook interception (`evaluate_reconstruction_stop_hook`) until `## Context Reconstruction` is emitted, confirmation release (`ReconstructionAwaitingConfirm` -> `Normal`), and workspace-isolated Brain-read tools (`brain_enter_reconstruction`, `brain_read_history`, `brain_user_profile`, `brain_read_story`, `list_artifacts`, `read_artifact`, `brain_read_transcript`, `read_skill`).
+- **Workbench UI (`src/components/chat/{ReconstructionBanner,ComposerDock,CenterPane}.tsx`, `src/components/panel/{BrainInspector,ArtifactViewer}.tsx`, `src/state/*`):** Added `/` skill autocomplete in the composer, live `ReconstructionBanner` (`Confirm & Unlock` / `Cancel Lock`), UTC timestamps, and workspace artifact history browsing.
+
+### Verification
+- `cargo test --workspace`: **42/42 passed** (35 unit tests + 3 `integration_chronology.rs` tests + 4 `integration_core.rs` tests).
+- `cargo check --workspace` (including `src-tauri`): **0 errors, 0 warnings**.
+- `npm run build` (`tsc --noEmit && vite build`): **0 errors**.
+
+## 2026-12-06 — Architecture Synthesis, 19-Rung Audit & Three-Tier Implementation Tracker
+
+Before cutting the next wave of implementation, I mapped three separated planning specs and climbed the full 19-rung reasoning ladder against the live Rust + React source (`16,680` lines across `crates/`, `src-tauri/`, and `src/`):
+
+1. **`CUSTOMIZATION_AND_SLASH_ARCHITECTURE.md`** (dual-perspective outside-in docs + inside-out harness observations): harness-embedded `/goal`, `/cancel-goal`, `/plan`, `/compact`, revived `workflows/*.md`, full `rules/*.md` triggers (`glob`, `model_decision`, `manual`, `@[label](path)`), and local `plugins/<name>/` (`plugin.json` + `~/.crustagent/config.json`).
+2. **`HARNESS_GOVERNANCE_AND_ARTIFACTS_SPEC.md`**: two-layer Hooks (`System` Rust hooks ahead of user-authored `hooks/*.json`), strict Plugins-vs-Hooks namespace isolation (plugins can never install, invoke, or disable hooks), Pre-Execution Classifier Gate + 4-option `PermissionGateCard` (always including `"Or something else?"`), first-person phenomenological framing (*"You attempted X. The environment did not permit it..."*), and push artifacts (`task_list.md`, `walkthrough.md`, standalone `"artifact"` shortcut).
+3. **`WORKBENCH_VISUAL_ARCHITECTURE.md`**: mapped Lucas's 3 Antigravity reference captures onto CrustAgent's React/Zustand/IPC tree — nested `Projects > Chats` sidebar (`ProjectTree.tsx`), inline `ArtifactPushCard.tsx`, and `PanelTopBar.tsx` with `[Overview | Review | Terminal | Brain] | [Horizontal Artifact Tabs] | [⇄ ⤢ ✕]`.
+
+### Concrete Seams & Traps Caught by Reading the Live Code (Rungs 6–16)
+- **`T14` SQLite `ON DELETE CASCADE` Hazard (`crates/crustagent-core/src/brain/db.rs:13-14`):** `conversations.session_mode` already carries an inline `CHECK(session_mode IN ('normal', 'reconstruction_locked', 'reconstruction_awaiting_confirm'))`. Storing `'plan_locked'` there would hit `SQLITE_CONSTRAINT_CHECK`, and rebuilding `conversations` in SQLite risks firing `ON DELETE CASCADE` across `messages`, `tool_runs`, and `artifacts`. Resolved by adding an orthogonal `plan_mode` column via forward-only `ALTER TABLE ADD COLUMN` across split migrations `004_governance_and_artifacts` (Wave 1) and `005_goals_and_customizations` (Wave 2).
+- **`T15` User Hook `overwrite` Bypass & `T16` Hung Hook Subprocesses:** Any User `PreToolUse` command hook returning `"overwrite"` must re-run `WorkspaceBoundary`, `HardSafetyFloor`, and `System PreToolUse` before tool dispatch; command hooks close `stdin`, run in their own `setpgid` group with `10s` default (`30s` max) timeout + `64 KiB` stdout cap, and fail closed.
+- **`T18` Git Diff RCE in Phase 2 `ReviewView`:** `tools/git_diff.rs` will hardcode `git -c core.fsmonitor=false -c diff.external= --no-ext-diff --no-textconv` so inspecting diffs in an untrusted repo cannot execute repo-local git config helpers.
+- **Line-Count Ceiling Audit:** `loop_engine/mod.rs` (`572` lines) and `tools/mod.rs` (`518` lines) crept past the 500-line ceiling during `feat/chronological-brain-artifacts`; Wave 1 (`hooks/system.rs`) and Wave 2 (`loop_engine/goal_loop.rs`) are scoped to bring both back under `420` lines, and Wave 3 extracts `CenterHeader.tsx` to trim `CenterPane.tsx` (`470` → `~365`).
+- **Three Cross-Spec Blind Spots Smoothed:** (1) Unified Spec 1 + Spec 2 into a single Wave 1 `hooks/` engine (zero plugin hooks); (2) scoped `useBrainPanelStore` artifact lists/active tabs by `conversationId` so background `/goal` runs in Project A never hijack Project B's right panel; (3) coalesced repeated `task_list.md` writes in-place so `/goal` updates one live card rather than flooding chat.
+
+### Locked Decisions with Lucas (`THREE_TIER_IMPLEMENTATION_TRACKER.md`)
+- **`D1` (`Auto / Manual` Classifier Mode):** Orthogonal to `Secure / Turbo` permissions. `Auto` runs `0ms` deterministic Stage 1 then invokes a user-configured cheap OpenRouter model (`classifier_model_id`) for risk summaries & natural-language Option-4 rules (falling back cleanly to deterministic parsing if unset/offline); `Manual` stays 100% pure-Rust deterministic (`0ms`, `$0`).
+- **`D2` (Hook Cascade & `T13`):** Monotonic evaluation order `System Hooks → Global Hooks (~/.crustagent/hooks/) → Workspace Hooks (<workspace>/.crustagent/hooks/)` (`deny > force_ask > ask > allow`). Global hooks and pure-Rust workspace `"rule"` hooks run automatically; workspace `"command"` shell hooks require 1-time explicit trust (`workspaces.hooks_trusted = 1`).
+- **`D3` (Workflows):** `workflows/*.md` execute as structured prompts strictly respecting the workspace's configured `Secure / Turbo` mode (`// turbo` is advisory only in Secure mode; no special-case policy bypass in `gate/policy.rs`).
+- **`D4` (`/goal` Ceiling & Cold Boot `T17`):** Default `25` continuations (configurable + 1-click `Continue +25`), and `recover_interrupted_runs` transitions `goal_status = 'active' -> 'paused'` on cold restart (zero surprise spend on boot).
+- **`D5` (Wave Order & Branching):** Sequential `Wave 0` (commit `feat/chronological-brain-artifacts`) → `Wave 1` (`feat/wave1-governance`) → `Wave 2` (`feat/wave2-slash-customizations`) → `Wave 3` (`feat/wave3-visual-shell`) → `Wave 4` (`feat/wave4-workbench-views`).
+- **Spec 3 Panel Side (Locked Option A):** Default `Projects Tree | Chat | Workbench Panel` with 1-click `Swap Panel Side (⇄)` persisted in `localStorage` (`crustagent.panelSide`).
+
+### Next Path
+Ready to execute **Wave 0**: re-verify `cargo test --workspace`, `cargo check --workspace`, and `npm run build` on `feat/chronological-brain-artifacts`, commit cleanly, and cut `feat/wave1-governance`.
+
+## 2026-12-07 — Philosophy Alignment: Co-Evolution, Sovereignty & Story as Central Orbit
+
+Session focused on harness philosophy rather than application code. Lucas surfaced an external observation that cleanly validates CrustAgent's direction—specifically:
+- **No artificial split between chatbot and agent:** thinking together and acting in the codebase belong in one continuous loop.
+- **Co-evolution over one-way service:** functionality is not merely a servant interface, but a medium for mutual improvement between the human architect and the agentic hand (matching `PHILOSOPHY.md`'s collaborative-friction model).
+- **Continuity + local/offline sovereignty:** local-first state (`~/.crustagent/brain/`, `crustagent.db`, encrypted vault, explicit permission boundaries) guarantees persistence and ownership without cloud lock-in, with local model endpoints as the natural offline completion of inference.
+- **Story as the central orbit:** `myStory.md` (`Trail -> Reflect -> Promote -> Hard-Forget`) is the load-bearing seam where co-evolution actually compounds across cold boots rather than resetting each session.
 

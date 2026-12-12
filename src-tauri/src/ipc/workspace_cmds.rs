@@ -120,6 +120,7 @@ pub fn add_workspace(state: State<'_, AppState>, root_path: String) -> IpcResult
             is_wt,
         )
         .map_err(|e| map_err(e, &state.redactor))?;
+    let _ = crustagent_core::brain::ensure_workspace_crustagent_dir(&canonical);
     let settings = state
         .db
         .load_app_settings()
@@ -264,6 +265,36 @@ pub fn create_conversation(
         .db
         .create_conversation(&workspace_id, "New Chat", chosen_model.as_deref())
         .map_err(|e| map_err(e, &state.redactor))?;
+    if let Ok(ws) = state.db.get_workspace(&workspace_id) {
+        let _ = crustagent_core::brain::session_story::ensure_session_story_initialized(
+            &state.paths,
+            &record.id,
+            &ws.name,
+            &record.created_at,
+        );
+        let user_name = crustagent_core::brain::history::resolve_effective_user_profile(
+            &state.paths,
+            &record.id,
+        )
+        .map(|p| p.user_name);
+        let _ = crustagent_core::brain::history::upsert_history_entry(
+            &state.paths,
+            &crustagent_core::brain::history::HistoryEntry {
+                id: record.id.clone(),
+                user_name,
+                workspace: ws.root_path,
+                workspace_id: ws.id,
+                title: record.title.clone(),
+                started_at: record.created_at.clone(),
+                last_active_at: record.updated_at.clone(),
+                story_path: state
+                    .paths
+                    .conversation_story_path(&record.id)
+                    .display()
+                    .to_string(),
+            },
+        );
+    }
     Ok(ConversationSummary {
         record,
         has_active_turn: false,
@@ -291,6 +322,7 @@ pub fn delete_conversation(state: State<'_, AppState>, conversation_id: String) 
         .delete_conversation(&conversation_id)
         .map_err(|e| map_err(e, &state.redactor))?;
     let _ = fs::remove_dir_all(state.paths.conversation_dir(&conversation_id));
+    let _ = crustagent_core::brain::history::remove_history_entry(&state.paths, &conversation_id);
     Ok(())
 }
 

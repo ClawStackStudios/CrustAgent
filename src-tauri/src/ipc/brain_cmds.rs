@@ -1,8 +1,13 @@
 use serde::Serialize;
+use std::path::Path;
 use tauri::State;
 
+use crustagent_core::brain::customizations::{discover_skills, SkillSummary};
+use crustagent_core::brain::session_story::read_session_story;
 use crustagent_core::brain::story::BrainTarget;
-use crustagent_core::brain::types::{ArtifactRecord, BrainEntryRecord, BrainTier};
+use crustagent_core::brain::types::{
+    ArtifactRecord, BrainEntryRecord, BrainTier, WorkspaceArtifactSummary,
+};
 use crustagent_core::events::{EventSink, HarnessEvent};
 use crustagent_core::tools::artifacts::read_artifact_content;
 
@@ -32,6 +37,38 @@ pub fn list_artifacts(
         .db
         .list_artifacts(&conversation_id)
         .map_err(|e| map_err(e, &state.redactor))
+}
+
+#[tauri::command]
+pub fn list_workspace_artifacts(
+    state: State<'_, AppState>,
+    workspace_id: String,
+    limit: Option<usize>,
+) -> IpcResult<Vec<WorkspaceArtifactSummary>> {
+    state
+        .db
+        .list_workspace_artifacts(&workspace_id, limit.unwrap_or(50))
+        .map_err(|e| map_err(e, &state.redactor))
+}
+
+#[tauri::command]
+pub fn list_workspace_skills(
+    state: State<'_, AppState>,
+    workspace_id: String,
+) -> IpcResult<Vec<SkillSummary>> {
+    let ws = state
+        .db
+        .get_workspace(&workspace_id)
+        .map_err(|e| map_err(e, &state.redactor))?;
+    Ok(discover_skills(&state.paths, Path::new(&ws.root_path)))
+}
+
+#[tauri::command]
+pub fn get_session_story(
+    state: State<'_, AppState>,
+    conversation_id: String,
+) -> IpcResult<Option<String>> {
+    read_session_story(&state.paths, &conversation_id).map_err(|e| map_err(e, &state.redactor))
 }
 
 #[tauri::command]

@@ -1,6 +1,7 @@
 pub mod compaction;
 pub mod context;
 pub mod nudges;
+pub mod session_lock;
 pub mod tool_batch;
 
 use std::collections::HashMap;
@@ -15,16 +16,24 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+use crate::brain::customizations::LoadedSkill;
 use crate::brain::db::BrainDb;
 use crate::brain::story::BrainService;
-use crate::brain::types::{CompactionCheckpointRecord, PermissionMode};
+use crate::brain::transcript::{append_transcript_step, TranscriptStepType};
+use crate::brain::types::{
+    CompactionCheckpointRecord, ConversationRecord, PermissionMode, SessionMode,
+};
 use crate::brain::BrainPaths;
 use crate::error::{CoreError, CoreResult};
 use crate::events::{EventSink, HarnessEvent};
 use crate::gate::GateCoordinator;
 use crate::loop_engine::compaction::run_compaction;
-use crate::loop_engine::context::assemble_chat_request;
+use crate::loop_engine::context::{assemble_chat_request_with_extras, EphemeralNudge};
 use crate::loop_engine::nudges::select_due_nudges;
+use crate::loop_engine::session_lock::{
+    build_session_context_extras, evaluate_reconstruction_stop_hook, prepare_turn_session,
+    sync_history_after_user_msg,
+};
 use crate::loop_engine::tool_batch::{execute_tool_batch, ToolBatchDeps};
 use crate::openrouter::sse::{CompletedToolCall, StreamEvent, TokenUsage};
 use crate::openrouter::{LlmClient, WireToolCall, WireToolFunction};
@@ -135,6 +144,21 @@ impl LoopEngine {
         self.shutdown_token.cancel();
     }
 
+    pub fn release_reconstruction_mode(
+        &self,
+        conversation_id: &str,
+    ) -> CoreResult<ConversationRecord> {
+        let updated =
+            self.db
+                .set_conversation_session_mode(conversation_id, SessionMode::Normal, None)?;
+        self.sink.emit(HarnessEvent::SessionModeChanged {
+            conversation_id: conversation_id.to_string(),
+            session_mode: SessionMode::Normal,
+            session_intent: None,
+        });
+        Ok(updated)
+    }
+
     pub async fn run_user_turn(
         &self,
         conversation_id: &str,
@@ -172,6 +196,16 @@ impl LoopEngine {
             conv_id: conversation_id.to_string(),
         };
 
+        let (conv, invoked_skill) = prepare_turn_session(
+            &self.db,
+            &self.paths,
+            &self.redactor,
+            &*self.sink,
+            &ws,
+            conv,
+            trimmed,
+        )?;
+
         let user_msg = self.db.append_message(
             conversation_id, "user", trimmed, None, None, None, None, None, None, "complete",
         )?;
@@ -182,6 +216,8 @@ impl LoopEngine {
             let _ = self.db.rename_conversation(conversation_id, &short_title);
         }
 
+        sync_history_after_user_msg(&self.db, &self.paths, &ws, conversation_id);
+
         self.sink.emit(HarnessEvent::TurnStarted {
             conversation_id: conversation_id.to_string(),
             turn_id: turn_id.clone(),
@@ -191,7 +227,15 @@ impl LoopEngine {
         });
 
         let result = self
-            .execute_react_steps(&ws.id, conversation_id, model_id, context_limit, supports_tools, &state)
+            .execute_react_steps(
+                &ws.id,
+                conversation_id,
+                model_id,
+                context_limit,
+                supports_tools,
+                invoked_skill,
+                &state,
+            )
             .await;
 
         match result {
@@ -268,6 +312,7 @@ impl LoopEngine {
         Ok((boundary, mode))
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn execute_react_steps(
         &self,
         workspace_id: &str,
@@ -275,9 +320,12 @@ impl LoopEngine {
         model_id: &str,
         context_limit: u64,
         supports_tools: bool,
+        invoked_skill: Option<LoadedSkill>,
         state: &Arc<ActiveTurnState>,
     ) -> CoreResult<(String, Option<String>, Option<TokenUsage>)> {
         let mut invalid_arg_strikes = 0usize;
+        let mut reconstruction_stop_strikes = 0usize;
+        let mut pending_stop_nudge: Option<EphemeralNudge> = None;
         let mut compacted_this_turn = false;
         let mut last_usage: Option<TokenUsage> = None;
 
@@ -299,8 +347,10 @@ impl LoopEngine {
             let verbatim = self.db.list_messages(conversation_id, checkpoint.as_ref().map(|c| c.up_to_seq))?;
             let (promoted_txt, story_txt) = self.brain.format_for_prompt(workspace_id, context_limit).await?;
 
-            let nudge = if is_wrap_up {
-                Some(context::EphemeralNudge {
+            let nudge = if let Some(stop_nudge) = pending_stop_nudge.take() {
+                Some(stop_nudge)
+            } else if is_wrap_up {
+                Some(EphemeralNudge {
                     names: vec!["Step Limit Wrap-Up".into()],
                     kind: "builtin".into(),
                     prompt: "Maximum tool steps reached. Summarize progress and next steps without invoking more tools.".into(),
@@ -320,9 +370,28 @@ impl LoopEngine {
                 });
             }
 
-            let (req, est_tokens) = assemble_chat_request(
-                model_id, supports_tools && !is_wrap_up, false, &ws, &boundary, mode,
-                &promoted_txt, &story_txt, checkpoint.as_ref(), &verbatim, nudge.as_ref(),
+            let extras = build_session_context_extras(
+                &self.db,
+                &self.paths,
+                &ws,
+                &conv,
+                &boundary,
+                if step == 0 { invoked_skill.clone() } else { None },
+            );
+
+            let (req, est_tokens) = assemble_chat_request_with_extras(
+                model_id,
+                supports_tools && !is_wrap_up,
+                false,
+                &ws,
+                &boundary,
+                mode,
+                &promoted_txt,
+                &story_txt,
+                checkpoint.as_ref(),
+                &verbatim,
+                nudge.as_ref(),
+                Some(&extras),
             );
             self.sink.emit(HarnessEvent::UsageUpdated {
                 conversation_id: conversation_id.to_string(),
@@ -424,11 +493,35 @@ impl LoopEngine {
                 "complete",
             )?;
 
+            let _ = append_transcript_step(
+                &self.paths,
+                &self.redactor,
+                conversation_id,
+                TranscriptStepType::AgentResponse,
+                &text_acc,
+                (!reasoning_acc.is_empty()).then_some(reasoning_acc.as_str()),
+                Vec::new(),
+                "ok",
+            );
+
             let used = step_usage.as_ref().map(|u| u.total_tokens).unwrap_or(est_tokens);
             let thresh = (settings.compaction_threshold_pct.clamp(50, 90) as f64) / 100.0;
             let should_compact = !compacted_this_turn && context_limit > 0 && (used as f64 / context_limit as f64) >= thresh;
 
             if tool_calls.is_empty() || is_wrap_up {
+                if !is_wrap_up {
+                    if let Some(stop_nudge) = evaluate_reconstruction_stop_hook(
+                        &self.db,
+                        &*self.sink,
+                        conversation_id,
+                        &text_acc,
+                        &mut reconstruction_stop_strikes,
+                    )? {
+                        pending_stop_nudge = Some(stop_nudge);
+                        continue;
+                    }
+                }
+
                 if should_compact {
                     let _ = run_compaction(
                         &self.db, &self.brain, &self.llm, &self.redactor, &self.sink, &ws, &boundary,

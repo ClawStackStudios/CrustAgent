@@ -178,6 +178,26 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
     buf.flushNow();
 
     switch (ev.type) {
+      case 'session_mode_changed':
+        set((s) => {
+          const detail = s.detailsByConv[ev.conversation_id];
+          if (!detail) return s;
+          return {
+            detailsByConv: {
+              ...s.detailsByConv,
+              [ev.conversation_id]: {
+                ...detail,
+                conversation: {
+                  ...detail.conversation,
+                  session_mode: ev.session_mode,
+                  session_intent: ev.session_intent,
+                },
+              },
+            },
+          };
+        });
+        break;
+
       case 'turn_started':
         set((s) => ({
           errorByConv: { ...s.errorByConv, [ev.conversation_id]: null },

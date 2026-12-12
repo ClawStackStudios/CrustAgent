@@ -1,14 +1,22 @@
+pub mod customizations;
 pub mod db;
+pub mod default_templates;
+pub mod history;
 pub mod repo;
 pub mod repo_brain;
 pub mod repo_chat;
+pub mod session_story;
 pub mod story;
 pub mod story_markdown;
+pub mod transcript;
 pub mod types;
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::brain::default_templates::{
+    DEFAULT_GLOBAL_CRUSTAGENT_MD, DEFAULT_SESSION_CLOSE_SKILL_MD, DEFAULT_SESSION_OPEN_SKILL_MD,
+};
 use crate::error::{CoreError, CoreResult};
 
 #[derive(Debug, Clone)]
@@ -42,6 +50,30 @@ impl BrainPaths {
             .unwrap_or_else(|| self.root.clone())
     }
 
+    pub fn global_crustagent_md(&self) -> PathBuf {
+        self.crustagent_home().join("CRUSTAGENT.md")
+    }
+
+    pub fn global_agents_md(&self) -> PathBuf {
+        self.crustagent_home().join("AGENTS.md")
+    }
+
+    pub fn global_rules_dir(&self) -> PathBuf {
+        self.crustagent_home().join("rules")
+    }
+
+    pub fn global_skills_dir(&self) -> PathBuf {
+        self.crustagent_home().join("skills")
+    }
+
+    pub fn global_plugins_dir(&self) -> PathBuf {
+        self.crustagent_home().join("plugins")
+    }
+
+    pub fn history_jsonl_path(&self) -> PathBuf {
+        self.crustagent_home().join("history.jsonl")
+    }
+
     pub fn vault_path(&self) -> PathBuf {
         self.crustagent_home().join("vault.enc")
     }
@@ -62,6 +94,10 @@ impl BrainPaths {
         self.global_dir().join("promoted.md")
     }
 
+    pub fn global_user_profile_path(&self) -> PathBuf {
+        self.root.join("user_profile.json")
+    }
+
     pub fn projects_dir(&self) -> PathBuf {
         self.root.join("projects")
     }
@@ -74,28 +110,60 @@ impl BrainPaths {
         self.project_dir(workspace_id).join("myStory.md")
     }
 
-    pub fn conversations_dir(&self) -> PathBuf {
-        self.root.join("conversations")
+    /// Per-conversation working brain: `~/.crustagent/brain/<conversation-id>/`.
+    pub fn conversation_dir(&self, conversation_id: &str) -> PathBuf {
+        self.root.join(conversation_id)
     }
 
-    pub fn conversation_dir(&self, conversation_id: &str) -> PathBuf {
-        self.conversations_dir().join(conversation_id)
+    pub fn conversation_story_path(&self, conversation_id: &str) -> PathBuf {
+        self.conversation_dir(conversation_id).join("story.md")
+    }
+
+    pub fn conversation_user_profile_path(&self, conversation_id: &str) -> PathBuf {
+        self.conversation_dir(conversation_id).join("user_profile.json")
     }
 
     pub fn conversation_artifacts_dir(&self, conversation_id: &str) -> PathBuf {
         self.conversation_dir(conversation_id).join("artifacts")
     }
 
-    /// Idempotently bootstrap `~/.crustagent/brain/` with strict `0700` dir & `0600` file perms,
+    pub fn conversation_transcript_full_path(&self, conversation_id: &str) -> PathBuf {
+        self.conversation_dir(conversation_id).join("transcript_full.jsonl")
+    }
+
+    pub fn conversation_transcript_compact_path(&self, conversation_id: &str) -> PathBuf {
+        self.conversation_dir(conversation_id).join("transcript_compact.jsonl")
+    }
+
+    /// Idempotently bootstrap `~/.crustagent/` & `~/.crustagent/brain/` with strict `0700`/`0600` perms,
     /// rejecting pre-planted symlinks at parent/root.
     pub fn bootstrap(&self) -> CoreResult<()> {
-        if let Some(parent) = self.root.parent() {
-            ensure_real_dir(parent)?;
-        }
+        let home = self.crustagent_home();
+        ensure_real_dir(&home)?;
+        ensure_real_dir(&self.global_rules_dir())?;
+        ensure_real_dir(&self.global_skills_dir())?;
+        ensure_real_dir(&self.global_plugins_dir())?;
         ensure_real_dir(&self.root)?;
         ensure_real_dir(&self.global_dir())?;
         ensure_real_dir(&self.projects_dir())?;
-        ensure_real_dir(&self.conversations_dir())?;
+
+        // Migrate any legacy `brain/conversations/<id>` directories to `brain/<id>`.
+        let legacy_convs = self.root.join("conversations");
+        if legacy_convs.is_dir() && !fs::symlink_metadata(&legacy_convs).map(|m| m.file_type().is_symlink()).unwrap_or(false) {
+            if let Ok(entries) = fs::read_dir(&legacy_convs) {
+                for entry in entries.flatten() {
+                    let src = entry.path();
+                    if src.is_dir() {
+                        if let Some(name) = src.file_name() {
+                            let dst = self.root.join(name);
+                            if !dst.exists() {
+                                let _ = fs::rename(&src, &dst);
+                            }
+                        }
+                    }
+                }
+            }
+        }
 
         let promoted = self.global_promoted_path();
         if !promoted.exists() {
@@ -105,10 +173,57 @@ impl BrainPaths {
             )?;
         }
 
+        let global_crustagent = self.global_crustagent_md();
+        if !global_crustagent.exists() {
+            write_file_0600(&global_crustagent, DEFAULT_GLOBAL_CRUSTAGENT_MD.as_bytes())?;
+        }
+
+        seed_skill_if_missing(
+            &self.global_skills_dir().join("session-open"),
+            DEFAULT_SESSION_OPEN_SKILL_MD,
+        )?;
+        seed_skill_if_missing(
+            &self.global_skills_dir().join("session-close"),
+            DEFAULT_SESSION_CLOSE_SKILL_MD,
+        )?;
+
+        sweep_stale_temps(&home);
         sweep_stale_temps(&self.global_dir());
         sweep_stale_temps(&self.projects_dir());
         Ok(())
     }
+}
+
+fn seed_skill_if_missing(skill_dir: &Path, content: &str) -> CoreResult<()> {
+    ensure_real_dir(skill_dir)?;
+    let skill_md = skill_dir.join("SKILL.md");
+    if !skill_md.exists() {
+        write_file_0600(&skill_md, content.as_bytes())?;
+    }
+    Ok(())
+}
+
+/// Ensure `<workspace>/.crustagent/{rules,skills,plugins}` exists idempotently when registering/opening a project.
+pub fn ensure_workspace_crustagent_dir(workspace_root: &Path) -> CoreResult<()> {
+    let base = workspace_root.join(".crustagent");
+    for dir in [
+        base.clone(),
+        base.join("rules"),
+        base.join("skills"),
+        base.join("plugins"),
+    ] {
+        if let Ok(meta) = fs::symlink_metadata(&dir) {
+            if meta.file_type().is_symlink() {
+                return Err(CoreError::BoundaryViolation(format!(
+                    "refusing symlinked workspace .crustagent dir '{}'",
+                    dir.display()
+                )));
+            }
+        } else {
+            fs::create_dir_all(&dir)?;
+        }
+    }
+    Ok(())
 }
 
 pub fn ensure_real_dir(path: &Path) -> CoreResult<()> {

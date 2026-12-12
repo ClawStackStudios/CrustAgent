@@ -106,11 +106,11 @@ async fn brain_story_round_trip_hard_delete_and_crash_recovery_prevent_resurrect
 
     let ws = db.add_or_get_workspace("CrustAgent", "/tmp/ca", None, false).unwrap();
     let e1 = svc
-        .append_story(&ws.id, "Traced boundary", "Canonicalizer holds.", BrainEntryStatus::Open)
+        .append_story(&ws.id, None, "Traced boundary", "Canonicalizer holds.", BrainEntryStatus::Open, &[])
         .await
         .unwrap();
     let e2 = svc
-        .append_story(&ws.id, "Stale guess", "Wrong assumption.", BrainEntryStatus::Open)
+        .append_story(&ws.id, None, "Stale guess", "Wrong assumption.", BrainEntryStatus::Open, &[])
         .await
         .unwrap();
 

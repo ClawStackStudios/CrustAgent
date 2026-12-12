@@ -7,7 +7,17 @@ use rusqlite::{params, Connection};
 use crate::brain::{set_file_0600, BrainPaths};
 use crate::error::{CoreError, CoreResult};
 
-const LATEST_MIGRATION_VERSION: i64 = 2;
+const LATEST_MIGRATION_VERSION: i64 = 3;
+
+const MIGRATION_003_CHRONOLOGY_AND_ARTIFACTS: &str = r#"
+ALTER TABLE conversations ADD COLUMN session_mode TEXT NOT NULL DEFAULT 'normal'
+    CHECK(session_mode IN ('normal', 'reconstruction_locked', 'reconstruction_awaiting_confirm'));
+ALTER TABLE conversations ADD COLUMN session_intent TEXT NULL;
+ALTER TABLE artifacts ADD COLUMN summary TEXT NOT NULL DEFAULT '';
+ALTER TABLE brain_entries ADD COLUMN conversation_id TEXT NULL REFERENCES conversations(id) ON DELETE SET NULL;
+ALTER TABLE brain_entries ADD COLUMN artifact_refs_json TEXT NOT NULL DEFAULT '[]';
+CREATE INDEX IF NOT EXISTS idx_brain_entries_conv ON brain_entries(conversation_id);
+"#;
 
 const MIGRATION_002_WEB_PERMISSIONS: &str = r#"
 CREATE TABLE IF NOT EXISTS web_permission_rules (
@@ -343,6 +353,25 @@ fn run_migrations(conn: &Connection) -> CoreResult<()> {
             conn.execute(
                 "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?1, ?2, ?3)",
                 params![2i64, "002_web_permissions", Utc::now().to_rfc3339()],
+            )?;
+            Ok(())
+        })();
+        match apply {
+            Ok(()) => conn.execute_batch("COMMIT;")?,
+            Err(e) => {
+                let _ = conn.execute_batch("ROLLBACK;");
+                return Err(e);
+            }
+        }
+    }
+
+    if current < 3 {
+        conn.execute_batch("BEGIN IMMEDIATE;")?;
+        let apply = (|| -> CoreResult<()> {
+            conn.execute_batch(MIGRATION_003_CHRONOLOGY_AND_ARTIFACTS)?;
+            conn.execute(
+                "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?1, ?2, ?3)",
+                params![3i64, "003_chronology_and_artifacts", Utc::now().to_rfc3339()],
             )?;
             Ok(())
         })();

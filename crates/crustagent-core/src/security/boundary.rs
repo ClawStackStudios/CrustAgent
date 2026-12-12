@@ -159,9 +159,22 @@ impl WorkspaceBoundary {
             .any(|c| matches!(c, Component::Normal(seg) if seg == ".git"))
     }
 
-    /// True if the canonical path lies inside `~/.crustagent/brain`.
+    /// True if the canonical path touches `.crustagent/**` (T12 customization self-modification guard).
+    pub fn is_protected_crustagent_internal(&self, canonical: &Path) -> bool {
+        canonical
+            .components()
+            .any(|c| matches!(c, Component::Normal(seg) if seg == ".crustagent"))
+    }
+
+    /// True if the canonical path lies inside `~/.crustagent/brain` (or `~/.crustagent` home).
     pub fn is_inside_brain(&self, canonical: &Path) -> bool {
         canonical.starts_with(&self.brain_root)
+            || self
+                .brain_root
+                .parent()
+                .filter(|home| home.file_name() == Some(std::ffi::OsStr::new(".crustagent")))
+                .map(|home| canonical.starts_with(home))
+                .unwrap_or(false)
     }
 }
 

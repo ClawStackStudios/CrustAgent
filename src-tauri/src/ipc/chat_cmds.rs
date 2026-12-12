@@ -124,3 +124,14 @@ pub fn update_conversation_model(
         .update_conversation_model(&conversation_id, &model_id)
         .map_err(|e| map_err(e, &state.redactor))
 }
+
+#[tauri::command]
+pub fn release_reconstruction_mode(
+    state: State<'_, AppState>,
+    conversation_id: String,
+) -> IpcResult<ConversationRecord> {
+    state
+        .loop_engine
+        .release_reconstruction_mode(&conversation_id)
+        .map_err(|e| map_err(e, &state.redactor))
+}

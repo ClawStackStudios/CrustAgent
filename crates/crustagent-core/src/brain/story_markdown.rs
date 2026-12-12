@@ -1,6 +1,6 @@
 use sha2::{Digest, Sha256};
 
-use crate::brain::types::{BrainEntryRecord, BrainEntryStatus};
+use crate::brain::types::{BrainEntryRecord, BrainEntryStatus, BrainTier};
 
 pub const ENTRY_END_MARKER: &str = "<!-- /crustagent:entry -->";
 
@@ -26,22 +26,42 @@ pub fn render_markdown(header: &str, entries: &[BrainEntryRecord]) -> String {
             .as_deref()
             .map(|v| format!(" verified={v}"))
             .unwrap_or_default();
+        let session_attr = e
+            .conversation_id
+            .as_deref()
+            .map(|c| format!(" session={c}"))
+            .unwrap_or_default();
+        let refs_attr = if e.artifact_refs.is_empty() {
+            String::new()
+        } else {
+            format!(" refs={}", e.artifact_refs.join(","))
+        };
         let src_note = e
             .source_project
             .as_deref()
             .map(|p| format!(" · from `{p}`"))
             .unwrap_or_default();
+        let refs_note = if e.artifact_refs.is_empty() {
+            String::new()
+        } else {
+            format!(" · refs: {}", e.artifact_refs.join(", "))
+        };
         out.push_str(&format!(
-            "\n<!-- crustagent:entry id={} status={} created={}{} -->\n## [{}] {}\n*{} · `{}`{}*\n\n{}\n{}\n",
+            "\n<!-- crustagent:entry id={} status={} created={} updated={}{}{}{} -->\n## [{}] {}\n*Created: {} · Updated: {} · `{}`{}{}*\n\n{}\n{}\n",
             e.id,
             e.status.as_str(),
             e.created_at,
+            e.updated_at,
             verified_attr,
+            session_attr,
+            refs_attr,
             badge,
             e.summary,
             e.created_at,
+            e.updated_at,
             e.id,
             src_note,
+            refs_note,
             e.content,
             ENTRY_END_MARKER
         ));
@@ -114,15 +134,17 @@ pub fn pack_entries_for_prompt(
     let mut used = 0usize;
 
     let mut ordered: Vec<usize> = (0..entries.len()).collect();
-    if prioritize_open {
-        ordered.sort_by(|&a, &b| {
+    ordered.sort_by(|&a, &b| {
+        if prioritize_open {
             let a_open = entries[a].status == BrainEntryStatus::Open;
             let b_open = entries[b].status == BrainEntryStatus::Open;
-            b_open.cmp(&a_open).then_with(|| b.cmp(&a))
-        });
-    } else {
-        ordered.reverse();
-    }
+            b_open
+                .cmp(&a_open)
+                .then_with(|| entries[b].updated_at.cmp(&entries[a].updated_at))
+        } else {
+            entries[b].updated_at.cmp(&entries[a].updated_at)
+        }
+    });
 
     for idx in ordered {
         let e = &entries[idx];
@@ -135,7 +157,7 @@ pub fn pack_entries_for_prompt(
     }
 
     let omitted = entries.len().saturating_sub(selected_indices.len());
-    selected_indices.sort_unstable();
+    selected_indices.sort_by(|&a, &b| entries[b].updated_at.cmp(&entries[a].updated_at));
 
     let mut out = String::new();
     for idx in selected_indices {
@@ -149,10 +171,33 @@ pub fn pack_entries_for_prompt(
     out
 }
 
-fn format_prompt_entry(e: &BrainEntryRecord) -> String {
+pub fn format_prompt_entry(e: &BrainEntryRecord) -> String {
     let tag = match e.status {
         BrainEntryStatus::Open => "Open",
         BrainEntryStatus::Verified => "Verified",
     };
-    format!("- [{} | {}] **{}**: {}\n", e.id, tag, e.summary, e.content)
+    if e.tier == BrainTier::Promoted {
+        let verified = e.last_verified_at.as_deref().unwrap_or(&e.updated_at);
+        return format!(
+            "- [{} | {} | promoted: {} | verified: {}] **{}**: {}\n",
+            e.id, tag, e.created_at, verified, e.summary, e.content
+        );
+    }
+    let session_part = e
+        .conversation_id
+        .as_deref()
+        .map(|c| {
+            let short: String = c.chars().take(8).collect();
+            format!(" | session: {short}")
+        })
+        .unwrap_or_default();
+    let refs_part = if e.artifact_refs.is_empty() {
+        String::new()
+    } else {
+        format!(" | refs: {}", e.artifact_refs.join(","))
+    };
+    format!(
+        "- [{} | {} | created: {} | updated: {}{}{}] **{}**: {}\n",
+        e.id, tag, e.created_at, e.updated_at, session_part, refs_part, e.summary, e.content
+    )
 }

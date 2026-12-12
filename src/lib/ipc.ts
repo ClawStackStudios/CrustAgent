@@ -20,9 +20,11 @@ import type {
   NudgeCadenceType,
   NudgesPayload,
   PermissionMode,
+  SkillSummary,
   VaultUnlockMode,
   WebPermissionRuleRecord,
   WebRuleAction,
+  WorkspaceArtifactSummary,
   WorkspaceSettingsPayload,
   WorkspaceSummary,
 } from './types';
@@ -130,10 +132,21 @@ export const ipc = {
     invoke<CompactionCheckpointRecord>('compact_conversation', { conversationId }),
   updateConversationModel: (conversationId: string, modelId: string) =>
     invoke<ConversationRecord>('update_conversation_model', { conversationId, modelId }),
+  releaseReconstructionMode: (conversationId: string) =>
+    invoke<ConversationRecord>('release_reconstruction_mode', { conversationId }),
 
   // Artifacts & Living Brain
   listArtifacts: (conversationId: string) =>
     invoke<ArtifactRecord[]>('list_artifacts', { conversationId }),
+  listWorkspaceArtifacts: (workspaceId: string, limit?: number) =>
+    invoke<WorkspaceArtifactSummary[]>('list_workspace_artifacts', {
+      workspaceId,
+      limit: limit ?? null,
+    }),
+  listWorkspaceSkills: (workspaceId: string) =>
+    invoke<SkillSummary[]>('list_workspace_skills', { workspaceId }),
+  getSessionStory: (conversationId: string) =>
+    invoke<string | null>('get_session_story', { conversationId }),
   readArtifact: (conversationId: string, artifactId: string) =>
     invoke<ArtifactContentPayload>('read_artifact', { conversationId, artifactId }),
   getBrainState: (workspaceId: string) =>

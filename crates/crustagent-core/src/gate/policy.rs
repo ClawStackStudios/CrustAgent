@@ -17,6 +17,7 @@ pub enum GateReason {
     OutsideBoundary,
     SafetyFloor,
     ProtectedGitInternal,
+    ProtectedCustomization,
     WebFetch,
 }
 
@@ -79,7 +80,7 @@ pub fn decide_file_read(
             tool_name: tool_name.to_string(),
             tool_summary: tool_summary.to_string(),
             reason: GateReason::OutsideBoundary,
-            reason_detail: "Protected ~/.crustagent/brain directory requires dedicated Brain tools or explicit approval".into(),
+            reason_detail: "Protected ~/.crustagent directory requires dedicated Brain tools or explicit approval".into(),
             target_display: sanitize_display(&resolved.canonical.display().to_string()),
             allow_prefix_option: false,
             suggested_prefix: None,
@@ -114,7 +115,7 @@ pub fn decide_file_write(
 ) -> GateVerdict {
     if boundary.is_inside_brain(&resolved.canonical) {
         return GateVerdict::HardDeny {
-            reason: "Direct workspace file writes into ~/.crustagent/brain are blocked; use dedicated Brain or Artifact tools".into(),
+            reason: "Direct workspace file writes into ~/.crustagent are blocked; use dedicated Brain or Artifact tools".into(),
         };
     }
     // Trap T3: prevent write-to-RCE via `.git/hooks/*` or `.git/config` even in Secure/Turbo mode
@@ -124,6 +125,20 @@ pub fn decide_file_write(
             tool_summary: tool_summary.to_string(),
             reason: GateReason::ProtectedGitInternal,
             reason_detail: "Writing inside .git internals (hooks/config/gitdir) always requires explicit approval".into(),
+            target_display: sanitize_display(&resolved.canonical.display().to_string()),
+            allow_prefix_option: false,
+            suggested_prefix: None,
+            allow_site_options: false,
+            suggested_site: None,
+        });
+    }
+    // Trap T12: prevent silent rule/skill/plugin tampering inside `<workspace>/.crustagent/**`
+    if boundary.is_protected_crustagent_internal(&resolved.canonical) {
+        return GateVerdict::Prompt(GatePromptSpec {
+            tool_name: tool_name.to_string(),
+            tool_summary: tool_summary.to_string(),
+            reason: GateReason::ProtectedCustomization,
+            reason_detail: "Modifying workspace .crustagent rules, skills, or plugins always requires explicit approval".into(),
             target_display: sanitize_display(&resolved.canonical.display().to_string()),
             allow_prefix_option: false,
             suggested_prefix: None,

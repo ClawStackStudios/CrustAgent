@@ -181,11 +181,30 @@ function BrainEntryCard({
       <p className="mt-1.5 whitespace-pre-wrap text-xs leading-relaxed text-slate-300">
         {entry.content}
       </p>
-      {entry.source_project && (
-        <div className="mt-2 font-mono text-[10px] text-slate-500">
-          from {entry.source_project}
-        </div>
-      )}
+      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[10px] text-slate-500">
+        <span title={`Created: ${entry.created_at}`}>
+          created {entry.created_at.replace('T', ' ').slice(0, 19)}Z
+        </span>
+        {entry.updated_at !== entry.created_at && (
+          <span title={`Updated: ${entry.updated_at}`}>
+            updated {entry.updated_at.replace('T', ' ').slice(0, 19)}Z
+          </span>
+        )}
+        {entry.conversation_id && (
+          <span className="rounded bg-[#161b22] px-1.5 py-0.5 text-slate-400">
+            session:{entry.conversation_id.slice(0, 8)}
+          </span>
+        )}
+        {entry.artifact_refs.map((refName) => (
+          <span
+            key={refName}
+            className="rounded bg-sky-500/10 px-1.5 py-0.5 text-sky-300"
+          >
+            {refName}
+          </span>
+        ))}
+        {entry.source_project && <span>from {entry.source_project}</span>}
+      </div>
     </div>
   );
 }

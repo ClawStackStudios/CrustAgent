@@ -143,6 +143,7 @@ pub async fn run_compaction(
             workspace,
             boundary,
             permission_mode,
+            conversation_id,
             model_id,
             context_limit,
             prior_cp.as_ref(),
@@ -276,6 +277,7 @@ async fn run_ephemeral_story_flush(
     workspace: &WorkspaceRecord,
     boundary: &WorkspaceBoundary,
     permission_mode: PermissionMode,
+    conversation_id: &str,
     model_id: &str,
     context_limit: u64,
     prior_cp: Option<&CompactionCheckpointRecord>,
@@ -352,7 +354,7 @@ async fn run_ephemeral_story_flush(
             let parsed: Value = serde_json::from_str(&tc.arguments).unwrap_or_else(|_| Value::Object(Default::default()));
             let out = match tc.name.as_str() {
                 "story_append" => {
-                    let r = exec_story_append(brain, &workspace.id, &parsed).await;
+                    let r = exec_story_append(brain, &workspace.id, conversation_id, &parsed).await;
                     if r.is_ok() {
                         sink.emit(HarnessEvent::BrainUpdated {
                             workspace_id: workspace.id.clone(),

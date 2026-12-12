@@ -47,6 +47,31 @@ pub fn validate_artifact_filename(filename: &str) -> CoreResult<()> {
     Ok(())
 }
 
+pub fn derive_summary(content: &str) -> String {
+    let mut lines = Vec::new();
+    for line in content.lines() {
+        let t = line.trim();
+        if t.is_empty() || t.starts_with('#') || t.starts_with("```") {
+            if !lines.is_empty() {
+                break;
+            }
+            continue;
+        }
+        lines.push(t);
+        if lines.join(" ").len() >= 180 {
+            break;
+        }
+    }
+    let joined = lines.join(" ");
+    let clipped: String = joined.chars().take(200).collect();
+    if clipped.is_empty() {
+        "Markdown artifact".to_string()
+    } else {
+        clipped
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 pub fn exec_write_artifact(
     db: &BrainDb,
     paths: &BrainPaths,
@@ -54,6 +79,7 @@ pub fn exec_write_artifact(
     conversation_id: &str,
     filename: &str,
     title: &str,
+    summary: Option<&str>,
     content: &str,
 ) -> CoreResult<(ArtifactRecord, bool, Value)> {
     Uuid::parse_str(conversation_id)
@@ -90,18 +116,49 @@ pub fn exec_write_artifact(
     write_file_0600(&tmp, scrubbed.as_bytes())?;
     fs::rename(&tmp, &target)?;
 
-    let rel_path = format!("conversations/{conversation_id}/artifacts/{filename}");
+    let rel_path = format!("{conversation_id}/artifacts/{filename}");
     let clean_title = if title.trim().is_empty() {
         filename.to_string()
     } else {
         redactor.redact(title.trim())
     };
-    let (record, created) = db.upsert_artifact(conversation_id, filename, &clean_title, &rel_path)?;
+    let clean_summary = summary
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| redactor.redact(s))
+        .unwrap_or_else(|| derive_summary(&scrubbed));
+
+    let (record, created) = db.upsert_artifact(
+        conversation_id,
+        filename,
+        &clean_title,
+        &clean_summary,
+        &rel_path,
+    )?;
+
+    // Write companion `<filename>.metadata.json` sidecar (Antigravity pattern)
+    let sidecar_name = format!("{filename}.metadata.json");
+    let sidecar_path = canonical_dir.join(&sidecar_name);
+    let sidecar_json = serde_json::to_string_pretty(&json!({
+        "artifact_id": record.id,
+        "conversation_id": record.conversation_id,
+        "filename": record.filename,
+        "title": record.title,
+        "summary": record.summary,
+        "created_at": record.created_at,
+        "updated_at": record.updated_at,
+    }))?;
+    let tmp_meta = canonical_dir.join(format!(".tmp.meta.{}", Uuid::new_v4().simple()));
+    write_file_0600(&tmp_meta, sidecar_json.as_bytes())?;
+    fs::rename(&tmp_meta, &sidecar_path)?;
 
     let tool_out = json!({
         "artifact_id": record.id,
         "filename": record.filename,
         "title": record.title,
+        "summary": record.summary,
+        "created_at": record.created_at,
+        "updated_at": record.updated_at,
         "action": if created { "created" } else { "updated" },
         "bytes_written": scrubbed.len()
     });
@@ -153,17 +210,22 @@ mod tests {
             &conv.id,
             "Plan.md",
             "Plan",
+            Some("Initial plan summary"),
             "Secret sk-or-v1-1234567890abcdef",
         )
         .unwrap();
         assert!(c1);
+        assert!(paths
+            .conversation_artifacts_dir(&conv.id)
+            .join("Plan.md.metadata.json")
+            .exists());
         let (_, body) = read_artifact_content(&db, &paths, &conv.id, &a1.id).unwrap();
         assert!(!body.contains("1234567890abcdef"));
         assert!(body.contains("[REDACTED]"));
 
         // Case-insensitive update preserves single DB row
         let (a2, c2, _) = exec_write_artifact(
-            &db, &paths, &redactor, &conv.id, "plan.md", "Plan v2", "Updated",
+            &db, &paths, &redactor, &conv.id, "plan.md", "Plan v2", None, "Updated body text",
         )
         .unwrap();
         assert!(!c2);

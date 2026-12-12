@@ -2,7 +2,7 @@ use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
 
-use crate::brain::types::{ArtifactRecord, CompactionCheckpointRecord};
+use crate::brain::types::{ArtifactRecord, CompactionCheckpointRecord, SessionMode};
 use crate::error::RedactedError;
 use crate::gate::policy::GateReason;
 use crate::gate::GateDecision;
@@ -11,6 +11,11 @@ use crate::openrouter::sse::TokenUsage;
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum HarnessEvent {
+    SessionModeChanged {
+        conversation_id: String,
+        session_mode: SessionMode,
+        session_intent: Option<String>,
+    },
     TurnStarted {
         conversation_id: String,
         turn_id: String,

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Minimize2, Send, Square } from 'lucide-react';
-import type { ModelInfo } from '../../lib/types';
+import type { ModelInfo, SkillSummary } from '../../lib/types';
 import type { UsageState } from '../../state/useChatStreamStore';
 
 interface ComposerDockProps {
@@ -8,6 +8,7 @@ interface ComposerDockProps {
   isStreaming: boolean;
   isCompacting: boolean;
   models: ModelInfo[];
+  skills?: SkillSummary[];
   selectedModelId: string;
   usage: UsageState | null;
   compactionThresholdPct: number;
@@ -22,6 +23,7 @@ export function ComposerDock({
   isStreaming,
   isCompacting,
   models,
+  skills = [],
   selectedModelId,
   usage,
   compactionThresholdPct,
@@ -38,6 +40,15 @@ export function ComposerDock({
       : 0;
   const nearLimit = pct >= compactionThresholdPct;
 
+  const slashQuery =
+    draft.startsWith('/') && !draft.includes(' ') && !draft.includes('\n')
+      ? draft.slice(1).toLowerCase()
+      : null;
+  const matchingSkills =
+    slashQuery !== null
+      ? skills.filter((s) => s.name.toLowerCase().includes(slashQuery)).slice(0, 6)
+      : [];
+
   const submit = async () => {
     const text = draft.trim();
     if (!text || disabled || isStreaming) return;
@@ -47,13 +58,44 @@ export function ComposerDock({
 
   return (
     <div className="border-t border-[#262c36] bg-[#0d1117] px-4 py-3">
-      <div className="mx-auto max-w-3xl rounded-xl border border-[#262c36] bg-[#131820] p-2.5 shadow-sm focus-within:border-sky-400/50">
+      <div className="relative mx-auto max-w-3xl rounded-xl border border-[#262c36] bg-[#131820] p-2.5 shadow-sm focus-within:border-sky-400/50">
+        {matchingSkills.length > 0 && (
+          <div className="mb-2 rounded-lg border border-[#262c36] bg-[#0d1117] p-1 shadow-lg">
+            {matchingSkills.map((sk) => (
+              <button
+                key={sk.name}
+                type="button"
+                onClick={() => setDraft(`/${sk.name} `)}
+                className="flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-xs transition hover:bg-[#191f2a]"
+              >
+                <div className="min-w-0">
+                  <span className="font-mono font-semibold text-sky-300">/{sk.name}</span>
+                  {sk.argument_hint && (
+                    <span className="ml-1.5 font-mono text-[10px] text-slate-500">
+                      {sk.argument_hint}
+                    </span>
+                  )}
+                  <p className="truncate text-[11px] text-slate-400">{sk.description}</p>
+                </div>
+                <span className="shrink-0 rounded bg-[#1c2330] px-1.5 py-0.5 font-mono text-[9px] text-slate-400">
+                  {sk.scope}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+
         <textarea
           rows={3}
           disabled={disabled}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
+            if (e.key === 'Tab' && matchingSkills.length > 0) {
+              e.preventDefault();
+              setDraft(`/${matchingSkills[0].name} `);
+              return;
+            }
             if (
               e.key === 'Enter' &&
               !e.shiftKey &&
@@ -67,7 +109,7 @@ export function ComposerDock({
           placeholder={
             disabled
               ? 'Configure OpenRouter API key & select a workspace to start...'
-              : 'Ask CrustAgent to trace, edit, or test... (Enter to send, Shift+Enter for newline)'
+              : 'Ask CrustAgent or type /session-open to reconstruct context... (Enter to send)'
           }
           className="w-full resize-none bg-transparent px-1.5 py-1 text-[13.5px] text-slate-100 placeholder:text-slate-500 focus:outline-none disabled:opacity-50"
         />

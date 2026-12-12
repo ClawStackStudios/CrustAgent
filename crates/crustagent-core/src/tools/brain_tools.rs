@@ -1,12 +1,16 @@
 use serde_json::{json, Value};
 
+use crate::brain::db::BrainDb;
+use crate::brain::session_story::update_session_story_sections;
 use crate::brain::story::{BrainService, ReflectUpdate};
 use crate::brain::types::{BrainEntryStatus, BrainTier};
+use crate::brain::BrainPaths;
 use crate::error::{CoreError, CoreResult};
 
 pub async fn exec_story_append(
     brain: &BrainService,
     workspace_id: &str,
+    conversation_id: &str,
     args: &Value,
 ) -> CoreResult<Value> {
     let summary = req_str(args, "summary")?;
@@ -16,15 +20,37 @@ pub async fn exec_story_append(
         .and_then(Value::as_str)
         .and_then(BrainEntryStatus::parse)
         .unwrap_or(BrainEntryStatus::Open);
+    let artifact_refs: Vec<String> = args
+        .get("artifact_refs")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(Value::as_str)
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
 
     let rec = brain
-        .append_story(workspace_id, summary, content, status)
+        .append_story(
+            workspace_id,
+            Some(conversation_id),
+            summary,
+            content,
+            status,
+            &artifact_refs,
+        )
         .await?;
     Ok(json!({
         "id": rec.id,
         "status": rec.status,
         "summary": rec.summary,
-        "message": "Appended entry to project myStory.md"
+        "conversation_id": rec.conversation_id,
+        "artifact_refs": rec.artifact_refs,
+        "created_at": rec.created_at,
+        "updated_at": rec.updated_at,
+        "message": "Appended timestamped entry to session story.md and project brain"
     }))
 }
 
@@ -61,7 +87,10 @@ pub async fn exec_story_reflect(
                 "status": e.status,
                 "summary": e.summary,
                 "content": e.content,
+                "conversation_id": e.conversation_id,
+                "artifact_refs": e.artifact_refs,
                 "created_at": e.created_at,
+                "updated_at": e.updated_at,
                 "last_verified_at": e.last_verified_at
             })
         })
@@ -70,6 +99,39 @@ pub async fn exec_story_reflect(
         "updated_count": updates.len(),
         "total_entries": items.len(),
         "entries": items
+    }))
+}
+
+pub fn exec_story_update_sections(
+    db: &BrainDb,
+    paths: &BrainPaths,
+    workspace_id: &str,
+    conversation_id: &str,
+    args: &Value,
+) -> CoreResult<Value> {
+    let ws = db.get_workspace(workspace_id)?;
+    let conv = db.get_conversation(conversation_id)?;
+    let user = args.get("user").and_then(Value::as_str);
+    let goal = args.get("goal").and_then(Value::as_str);
+    let trajectory = args.get("trajectory").and_then(Value::as_str);
+    let open_threads = args.get("open_threads").and_then(Value::as_str);
+
+    let updated = update_session_story_sections(
+        paths,
+        conversation_id,
+        &ws.name,
+        &conv.created_at,
+        user,
+        goal,
+        trajectory,
+        open_threads,
+    )?;
+
+    Ok(json!({
+        "conversation_id": conversation_id,
+        "story_path": paths.conversation_story_path(conversation_id).display().to_string(),
+        "bytes": updated.len(),
+        "message": "Updated session story.md sections"
     }))
 }
 
@@ -95,6 +157,9 @@ pub async fn exec_brain_promote(
     Ok(json!({
         "id": rec.id,
         "summary": rec.summary,
+        "created_at": rec.created_at,
+        "updated_at": rec.updated_at,
+        "last_verified_at": rec.last_verified_at,
         "message": "Promoted durable entry to global/promoted.md"
     }))
 }

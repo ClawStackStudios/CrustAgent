@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 use crate::brain::db::BrainDb;
 use crate::brain::types::{
-    CompactionCheckpointRecord, ConversationRecord, MessageRecord, ToolRunRecord,
+    CompactionCheckpointRecord, ConversationRecord, MessageRecord, SessionMode, ToolRunRecord,
 };
 use crate::error::{CoreError, CoreResult};
 
@@ -32,6 +32,8 @@ impl BrainDb {
                 tool_call_count: 0,
                 last_story_write_tool_count: 0,
                 last_reflect_tool_count: 0,
+                session_mode: SessionMode::Normal,
+                session_intent: None,
                 created_at: now.clone(),
                 updated_at: now,
             })
@@ -42,7 +44,8 @@ impl BrainDb {
         self.with_conn(|conn| {
             conn.query_row(
                 "SELECT id, workspace_id, title, model_id, turn_count, tool_call_count,
-                        last_story_write_tool_count, last_reflect_tool_count, created_at, updated_at
+                        last_story_write_tool_count, last_reflect_tool_count,
+                        session_mode, session_intent, created_at, updated_at
                  FROM conversations WHERE id = ?1",
                 params![conv_id],
                 map_conversation,
@@ -63,7 +66,8 @@ impl BrainDb {
                 let like = format!("%{pattern}%");
                 let mut stmt = conn.prepare(
                     "SELECT id, workspace_id, title, model_id, turn_count, tool_call_count,
-                            last_story_write_tool_count, last_reflect_tool_count, created_at, updated_at
+                            last_story_write_tool_count, last_reflect_tool_count,
+                            session_mode, session_intent, created_at, updated_at
                      FROM conversations WHERE workspace_id = ?1 AND title LIKE ?2 ORDER BY updated_at DESC",
                 )?;
                 let rows = stmt.query_map(params![workspace_id, like], map_conversation)?;
@@ -71,13 +75,34 @@ impl BrainDb {
             } else {
                 let mut stmt = conn.prepare(
                     "SELECT id, workspace_id, title, model_id, turn_count, tool_call_count,
-                            last_story_write_tool_count, last_reflect_tool_count, created_at, updated_at
+                            last_story_write_tool_count, last_reflect_tool_count,
+                            session_mode, session_intent, created_at, updated_at
                      FROM conversations WHERE workspace_id = ?1 ORDER BY updated_at DESC",
                 )?;
                 let rows = stmt.query_map(params![workspace_id], map_conversation)?;
                 Ok(rows.collect::<Result<Vec<_>, _>>()?)
             }
         })
+    }
+
+    pub fn set_conversation_session_mode(
+        &self,
+        conv_id: &str,
+        mode: SessionMode,
+        intent: Option<&str>,
+    ) -> CoreResult<ConversationRecord> {
+        self.with_conn(|conn| {
+            let now = Utc::now().to_rfc3339();
+            let n = conn.execute(
+                "UPDATE conversations SET session_mode = ?2, session_intent = ?3, updated_at = ?4 WHERE id = ?1",
+                params![conv_id, mode.as_str(), intent, now],
+            )?;
+            if n == 0 {
+                return Err(CoreError::NotFound(format!("conversation {conv_id}")));
+            }
+            Ok(())
+        })?;
+        self.get_conversation(conv_id)
     }
 
     pub fn rename_conversation(&self, conv_id: &str, title: &str) -> CoreResult<ConversationRecord> {
@@ -344,6 +369,7 @@ impl BrainDb {
 }
 
 fn map_conversation(r: &rusqlite::Row<'_>) -> rusqlite::Result<ConversationRecord> {
+    let mode_str: String = r.get(8)?;
     Ok(ConversationRecord {
         id: r.get(0)?,
         workspace_id: r.get(1)?,
@@ -353,8 +379,10 @@ fn map_conversation(r: &rusqlite::Row<'_>) -> rusqlite::Result<ConversationRecor
         tool_call_count: r.get(5)?,
         last_story_write_tool_count: r.get(6)?,
         last_reflect_tool_count: r.get(7)?,
-        created_at: r.get(8)?,
-        updated_at: r.get(9)?,
+        session_mode: SessionMode::parse(&mode_str),
+        session_intent: r.get(9)?,
+        created_at: r.get(10)?,
+        updated_at: r.get(11)?,
     })
 }
 

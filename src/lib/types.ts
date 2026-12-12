@@ -1,4 +1,8 @@
 export type PermissionMode = 'secure' | 'turbo';
+export type SessionMode =
+  | 'normal'
+  | 'reconstruction_locked'
+  | 'reconstruction_awaiting_confirm';
 export type BrainTier = 'story' | 'promoted';
 export type BrainEntryStatus = 'open' | 'verified';
 export type NudgeCadenceType = 'turns' | 'tool_calls';
@@ -7,6 +11,7 @@ export type GateReason =
   | 'outside_boundary'
   | 'safety_floor'
   | 'protected_git_internal'
+  | 'protected_customization'
   | 'web_fetch';
 
 export type WebRuleAction = 'allow' | 'deny';
@@ -133,6 +138,8 @@ export interface ConversationRecord {
   tool_call_count: number;
   last_story_write_tool_count: number;
   last_reflect_tool_count: number;
+  session_mode: SessionMode;
+  session_intent: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -189,9 +196,30 @@ export interface ArtifactRecord {
   conversation_id: string;
   filename: string;
   title: string;
+  summary: string;
   relative_path: string;
   created_at: string;
   updated_at: string;
+}
+
+export interface WorkspaceArtifactSummary {
+  artifact_id: string;
+  conversation_id: string;
+  conversation_title: string;
+  filename: string;
+  title: string;
+  summary: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SkillSummary {
+  name: string;
+  scope: string;
+  description: string;
+  argument_hint: string | null;
+  disable_model_invocation: boolean;
+  path: string;
 }
 
 export interface ArtifactContentPayload {
@@ -203,11 +231,13 @@ export interface BrainEntryRecord {
   id: string;
   tier: BrainTier;
   workspace_id: string | null;
+  conversation_id: string | null;
   status: BrainEntryStatus;
   summary: string;
   content: string;
   source_project: string | null;
   source_entry_id: string | null;
+  artifact_refs: string[];
   created_at: string;
   updated_at: string;
   last_verified_at: string | null;
@@ -275,6 +305,7 @@ export interface TokenUsage {
 }
 
 export type HarnessEvent =
+  | { type: 'session_mode_changed'; conversation_id: string; session_mode: SessionMode; session_intent: string | null }
   | { type: 'turn_started'; conversation_id: string; turn_id: string; seq: number; model_id: string; started_at: string }
   | { type: 'reasoning_delta'; conversation_id: string; turn_id: string; seq: number; delta: string }
   | { type: 'text_delta'; conversation_id: string; turn_id: string; seq: number; delta: string }

@@ -1,22 +1,31 @@
 import { create } from 'zustand';
 import { formatIpcError, ipc } from '../lib/ipc';
-import type { ArtifactRecord, BrainSnapshot, BrainTier } from '../lib/types';
+import type {
+  ArtifactRecord,
+  BrainSnapshot,
+  BrainTier,
+  WorkspaceArtifactSummary,
+} from '../lib/types';
 
 export type RightPanelTab = 'artifacts' | 'brain';
 
 interface BrainPanelState {
   activeTab: RightPanelTab;
   artifacts: ArtifactRecord[];
+  workspaceArtifacts: WorkspaceArtifactSummary[];
   selectedArtifactId: string | null;
   artifactContent: string;
+  sessionStoryMd: string | null;
   brain: BrainSnapshot | null;
   busyEntryId: string | null;
   error: string | null;
 
   setActiveTab: (tab: RightPanelTab) => void;
   loadArtifacts: (conversationId: string, autoSelectLatest?: boolean) => Promise<void>;
+  loadWorkspaceArtifacts: (workspaceId: string) => Promise<void>;
   selectArtifact: (conversationId: string, artifactId: string) => Promise<void>;
   loadBrain: (workspaceId: string) => Promise<void>;
+  loadSessionStory: (conversationId: string) => Promise<void>;
   promoteEntry: (
     workspaceId: string,
     sourceEntryId: string | null,
@@ -29,8 +38,10 @@ interface BrainPanelState {
 export const useBrainPanelStore = create<BrainPanelState>((set, get) => ({
   activeTab: 'artifacts',
   artifacts: [],
+  workspaceArtifacts: [],
   selectedArtifactId: null,
   artifactContent: '',
+  sessionStoryMd: null,
   brain: null,
   busyEntryId: null,
   error: null,
@@ -55,6 +66,15 @@ export const useBrainPanelStore = create<BrainPanelState>((set, get) => ({
     }
   },
 
+  loadWorkspaceArtifacts: async (workspaceId) => {
+    try {
+      const workspaceArtifacts = await ipc.listWorkspaceArtifacts(workspaceId, 50);
+      set({ workspaceArtifacts, error: null });
+    } catch (e) {
+      set({ error: formatIpcError(e) });
+    }
+  },
+
   selectArtifact: async (conversationId, artifactId) => {
     try {
       const payload = await ipc.readArtifact(conversationId, artifactId);
@@ -72,6 +92,15 @@ export const useBrainPanelStore = create<BrainPanelState>((set, get) => ({
     try {
       const brain = await ipc.getBrainState(workspaceId);
       set({ brain, error: null });
+    } catch (e) {
+      set({ error: formatIpcError(e) });
+    }
+  },
+
+  loadSessionStory: async (conversationId) => {
+    try {
+      const sessionStoryMd = await ipc.getSessionStory(conversationId);
+      set({ sessionStoryMd, error: null });
     } catch (e) {
       set({ error: formatIpcError(e) });
     }

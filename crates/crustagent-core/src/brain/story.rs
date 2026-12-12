@@ -201,9 +201,11 @@ impl BrainService {
     pub async fn append_story(
         &self,
         workspace_id: &str,
+        conversation_id: Option<&str>,
         summary: &str,
         content: &str,
         status: BrainEntryStatus,
+        artifact_refs: &[String],
     ) -> CoreResult<BrainEntryRecord> {
         let target = BrainTarget::ProjectStory(workspace_id.to_string());
         let lock = self.locks.lock_for(&target);
@@ -218,6 +220,12 @@ impl BrainService {
                 "summary and content must be non-empty".into(),
             ));
         }
+        let clean_refs: Vec<String> = artifact_refs
+            .iter()
+            .map(|r| r.trim().to_string())
+            .filter(|r| !r.is_empty())
+            .collect();
+        let refs_json = serde_json::to_string(&clean_refs)?;
         let now = Utc::now().to_rfc3339();
         let verified_at = (status == BrainEntryStatus::Verified).then(|| now.clone());
         let key = target.key();
@@ -225,9 +233,21 @@ impl BrainService {
         let rec = self.db.with_conn(|conn| {
             let tx = conn.transaction()?;
             tx.execute(
-                "INSERT INTO brain_entries (id, tier, workspace_id, status, summary, content, created_at, updated_at, last_verified_at)
-                 VALUES (?1, 'story', ?2, ?3, ?4, ?5, ?6, ?6, ?7)",
-                params![id, workspace_id, status.as_str(), clean_summary, clean_content, now, verified_at],
+                "INSERT INTO brain_entries (
+                    id, tier, workspace_id, conversation_id, status, summary, content,
+                    artifact_refs_json, created_at, updated_at, last_verified_at
+                 ) VALUES (?1, 'story', ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8, ?9)",
+                params![
+                    id,
+                    workspace_id,
+                    conversation_id,
+                    status.as_str(),
+                    clean_summary,
+                    clean_content,
+                    refs_json,
+                    now,
+                    verified_at
+                ],
             )?;
             mark_dirty_tx(&tx, &key, &now)?;
             tx.commit()?;
@@ -235,11 +255,13 @@ impl BrainService {
                 id,
                 tier: BrainTier::Story,
                 workspace_id: Some(workspace_id.to_string()),
+                conversation_id: conversation_id.map(str::to_string),
                 status,
                 summary: clean_summary,
                 content: clean_content,
                 source_project: None,
                 source_entry_id: None,
+                artifact_refs: clean_refs,
                 created_at: now.clone(),
                 updated_at: now,
                 last_verified_at: verified_at,
@@ -247,6 +269,24 @@ impl BrainService {
         })?;
 
         self.render_target_locked(&target)?;
+
+        // Also append the timestamped entry into the active session's `brain/<conv-id>/story.md`
+        if let Some(conv_id) = conversation_id {
+            if let (Ok(ws), Ok(conv)) = (
+                self.db.get_workspace(workspace_id),
+                self.db.get_conversation(conv_id),
+            ) {
+                let line = crate::brain::story_markdown::format_prompt_entry(&rec);
+                let _ = crate::brain::session_story::append_trajectory_line(
+                    &self.paths,
+                    conv_id,
+                    &ws.name,
+                    &conv.created_at,
+                    &line,
+                );
+            }
+        }
+
         Ok(rec)
     }
 
@@ -351,11 +391,13 @@ impl BrainService {
                 id,
                 tier: BrainTier::Promoted,
                 workspace_id: None,
+                conversation_id: None,
                 status: BrainEntryStatus::Verified,
                 summary: clean_summary,
                 content: clean_content,
                 source_project: source_project.map(str::to_string),
                 source_entry_id: source_entry_id.map(str::to_string),
+                artifact_refs: Vec::new(),
                 created_at: now.clone(),
                 updated_at: now.clone(),
                 last_verified_at: Some(now),
