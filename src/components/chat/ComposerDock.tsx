@@ -1,53 +1,105 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { invoke } from '@tauri-apps/api/core';
 import { Minimize2, Send, Square } from 'lucide-react';
 import type { ModelInfo, SkillSummary } from '../../lib/types';
 import type { UsageState } from '../../state/useChatStreamStore';
+import { useWorkbenchStore } from '../../state/useWorkbenchStore';
+
+type SlashCategory = 'builtin' | 'workflow' | 'skill' | 'plugin';
+interface SlashCommandItem {
+  name: string; category: SlashCategory; description: string; argument_hint?: string | null; scope?: string;
+}
+interface RawSlashItem {
+  name: string; category?: string; kind?: string; description?: string; argument_hint?: string | null; scope?: string;
+}
+
+const GROUPS: { key: SlashCategory; label: string; badge: string }[] = [
+  { key: 'builtin', label: 'Built-in', badge: 'text-amber-300 bg-amber-500/10 border-amber-400/30' },
+  { key: 'workflow', label: 'Workflow', badge: 'text-teal-300 bg-teal-500/10 border-teal-400/30' },
+  { key: 'skill', label: 'Skill', badge: 'text-sky-300 bg-sky-500/10 border-sky-400/30' },
+  { key: 'plugin', label: 'Plugin', badge: 'text-purple-300 bg-purple-500/10 border-purple-400/30' },
+];
+
+const BUILTINS: SlashCommandItem[] = [
+  { name: 'goal', category: 'builtin', argument_hint: '<objective>', description: 'Run autonomous goal loop until verified complete' },
+  { name: 'cancel-goal', category: 'builtin', description: 'Cancel the active /goal in this conversation' },
+  { name: 'plan', category: 'builtin', argument_hint: '[objective]', description: 'Enter read-only planning mode until plan is approved' },
+  { name: 'session-open', category: 'builtin', argument_hint: '[intent]', description: 'Lock session for context reconstruction before editing' },
+  { name: 'compact', category: 'builtin', argument_hint: '[focus-note]', description: 'Run Story Flush and compact older turns' },
+];
+
+function normalizeCategory(raw: RawSlashItem): SlashCategory {
+  const c = (raw.category ?? raw.kind ?? '').toLowerCase();
+  if (c === 'builtin' || c === 'built-in') return 'builtin';
+  if (c === 'workflow') return 'workflow';
+  if (c === 'plugin' || raw.scope?.includes('plugin') || raw.name.includes(':')) return 'plugin';
+  return 'skill';
+}
 
 interface ComposerDockProps {
-  disabled: boolean;
-  isStreaming: boolean;
-  isCompacting: boolean;
-  models: ModelInfo[];
-  skills?: SkillSummary[];
-  selectedModelId: string;
-  usage: UsageState | null;
-  compactionThresholdPct: number;
-  onSelectModel: (modelId: string) => void;
-  onSend: (text: string) => Promise<void>;
-  onCancel: () => void;
-  onCompact: () => void;
+  disabled: boolean; isStreaming: boolean; isCompacting: boolean;
+  models: ModelInfo[]; skills?: SkillSummary[]; workspaceId?: string | null;
+  selectedModelId: string; usage: UsageState | null; compactionThresholdPct: number;
+  onSelectModel: (modelId: string) => void; onSend: (text: string) => Promise<void>;
+  onCancel: () => void; onCompact: () => void;
 }
 
 export function ComposerDock({
-  disabled,
-  isStreaming,
-  isCompacting,
-  models,
-  skills = [],
-  selectedModelId,
-  usage,
-  compactionThresholdPct,
-  onSelectModel,
-  onSend,
-  onCancel,
-  onCompact,
+  disabled, isStreaming, isCompacting, models, skills = [], workspaceId,
+  selectedModelId, usage, compactionThresholdPct, onSelectModel, onSend, onCancel, onCompact,
 }: ComposerDockProps) {
+  const storeWsId = useWorkbenchStore((s) => s.activeWorkspaceId);
+  const effectiveWsId = workspaceId !== undefined ? workspaceId : storeWsId;
   const [draft, setDraft] = useState('');
+  const [ipcCommands, setIpcCommands] = useState<SlashCommandItem[] | null>(null);
+  const [activeIdx, setActiveIdx] = useState(0);
 
-  const pct =
-    usage && usage.contextLimit > 0
-      ? Math.min(100, Math.round((usage.totalTokens / usage.contextLimit) * 100))
-      : 0;
+  useEffect(() => {
+    let cancelled = false;
+    if (!effectiveWsId) { setIpcCommands(null); return; }
+    invoke<RawSlashItem[]>('list_slash_commands', { workspaceId: effectiveWsId })
+      .then((rows) => {
+        if (!cancelled) setIpcCommands(rows.map((r) => ({
+          name: r.name.replace(/^\//, ''), category: normalizeCategory(r),
+          description: r.description ?? '', argument_hint: r.argument_hint ?? null, scope: r.scope,
+        })));
+      })
+      .catch(() => { if (!cancelled) setIpcCommands(null); });
+    return () => { cancelled = true; };
+  }, [effectiveWsId]);
+
+  const allCommands = useMemo(() => {
+    const fallback: SlashCommandItem[] = skills.map((s) => ({
+      name: s.name, category: s.scope.includes('plugin') || s.name.includes(':') ? 'plugin' : 'skill',
+      description: s.description, argument_hint: s.argument_hint, scope: s.scope,
+    }));
+    const seen = new Set<string>();
+    return [...BUILTINS, ...(ipcCommands ?? fallback)].filter((item) => {
+      if (seen.has(item.name)) return false;
+      seen.add(item.name);
+      return true;
+    });
+  }, [ipcCommands, skills]);
+
+  const slashQuery = draft.startsWith('/') && !draft.includes(' ') && !draft.includes('\n')
+    ? draft.slice(1).toLowerCase() : null;
+
+  const groupedMatches = useMemo(() => {
+    if (slashQuery === null) return [];
+    const filtered = allCommands.filter(
+      (c) => c.name.toLowerCase().includes(slashQuery) || c.description.toLowerCase().includes(slashQuery),
+    );
+    return GROUPS.map((g) => ({ ...g, items: filtered.filter((c) => c.category === g.key) }))
+      .filter((g) => g.items.length > 0);
+  }, [allCommands, slashQuery]);
+
+  const flatMatches = useMemo(() => groupedMatches.flatMap((g) => g.items), [groupedMatches]);
+  const safeIdx = flatMatches.length > 0 ? Math.min(activeIdx, flatMatches.length - 1) : 0;
+  useEffect(() => { setActiveIdx(0); }, [slashQuery]);
+
+  const pct = usage && usage.contextLimit > 0
+    ? Math.min(100, Math.round((usage.totalTokens / usage.contextLimit) * 100)) : 0;
   const nearLimit = pct >= compactionThresholdPct;
-
-  const slashQuery =
-    draft.startsWith('/') && !draft.includes(' ') && !draft.includes('\n')
-      ? draft.slice(1).toLowerCase()
-      : null;
-  const matchingSkills =
-    slashQuery !== null
-      ? skills.filter((s) => s.name.toLowerCase().includes(slashQuery)).slice(0, 6)
-      : [];
 
   const submit = async () => {
     const text = draft.trim();
@@ -59,28 +111,35 @@ export function ComposerDock({
   return (
     <div className="border-t border-[#262c36] bg-[#0d1117] px-4 py-3">
       <div className="relative mx-auto max-w-3xl rounded-xl border border-[#262c36] bg-[#131820] p-2.5 shadow-sm focus-within:border-sky-400/50">
-        {matchingSkills.length > 0 && (
-          <div className="mb-2 rounded-lg border border-[#262c36] bg-[#0d1117] p-1 shadow-lg">
-            {matchingSkills.map((sk) => (
-              <button
-                key={sk.name}
-                type="button"
-                onClick={() => setDraft(`/${sk.name} `)}
-                className="flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-xs transition hover:bg-[#191f2a]"
-              >
-                <div className="min-w-0">
-                  <span className="font-mono font-semibold text-sky-300">/{sk.name}</span>
-                  {sk.argument_hint && (
-                    <span className="ml-1.5 font-mono text-[10px] text-slate-500">
-                      {sk.argument_hint}
-                    </span>
-                  )}
-                  <p className="truncate text-[11px] text-slate-400">{sk.description}</p>
+        {flatMatches.length > 0 && (
+          <div className="mb-2 max-h-60 overflow-y-auto rounded-lg border border-[#262c36] bg-[#0d1117] p-1.5 shadow-lg">
+            {groupedMatches.map((grp) => (
+              <div key={grp.key} className="mb-1.5 last:mb-0">
+                <div className="px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                  {grp.label}
                 </div>
-                <span className="shrink-0 rounded bg-[#1c2330] px-1.5 py-0.5 font-mono text-[9px] text-slate-400">
-                  {sk.scope}
-                </span>
-              </button>
+                {grp.items.map((item) => (
+                  <button
+                    key={`${grp.key}:${item.name}`}
+                    type="button"
+                    onClick={() => setDraft(`/${item.name} `)}
+                    className={`flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-xs transition ${
+                      flatMatches[safeIdx]?.name === item.name ? 'bg-[#191f2a]' : 'hover:bg-[#191f2a]'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <span className="font-mono font-semibold text-sky-300">/{item.name}</span>
+                      {item.argument_hint && (
+                        <span className="ml-1.5 font-mono text-[10px] text-slate-500">{item.argument_hint}</span>
+                      )}
+                      <p className="truncate text-[11px] text-slate-400">{item.description}</p>
+                    </div>
+                    <span className={`shrink-0 rounded border px-1.5 py-0.5 font-mono text-[9px] ${grp.badge}`}>
+                      {item.scope ?? grp.label}
+                    </span>
+                  </button>
+                ))}
+              </div>
             ))}
           </div>
         )}
@@ -91,68 +150,59 @@ export function ComposerDock({
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Tab' && matchingSkills.length > 0) {
-              e.preventDefault();
-              setDraft(`/${matchingSkills[0].name} `);
-              return;
+            if (flatMatches.length > 0 && e.key === 'ArrowDown') {
+              e.preventDefault(); setActiveIdx((i) => (i + 1) % flatMatches.length); return;
             }
-            if (
-              e.key === 'Enter' &&
-              !e.shiftKey &&
-              !e.nativeEvent.isComposing &&
-              e.keyCode !== 229
-            ) {
-              e.preventDefault();
-              void submit();
+            if (flatMatches.length > 0 && e.key === 'ArrowUp') {
+              e.preventDefault(); setActiveIdx((i) => (i - 1 + flatMatches.length) % flatMatches.length); return;
+            }
+            if (e.key === 'Tab' && flatMatches.length > 0) {
+              e.preventDefault(); setDraft(`/${flatMatches[safeIdx].name} `); return;
+            }
+            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+              e.preventDefault(); void submit();
             }
           }}
-          placeholder={
-            disabled
-              ? 'Configure OpenRouter API key & select a workspace to start...'
-              : 'Ask CrustAgent or type /session-open to reconstruct context... (Enter to send)'
-          }
+          placeholder={disabled
+            ? 'Configure OpenRouter API key & select a workspace to start...'
+            : 'Ask CrustAgent, @rule:<name> for rules, or / for commands... (Enter to send)'}
           className="w-full resize-none bg-transparent px-1.5 py-1 text-[13.5px] text-slate-100 placeholder:text-slate-500 focus:outline-none disabled:opacity-50"
         />
 
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[#262c36] pt-2">
-          {/* Model dropdown */}
-          <select
-            value={selectedModelId}
-            onChange={(e) => onSelectModel(e.target.value)}
-            disabled={models.length === 0}
-            className="max-w-[260px] truncate rounded-md border border-[#262c36] bg-[#0d1117] px-2 py-1 font-mono text-[11px] text-slate-200 focus:border-sky-400 focus:outline-none"
-          >
-            {models.length === 0 ? (
-              <option value="">No models synced</option>
-            ) : (
-              <>
-                {selectedModelId && !models.some((m) => m.id === selectedModelId) && (
-                  <option value={selectedModelId}>{selectedModelId}</option>
-                )}
-                {models.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.id} {m.supports_tools ? '· Tools' : ''}
-                  </option>
-                ))}
-              </>
-            )}
-          </select>
+          <div className="flex items-center gap-2">
+            <select
+              value={selectedModelId}
+              onChange={(e) => onSelectModel(e.target.value)}
+              disabled={models.length === 0}
+              className="max-w-[230px] truncate rounded-md border border-[#262c36] bg-[#0d1117] px-2 py-1 font-mono text-[11px] text-slate-200 focus:border-sky-400 focus:outline-none"
+            >
+              {models.length === 0 ? (
+                <option value="">No models synced</option>
+              ) : (
+                <>
+                  {selectedModelId && !models.some((m) => m.id === selectedModelId) && (
+                    <option value={selectedModelId}>{selectedModelId}</option>
+                  )}
+                  {models.map((m) => (
+                    <option key={m.id} value={m.id}>{m.id} {m.supports_tools ? '· Tools' : ''}</option>
+                  ))}
+                </>
+              )}
+            </select>
+            <span className="hidden font-mono text-[10px] text-slate-500 sm:inline">
+              / commands · @rule:&lt;name&gt;
+            </span>
+          </div>
 
-          {/* Context meter + Compact + Send/Stop */}
           <div className="flex items-center gap-2.5">
             {usage && usage.contextLimit > 0 && (
               <div className="flex items-center gap-2">
                 <div className="h-1.5 w-20 overflow-hidden rounded-full bg-[#262c36]">
-                  <div
-                    className={`h-full transition-all ${
-                      nearLimit ? 'bg-amber-400' : 'bg-emerald-400'
-                    }`}
-                    style={{ width: `${pct}%` }}
-                  />
+                  <div className={`h-full transition-all ${nearLimit ? 'bg-amber-400' : 'bg-emerald-400'}`} style={{ width: `${pct}%` }} />
                 </div>
                 <span className="font-mono text-[11px] text-slate-400">
-                  {pct}% · {Math.round(usage.totalTokens / 1000)}k/
-                  {Math.round(usage.contextLimit / 1000)}k
+                  {pct}% · {Math.round(usage.totalTokens / 1000)}k/{Math.round(usage.contextLimit / 1000)}k
                 </span>
               </div>
             )}
@@ -162,9 +212,7 @@ export function ComposerDock({
               disabled={disabled || isStreaming || isCompacting}
               onClick={onCompact}
               className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition disabled:opacity-40 ${
-                nearLimit
-                  ? 'border-sky-400 bg-sky-400 text-slate-950 hover:bg-sky-300'
-                  : 'border-[#262c36] bg-[#0d1117] text-slate-300 hover:border-sky-400/50'
+                nearLimit ? 'border-sky-400 bg-sky-400 text-slate-950 hover:bg-sky-300' : 'border-[#262c36] bg-[#0d1117] text-slate-300 hover:border-sky-400/50'
               }`}
               title="Run Pre-Compaction Story Flush and compact older turns"
             >

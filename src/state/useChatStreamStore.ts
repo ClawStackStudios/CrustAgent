@@ -159,7 +159,24 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
     });
   },
 
-  handleEvent: (ev, onArtifact, onBrain, onRefreshConvs) => {
+  handleEvent: (rawEv, onArtifact, onBrain, onRefreshConvs) => {
+    type ExtendedHarnessEvent =
+      | HarnessEvent
+      | {
+          type: 'goal_state_changed';
+          conversation_id: string;
+          goal_status: string;
+          goal_prompt: string | null;
+          goal_continuations: number;
+          goal_started_at?: string | null;
+        }
+      | {
+          type: 'plan_mode_changed';
+          conversation_id: string;
+          plan_mode: string;
+        };
+
+    const ev = rawEv as ExtendedHarnessEvent;
     const buf = getDeltaBuffer();
     if (ev.type === 'text_delta') {
       buf.pushText(ev.conversation_id, ev.turn_id, ev.seq, ev.delta);
@@ -177,24 +194,45 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
     // Flush pending deltas BEFORE applying any control event
     buf.flushNow();
 
+    const patchConversation = (convId: string, patch: Record<string, unknown>) => {
+      set((s) => {
+        const detail = s.detailsByConv[convId];
+        if (!detail) return s;
+        return {
+          detailsByConv: {
+            ...s.detailsByConv,
+            [convId]: {
+              ...detail,
+              conversation: {
+                ...detail.conversation,
+                ...patch,
+              } as ConversationDetail['conversation'],
+            },
+          },
+        };
+      });
+    };
+
     switch (ev.type) {
       case 'session_mode_changed':
-        set((s) => {
-          const detail = s.detailsByConv[ev.conversation_id];
-          if (!detail) return s;
-          return {
-            detailsByConv: {
-              ...s.detailsByConv,
-              [ev.conversation_id]: {
-                ...detail,
-                conversation: {
-                  ...detail.conversation,
-                  session_mode: ev.session_mode,
-                  session_intent: ev.session_intent,
-                },
-              },
-            },
-          };
+        patchConversation(ev.conversation_id, {
+          session_mode: ev.session_mode,
+          session_intent: ev.session_intent,
+        });
+        break;
+
+      case 'goal_state_changed':
+        patchConversation(ev.conversation_id, {
+          goal_status: ev.goal_status,
+          goal_prompt: ev.goal_prompt,
+          goal_continuations: ev.goal_continuations,
+          ...(ev.goal_started_at !== undefined ? { goal_started_at: ev.goal_started_at } : {}),
+        });
+        break;
+
+      case 'plan_mode_changed':
+        patchConversation(ev.conversation_id, {
+          plan_mode: ev.plan_mode,
         });
         break;
 
