@@ -2,6 +2,7 @@ pub mod artifacts;
 pub mod brain_tools;
 pub mod fs_read;
 pub mod fs_write;
+pub mod git_diff;
 pub mod reconstruction_tools;
 pub mod schemas;
 pub mod terminal;

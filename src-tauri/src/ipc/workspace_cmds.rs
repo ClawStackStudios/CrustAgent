@@ -12,6 +12,7 @@ use crustagent_core::error::CoreError;
 use crustagent_core::gate::PendingGateSnapshot;
 use crustagent_core::loop_engine::ActiveTurnSnapshot;
 use crustagent_core::security::boundary::{canonicalize_existing_dir, inspect_git_worktree};
+use crustagent_core::tools::git_diff::{inspect_workspace_git_diff, WorkspaceGitDiff};
 
 use crate::ipc::{map_err, AppState, IpcResult};
 
@@ -404,4 +405,17 @@ pub fn get_conversation_detail(
         active_turn,
         context_limit,
     })
+}
+
+#[tauri::command]
+pub fn get_workspace_git_diff(
+    state: State<'_, AppState>,
+    workspace_id: String,
+) -> IpcResult<WorkspaceGitDiff> {
+    let ws = state
+        .db
+        .get_workspace(&workspace_id)
+        .map_err(|e| map_err(e, &state.redactor))?;
+    inspect_workspace_git_diff(Path::new(&ws.root_path), &state.redactor)
+        .map_err(|e| map_err(e, &state.redactor))
 }
