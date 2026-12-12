@@ -76,6 +76,18 @@ pub enum HarnessEvent {
         decision: GateDecision,
         saved_prefix: Option<String>,
     },
+    ClassifierAnalyzed {
+        conversation_id: String,
+        turn_id: String,
+        seq: u64,
+        gate_id: String,
+        risk: String,
+        summary: String,
+        suggested_rule: Option<String>,
+    },
+    SessionWhitelistCleared {
+        conversation_id: Option<String>,
+    },
     ToolCallFinished {
         conversation_id: String,
         turn_id: String,

@@ -32,6 +32,8 @@ pub struct WorkspaceRecord {
     pub git_common_dir: Option<String>,
     pub is_worktree: bool,
     pub permission_mode: Option<PermissionMode>,
+    #[serde(default)]
+    pub hooks_trusted: bool,
     pub created_at: String,
 }
 
@@ -134,6 +136,37 @@ pub struct CompactionCheckpointRecord {
     pub created_at: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ArtifactKind {
+    #[default]
+    General,
+    TaskList,
+    Walkthrough,
+    Plan,
+}
+
+impl ArtifactKind {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::General => "general",
+            Self::TaskList => "task_list",
+            Self::Walkthrough => "walkthrough",
+            Self::Plan => "plan",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "general" => Some(Self::General),
+            "task_list" => Some(Self::TaskList),
+            "walkthrough" => Some(Self::Walkthrough),
+            "plan" => Some(Self::Plan),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ArtifactRecord {
     pub id: String,
@@ -142,6 +175,10 @@ pub struct ArtifactRecord {
     pub title: String,
     pub summary: String,
     pub relative_path: String,
+    #[serde(default)]
+    pub artifact_kind: ArtifactKind,
+    #[serde(default)]
+    pub push_to_user: bool,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -276,12 +313,53 @@ pub struct CustomNudgeRecord {
     pub created_at: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ClassifierMode {
+    Auto,
+    #[default]
+    Manual,
+}
+
+impl ClassifierMode {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Manual => "manual",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "auto" => Some(Self::Auto),
+            "manual" => Some(Self::Manual),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ClassifierConditionRecord {
+    pub id: String,
+    pub workspace_id: Option<String>,
+    pub tool_matcher: String,
+    pub condition_kind: String,
+    pub pattern: String,
+    pub action: String,
+    pub description: String,
+    pub created_at: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppSettings {
     pub default_model_id: Option<String>,
     pub global_permission_mode: PermissionMode,
     pub compaction_threshold_pct: u8,
     pub favorite_model_ids: Vec<String>,
+    #[serde(default)]
+    pub classifier_mode: ClassifierMode,
+    #[serde(default)]
+    pub classifier_model_id: Option<String>,
 }
 
 impl Default for AppSettings {
@@ -291,6 +369,8 @@ impl Default for AppSettings {
             global_permission_mode: PermissionMode::Secure,
             compaction_threshold_pct: 78,
             favorite_model_ids: Vec::new(),
+            classifier_mode: ClassifierMode::Manual,
+            classifier_model_id: None,
         }
     }
 }

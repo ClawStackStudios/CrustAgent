@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use std::sync::OnceLock;
 
 use regex::Regex;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
@@ -17,6 +18,27 @@ const WINDOWS_RESERVED: &[&str] = &[
     "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
     "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
 ];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ArtifactKind { #[default] General, TaskList, Walkthrough, Plan }
+
+impl ArtifactKind {
+    pub fn as_str(&self) -> &'static str {
+        match self { Self::General => "general", Self::TaskList => "task_list", Self::Walkthrough => "walkthrough", Self::Plan => "plan" }
+    }
+    pub fn from_str_or_filename(kind: Option<&str>, filename: &str) -> Self {
+        match kind.map(|s| s.trim().to_ascii_lowercase()).as_deref() {
+            Some("task_list") => Self::TaskList,
+            Some("walkthrough") => Self::Walkthrough,
+            Some("plan") => Self::Plan,
+            Some("general") => Self::General,
+            _ if filename.eq_ignore_ascii_case("task_list.md") => Self::TaskList,
+            _ if filename.eq_ignore_ascii_case("walkthrough.md") => Self::Walkthrough,
+            _ => Self::General,
+        }
+    }
+}
 
 pub fn validate_artifact_filename(filename: &str) -> CoreResult<()> {
     static RE: OnceLock<Regex> = OnceLock::new();
@@ -73,6 +95,15 @@ pub fn derive_summary(content: &str) -> String {
 
 #[allow(clippy::too_many_arguments)]
 pub fn exec_write_artifact(
+    db: &BrainDb, paths: &BrainPaths, redactor: &Redactor, conversation_id: &str,
+    filename: &str, title: &str, summary: Option<&str>, content: &str,
+) -> CoreResult<(ArtifactRecord, bool, Value)> {
+    exec_write_artifact_with_options(db, paths, redactor, conversation_id, filename, title, summary, content, None, false)
+}
+
+/// Write a Markdown artifact + `.metadata.json` sidecar with `artifact_kind` and `push_to_user`.
+#[allow(clippy::too_many_arguments)]
+pub fn exec_write_artifact_with_options(
     db: &BrainDb,
     paths: &BrainPaths,
     redactor: &Redactor,
@@ -81,7 +112,10 @@ pub fn exec_write_artifact(
     title: &str,
     summary: Option<&str>,
     content: &str,
+    artifact_kind: Option<&str>,
+    push_to_user: bool,
 ) -> CoreResult<(ArtifactRecord, bool, Value)> {
+    let kind = ArtifactKind::from_str_or_filename(artifact_kind, filename);
     Uuid::parse_str(conversation_id)
         .map_err(|_| CoreError::Validation("invalid conversation_id UUID".into()))?;
     validate_artifact_filename(filename)?;
@@ -145,6 +179,8 @@ pub fn exec_write_artifact(
         "filename": record.filename,
         "title": record.title,
         "summary": record.summary,
+        "artifact_kind": kind.as_str(),
+        "push_to_user": push_to_user,
         "created_at": record.created_at,
         "updated_at": record.updated_at,
     }))?;
@@ -157,6 +193,8 @@ pub fn exec_write_artifact(
         "filename": record.filename,
         "title": record.title,
         "summary": record.summary,
+        "artifact_kind": kind.as_str(),
+        "push_to_user": push_to_user,
         "created_at": record.created_at,
         "updated_at": record.updated_at,
         "action": if created { "created" } else { "updated" },
@@ -231,5 +269,30 @@ mod tests {
         assert!(!c2);
         assert_eq!(a1.id, a2.id);
         assert_eq!(db.list_artifacts(&conv.id).unwrap().len(), 1);
+
+        let (_, _, push_out) = exec_write_artifact_with_options(
+            &db,
+            &paths,
+            &redactor,
+            &conv.id,
+            "task_list.md",
+            "Task List",
+            None,
+            "- [x] Step 1\n- [ ] Step 2",
+            Some("task_list"),
+            true,
+        )
+        .unwrap();
+        assert_eq!(push_out["artifact_kind"], "task_list");
+        assert_eq!(push_out["push_to_user"], true);
+        let meta_raw = fs::read_to_string(
+            paths
+                .conversation_artifacts_dir(&conv.id)
+                .join("task_list.md.metadata.json"),
+        )
+        .unwrap();
+        let meta: Value = serde_json::from_str(&meta_raw).unwrap();
+        assert_eq!(meta["artifact_kind"], "task_list");
+        assert_eq!(meta["push_to_user"], true);
     }
 }

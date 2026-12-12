@@ -1,3 +1,4 @@
+pub mod classifier;
 pub mod policy;
 pub mod prefix;
 pub mod safety_floor;
@@ -11,7 +12,9 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::brain::db::BrainDb;
+use crate::brain::types::ClassifierConditionRecord;
 use crate::error::{CoreError, CoreResult};
+use crate::gate::classifier::{condition_matches, validate_classifier_condition};
 use crate::gate::policy::GatePromptSpec;
 use crate::gate::prefix::{matches_prefix_rules, validate_prefix_rule};
 use crate::security::web_policy::{
@@ -25,6 +28,15 @@ pub enum GateDecision {
     AlwaysAllowPrefix { prefix: String },
     AlwaysAllowSite { pattern: String },
     AlwaysDenySite { pattern: String },
+    SaveCondition {
+        tool_matcher: String,
+        condition_kind: String,
+        pattern: String,
+        action: String,
+        description: String,
+        session_only: bool,
+    },
+    DenyWithGuidance { guidance: String },
     Deny { reason: Option<String> },
 }
 
@@ -50,6 +62,8 @@ struct PendingGateEntry {
 #[derive(Clone)]
 pub struct GateCoordinator {
     pending: Arc<Mutex<HashMap<String, PendingGateEntry>>>,
+    /// In-memory session-scoped whitelists keyed by `conversation_id` (never persisted to SQLite).
+    session_whitelists: Arc<Mutex<HashMap<String, Vec<ClassifierConditionRecord>>>>,
     db: BrainDb,
 }
 
@@ -57,8 +71,70 @@ impl GateCoordinator {
     pub fn new(db: BrainDb) -> Self {
         Self {
             pending: Arc::new(Mutex::new(HashMap::new())),
+            session_whitelists: Arc::new(Mutex::new(HashMap::new())),
             db,
         }
+    }
+
+    pub fn add_session_whitelist(
+        &self,
+        conversation_id: &str,
+        cond: ClassifierConditionRecord,
+    ) -> CoreResult<()> {
+        validate_classifier_condition(
+            &cond.tool_matcher,
+            &cond.condition_kind,
+            &cond.pattern,
+            &cond.action,
+        )?;
+        let mut map = self
+            .session_whitelists
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        map.entry(conversation_id.to_string()).or_default().push(cond);
+        Ok(())
+    }
+
+    pub fn list_session_whitelist(&self, conversation_id: &str) -> Vec<ClassifierConditionRecord> {
+        let map = self
+            .session_whitelists
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        map.get(conversation_id).cloned().unwrap_or_default()
+    }
+
+    pub fn clear_session_whitelist(&self, conversation_id: &str) {
+        let mut map = self
+            .session_whitelists
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        map.remove(conversation_id);
+    }
+
+    pub fn clear_all_session_whitelists(&self) {
+        let mut map = self
+            .session_whitelists
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        map.clear();
+    }
+
+    pub fn matches_session_whitelist(
+        &self,
+        conversation_id: &str,
+        tool_name: &str,
+        target: &str,
+    ) -> bool {
+        let map = self
+            .session_whitelists
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        map.get(conversation_id)
+            .map(|list| {
+                list.iter()
+                    .any(|c| c.action == "allow" && condition_matches(c, tool_name, target))
+            })
+            .unwrap_or(false)
     }
 
     pub fn list_pending_for_conversation(&self, conv_id: &str) -> Vec<PendingGateSnapshot> {
@@ -186,7 +262,44 @@ impl GateCoordinator {
                     .upsert_web_permission_rule(None, action, &normalized)?;
                 saved_rule = Some(normalized);
             }
-            GateDecision::AllowOnce | GateDecision::Deny { .. } => {}
+            GateDecision::SaveCondition {
+                tool_matcher,
+                condition_kind,
+                pattern,
+                action,
+                description,
+                session_only,
+            } => {
+                validate_classifier_condition(tool_matcher, condition_kind, pattern, action)?;
+                if *session_only {
+                    self.add_session_whitelist(
+                        &entry.snapshot.conversation_id,
+                        ClassifierConditionRecord {
+                            id: Uuid::new_v4().to_string(),
+                            workspace_id: Some(entry.workspace_id.clone()),
+                            tool_matcher: tool_matcher.clone(),
+                            condition_kind: condition_kind.clone(),
+                            pattern: pattern.clone(),
+                            action: action.clone(),
+                            description: description.clone(),
+                            created_at: chrono::Utc::now().to_rfc3339(),
+                        },
+                    )?;
+                } else {
+                    self.db.add_classifier_condition(
+                        Some(&entry.workspace_id),
+                        tool_matcher,
+                        condition_kind,
+                        pattern,
+                        action,
+                        description,
+                    )?;
+                }
+                saved_rule = Some(pattern.clone());
+            }
+            GateDecision::AllowOnce
+            | GateDecision::DenyWithGuidance { .. }
+            | GateDecision::Deny { .. } => {}
         }
 
         let _ = entry.tx.send(decision);
@@ -261,5 +374,60 @@ mod tests {
         assert!(matches!(decision, GateDecision::AlwaysAllowPrefix { .. }));
         assert_eq!(db.list_permission_rules(&ws.id).unwrap().len(), 1);
         assert!(coord.list_pending_for_conversation("conv1").is_empty());
+    }
+
+    #[tokio::test]
+    async fn session_whitelist_stays_in_memory_and_never_touches_sqlite() {
+        let db = BrainDb::open_in_memory().unwrap();
+        let ws = db.add_or_get_workspace("W", "/tmp/w", None, false).unwrap();
+        let coord = GateCoordinator::new(db.clone());
+        let coord_bg = coord.clone();
+        let spec = GatePromptSpec {
+            tool_name: "write_to_file".into(),
+            tool_summary: "Write temp".into(),
+            reason: GateReason::OutsideBoundary,
+            reason_detail: "Outside".into(),
+            target_display: "/tmp/cache/a.txt".into(),
+            allow_prefix_option: false,
+            suggested_prefix: None,
+            allow_site_options: false,
+            suggested_site: None,
+        };
+        let (_, decision) = coord
+            .request_approval(
+                ws.id.clone(),
+                "conv_sess".into(),
+                "t1".into(),
+                "tr1".into(),
+                None,
+                spec,
+                CancellationToken::new(),
+                move |snap| {
+                    let gid = snap.gate_id.clone();
+                    let c = coord_bg.clone();
+                    tokio::spawn(async move {
+                        c.resolve(
+                            &gid,
+                            GateDecision::SaveCondition {
+                                tool_matcher: "write_to_file".into(),
+                                condition_kind: "path_prefix".into(),
+                                pattern: "/tmp/cache".into(),
+                                action: "allow".into(),
+                                description: "Session temp".into(),
+                                session_only: true,
+                            },
+                        )
+                        .unwrap();
+                    });
+                },
+            )
+            .await
+            .unwrap();
+        assert!(matches!(decision, GateDecision::SaveCondition { session_only: true, .. }));
+        assert!(db.list_classifier_conditions(Some(&ws.id)).unwrap().is_empty());
+        assert!(coord.matches_session_whitelist("conv_sess", "write_to_file", "/tmp/cache/b.txt"));
+        assert!(!coord.matches_session_whitelist("other_conv", "write_to_file", "/tmp/cache/b.txt"));
+        coord.clear_session_whitelist("conv_sess");
+        assert!(!coord.matches_session_whitelist("conv_sess", "write_to_file", "/tmp/cache/b.txt"));
     }
 }

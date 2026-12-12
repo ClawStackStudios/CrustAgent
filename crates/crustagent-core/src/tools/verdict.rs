@@ -6,6 +6,72 @@ use crate::gate::{GateDecision, PendingGateSnapshot};
 use crate::security::redactor::Redactor;
 use crate::tools::{ToolContext, ToolExecResult};
 
+/// Format a first-person environmental denial observation (no meta-harness leakage).
+pub fn format_denied_observation(action: &str, reason: &str, redactor: &Redactor) -> Value {
+    let clean_action = redactor.redact(action.trim());
+    let clean_reason = redactor.redact(reason.trim());
+    json!({
+        "permitted": false,
+        "denied": true,
+        "observation": format!("You attempted {clean_action}. The environment did not permit it. Reason: {clean_reason}."),
+        "reason": clean_reason,
+    })
+}
+
+/// Format a first-person user-declined observation.
+pub fn format_user_declined_observation(action: &str, reason: Option<&str>, redactor: &Redactor) -> Value {
+    let clean_action = redactor.redact(action.trim());
+    let clean_reason = redactor.redact(reason.map(str::trim).filter(|s| !s.is_empty()).unwrap_or("No reason provided"));
+    json!({
+        "permitted": false,
+        "denied": true,
+        "observation": format!("You proposed {clean_action}. The user declined it. Reason: {clean_reason}."),
+        "reason": clean_reason,
+    })
+}
+
+/// Format a first-person pending-confirmation status message.
+pub fn format_pending_observation(action: &str) -> String {
+    format!("You proposed {}. The user has not yet confirmed. Awaiting.", action.trim())
+}
+
+/// Option-4 helper: build a steered-denial `ToolExecResult` for `GateDecision::DenyWithGuidance`.
+pub fn format_deny_with_guidance_result(action: &str, guidance: &str, redactor: &Redactor) -> ToolExecResult {
+    let clean_action = redactor.redact(action.trim());
+    let clean_guidance = redactor.redact(guidance.trim());
+    ToolExecResult {
+        output: json!({
+            "permitted": false,
+            "denied": true,
+            "guidance": clean_guidance,
+            "observation": format!("You proposed {clean_action}. The user declined it and steered you: {clean_guidance}."),
+            "reason": clean_guidance,
+        }),
+        gate_decision_label: "deny_with_guidance".into(),
+        status: "denied".into(),
+        denied: true,
+        side_effect: None,
+    }
+}
+
+/// Option-4 helper: canonical gate decision label for `GateDecision::SaveCondition`.
+pub fn format_save_condition_label(persistent: bool) -> &'static str {
+    if persistent { "saved_condition_permanent" } else { "saved_condition_session" }
+}
+
+fn denied_result(label: &str, output: Value) -> (String, Option<ToolExecResult>) {
+    (
+        label.into(),
+        Some(ToolExecResult {
+            output,
+            gate_decision_label: label.into(),
+            status: "denied".into(),
+            denied: true,
+            side_effect: None,
+        }),
+    )
+}
+
 pub async fn resolve_verdict<FG, FGR>(
     ctx: &ToolContext<'_>,
     verdict: GateVerdict,
@@ -19,17 +85,14 @@ where
 {
     match verdict {
         GateVerdict::AutoAllow => Ok(("auto_allow".into(), None)),
-        GateVerdict::HardDeny { reason } => Ok((
-            "hard_blocked".into(),
-            Some(ToolExecResult {
-                output: json!({ "denied": true, "reason": ctx.redactor.redact(&reason) }),
-                gate_decision_label: "hard_blocked".into(),
-                status: "denied".into(),
-                denied: true,
-                side_effect: None,
-            }),
-        )),
+        GateVerdict::HardDeny { reason } => {
+            let action = raw_command.as_deref().unwrap_or("this action");
+            Ok(denied_result("hard_blocked", format_denied_observation(action, &reason, ctx.redactor)))
+        }
         GateVerdict::Prompt(spec) => {
+            let action_desc = raw_command
+                .clone()
+                .unwrap_or_else(|| format!("{} ({})", spec.tool_name, spec.target_display));
             let (gate_id, decision) = ctx
                 .gate
                 .request_approval(
@@ -59,34 +122,12 @@ where
                 }
                 GateDecision::AlwaysDenySite { pattern } => {
                     on_gate_resolved(&gate_id, &decision, Some(pattern));
-                    let msg = format!("User permanently denied site '{pattern}'");
-                    Ok((
-                        "always_deny_site".into(),
-                        Some(ToolExecResult {
-                            output: json!({ "denied": true, "reason": ctx.redactor.redact(&msg) }),
-                            gate_decision_label: "always_deny_site".into(),
-                            status: "denied".into(),
-                            denied: true,
-                            side_effect: None,
-                        }),
-                    ))
+                    let msg = format!("Permanently denied site '{pattern}'");
+                    Ok(denied_result("always_deny_site", format_user_declined_observation(&action_desc, Some(&msg), ctx.redactor)))
                 }
                 GateDecision::Deny { reason } => {
                     on_gate_resolved(&gate_id, &decision, None);
-                    let msg = reason
-                        .as_deref()
-                        .filter(|s| !s.trim().is_empty())
-                        .unwrap_or("User denied tool execution");
-                    Ok((
-                        "denied".into(),
-                        Some(ToolExecResult {
-                            output: json!({ "denied": true, "reason": ctx.redactor.redact(msg) }),
-                            gate_decision_label: "denied".into(),
-                            status: "denied".into(),
-                            denied: true,
-                            side_effect: None,
-                        }),
-                    ))
+                    Ok(denied_result("denied", format_user_declined_observation(&action_desc, reason.as_deref(), ctx.redactor)))
                 }
             }
         }
@@ -96,14 +137,36 @@ where
 pub fn redact_json(val: Value, redactor: &Redactor) -> Value {
     match val {
         Value::String(s) => Value::String(redactor.redact(&s)),
-        Value::Array(arr) => {
-            Value::Array(arr.into_iter().map(|v| redact_json(v, redactor)).collect())
-        }
-        Value::Object(map) => Value::Object(
-            map.into_iter()
-                .map(|(k, v)| (k, redact_json(v, redactor)))
-                .collect(),
-        ),
+        Value::Array(arr) => Value::Array(arr.into_iter().map(|v| redact_json(v, redactor)).collect()),
+        Value::Object(map) => Value::Object(map.into_iter().map(|(k, v)| (k, redact_json(v, redactor))).collect()),
         other => other,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn first_person_observations_redact_secrets_and_preserve_fields() {
+        let redactor = Redactor::new();
+        let denied = format_denied_observation(
+            "write .crustagent/CRUSTAGENT.md",
+            "Workspace rule files require confirmation (sk-or-v1-1234567890abcdef)",
+            &redactor,
+        );
+        assert_eq!(denied["permitted"], false);
+        assert_eq!(denied["denied"], true);
+        let obs = denied["observation"].as_str().unwrap();
+        assert!(obs.starts_with("You attempted write .crustagent/CRUSTAGENT.md. The environment did not permit it."));
+        assert!(obs.contains("[REDACTED]") && !obs.contains("1234567890abcdef"));
+
+        let guided = format_deny_with_guidance_result("rm -rf /tmp/x", "run cargo check instead", &redactor);
+        assert!(guided.denied);
+        assert_eq!(guided.gate_decision_label, "deny_with_guidance");
+        assert!(guided.output["observation"].as_str().unwrap().contains("The user declined it and steered you: run cargo check instead."));
+        assert_eq!(format_save_condition_label(true), "saved_condition_permanent");
+        assert_eq!(format_save_condition_label(false), "saved_condition_session");
+        assert_eq!(format_pending_observation("cargo test"), "You proposed cargo test. The user has not yet confirmed. Awaiting.");
     }
 }
