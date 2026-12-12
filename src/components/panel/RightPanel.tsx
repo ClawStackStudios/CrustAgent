@@ -1,53 +1,73 @@
-import { X } from 'lucide-react';
-import { useBrainPanelStore } from '../../state/useBrainPanelStore';
-import { useWorkbenchStore } from '../../state/useWorkbenchStore';
+import { FileDiff, LayoutList, Terminal } from 'lucide-react';
+import { type RightPanelMode, useBrainPanelStore } from '../../state/useBrainPanelStore';
 import { ArtifactViewer } from './ArtifactViewer';
 import { BrainInspector } from './BrainInspector';
+import { PanelTopBar } from './PanelTopBar';
+
+type PlaceholderMode = Extract<RightPanelMode, 'overview' | 'review' | 'terminal'>;
+
+const PLACEHOLDER_META: Record<
+  PlaceholderMode,
+  { title: string; subtitle: string; badge: string; accent: string; Icon: typeof LayoutList }
+> = {
+  overview: {
+    title: 'Session Overview',
+    subtitle:
+      'Active /goal & task_list.md progress, session/plan lock status, token budget gauge, and session story.md preview will render here.',
+    badge: 'Wave 4 · OverviewView',
+    accent: 'border-sky-500/25 bg-sky-500/5 text-sky-300',
+    Icon: LayoutList,
+  },
+  review: {
+    title: 'Workspace Git Review',
+    subtitle:
+      'Safe read-only git status and unified diff hunks for modified workspace files will render here.',
+    badge: 'Wave 4 · ReviewView',
+    accent: 'border-emerald-500/25 bg-emerald-500/5 text-emerald-300',
+    Icon: FileDiff,
+  },
+  terminal: {
+    title: 'Session Terminal Stream',
+    subtitle:
+      'Live run_command stdout/stderr streams, command history, and one-click kill/copy controls will render here.',
+    badge: 'Wave 4 · TerminalView',
+    accent: 'border-amber-500/25 bg-amber-500/5 text-amber-300',
+    Icon: Terminal,
+  },
+};
+
+function Wave4Placeholder({ mode }: { mode: PlaceholderMode }) {
+  const { title, subtitle, badge, accent, Icon } = PLACEHOLDER_META[mode];
+  return (
+    <div className="flex h-full items-center justify-center p-6">
+      <div className={`max-w-sm rounded-xl border p-5 text-center ${accent}`}>
+        <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-lg bg-[#0d1117]/70">
+          <Icon className="h-5 w-5" />
+        </div>
+        <div className="mb-1.5 inline-flex rounded-full border border-current/25 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider">
+          {badge}
+        </div>
+        <h3 className="text-sm font-semibold text-slate-100">{title}</h3>
+        <p className="mt-1.5 text-xs leading-relaxed text-slate-400">{subtitle}</p>
+      </div>
+    </div>
+  );
+}
 
 export function RightPanel() {
-  const { activeTab, setActiveTab, artifacts } = useBrainPanelStore();
-  const setRightPanelOpen = useWorkbenchStore((s) => s.setRightPanelOpen);
+  const mode = useBrainPanelStore((s) => s.mode);
+  const panelSide = useBrainPanelStore((s) => s.panelSide);
+  const borderEdge = panelSide === 'right' ? 'border-l' : 'border-r';
 
   return (
-    <aside className="flex h-full flex-col border-l border-[#262c36] bg-[#131820]">
-      <div className="flex items-center justify-between border-b border-[#262c36] px-2">
-        <div className="flex flex-1">
-          <button
-            type="button"
-            onClick={() => setActiveTab('artifacts')}
-            className={`flex-1 border-b-2 px-3 py-2.5 text-xs font-semibold transition ${
-              activeTab === 'artifacts'
-                ? 'border-sky-400 text-sky-300'
-                : 'border-transparent text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            Artifacts{artifacts.length > 0 ? ` (${artifacts.length})` : ''}
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('brain')}
-            className={`flex-1 border-b-2 px-3 py-2.5 text-xs font-semibold transition ${
-              activeTab === 'brain'
-                ? 'border-violet-400 text-violet-300'
-                : 'border-transparent text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            Brain
-          </button>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => setRightPanelOpen(false)}
-          className="ml-1 rounded-md p-1 text-slate-400 hover:bg-[#212835] hover:text-slate-100"
-          title="Close right panel"
-        >
-          <X className="h-3.5 w-3.5" />
-        </button>
-      </div>
-
+    <aside className={`flex h-full flex-col ${borderEdge} border-[#262c36] bg-[#131820]`}>
+      <PanelTopBar />
       <div className="min-h-0 flex-1">
-        {activeTab === 'artifacts' ? <ArtifactViewer /> : <BrainInspector />}
+        {mode === 'artifact' && <ArtifactViewer />}
+        {mode === 'brain' && <BrainInspector />}
+        {(mode === 'overview' || mode === 'review' || mode === 'terminal') && (
+          <Wave4Placeholder mode={mode} />
+        )}
       </div>
     </aside>
   );
