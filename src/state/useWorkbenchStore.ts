@@ -1,11 +1,19 @@
+import { invoke } from '@tauri-apps/api/core';
 import { create } from 'zustand';
 import { formatIpcError, ipc } from '../lib/ipc';
 import type { ConversationSummary, PermissionMode, WorkspaceSummary } from '../lib/types';
+
+interface WorkspaceConversationsGroupDto {
+  workspace_id: string;
+  conversations: ConversationSummary[];
+}
 
 interface WorkbenchState {
   workspaces: WorkspaceSummary[];
   activeWorkspaceId: string | null;
   conversations: ConversationSummary[];
+  conversationsByWorkspace: Record<string, ConversationSummary[]>;
+  collapsedWorkspaces: Record<string, boolean>;
   activeConversationId: string | null;
   searchQuery: string;
   leftSidebarOpen: boolean;
@@ -21,7 +29,11 @@ interface WorkbenchState {
   removeWorkspace: (workspaceId: string) => Promise<void>;
   updateWorkspaceMode: (workspaceId: string, mode: PermissionMode | null) => Promise<void>;
   refreshConversations: (query?: string) => Promise<void>;
-  createNewChat: (modelId?: string | null) => Promise<string | null>;
+  refreshAllWorkspaceConversations: (query?: string) => Promise<void>;
+  toggleWorkspaceCollapsed: (wsId: string) => void;
+  setAllWorkspacesCollapsed: (collapsed: boolean) => void;
+  selectProjectConversation: (wsId: string, convId: string) => void;
+  createNewChat: (modelId?: string | null, workspaceId?: string) => Promise<string | null>;
   selectConversation: (conversationId: string | null) => void;
   renameConversation: (conversationId: string, title: string) => Promise<void>;
   deleteConversation: (conversationId: string) => Promise<void>;
@@ -37,6 +49,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   workspaces: [],
   activeWorkspaceId: null,
   conversations: [],
+  conversationsByWorkspace: {},
+  collapsedWorkspaces: {},
   activeConversationId: null,
   searchQuery: '',
   leftSidebarOpen: true,
@@ -53,18 +67,19 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       const activeWorkspaceId =
         workspaces.find((w) => w.id === prev)?.id ?? workspaces[0]?.id ?? null;
       set({ workspaces, activeWorkspaceId, error: null });
-      if (activeWorkspaceId) {
-        await get().refreshConversations();
-      } else {
-        set({ conversations: [], activeConversationId: null });
-      }
+      await get().refreshAllWorkspaceConversations();
     } catch (e) {
       set({ error: formatIpcError(e) });
     }
   },
 
   selectWorkspace: async (workspaceId) => {
-    set({ activeWorkspaceId: workspaceId, activeConversationId: null, searchQuery: '' });
+    const list = get().conversationsByWorkspace[workspaceId] ?? [];
+    set({
+      activeWorkspaceId: workspaceId,
+      conversations: list,
+      activeConversationId: list[0]?.record.id ?? null,
+    });
     await get().refreshConversations('');
   },
 
@@ -81,23 +96,15 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   },
 
   removeWorkspace: async (workspaceId) => {
-    try {
-      await ipc.removeWorkspace(workspaceId);
-      await get().hydrateWorkspaces();
-    } catch (e) {
-      set({ error: formatIpcError(e) });
-    }
+    try { await ipc.removeWorkspace(workspaceId); await get().hydrateWorkspaces(); }
+    catch (e) { set({ error: formatIpcError(e) }); }
   },
 
   updateWorkspaceMode: async (workspaceId, mode) => {
     try {
       const updated = await ipc.updateWorkspacePermissionMode(workspaceId, mode);
-      set((s) => ({
-        workspaces: s.workspaces.map((w) => (w.id === workspaceId ? updated : w)),
-      }));
-    } catch (e) {
-      set({ error: formatIpcError(e) });
-    }
+      set((s) => ({ workspaces: s.workspaces.map((w) => (w.id === workspaceId ? updated : w)) }));
+    } catch (e) { set({ error: formatIpcError(e) }); }
   },
 
   refreshConversations: async (query) => {
@@ -110,21 +117,78 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       const validActive = conversations.some((c) => c.record.id === active)
         ? active
         : conversations[0]?.record.id ?? null;
-      set({ conversations, activeConversationId: validActive, error: null });
+      set((s) => ({
+        conversations,
+        conversationsByWorkspace: { ...s.conversationsByWorkspace, [wsId]: conversations },
+        activeConversationId: validActive,
+        error: null,
+      }));
     } catch (e) {
       set({ error: formatIpcError(e) });
     }
   },
 
-  createNewChat: async (modelId) => {
-    const wsId = get().activeWorkspaceId;
+  refreshAllWorkspaceConversations: async (query) => {
+    const q = query !== undefined ? query : get().searchQuery;
+    try {
+      const groups = await invoke<WorkspaceConversationsGroupDto[]>(
+        'list_all_workspace_conversations',
+        { query: q || null },
+      );
+      const map: Record<string, ConversationSummary[]> = {};
+      for (const ws of get().workspaces) map[ws.id] = [];
+      for (const g of groups) map[g.workspace_id] = g.conversations;
+      const wsId = get().activeWorkspaceId;
+      const activeList = wsId ? map[wsId] ?? [] : [];
+      const curActive = get().activeConversationId;
+      const validActive =
+        curActive && Object.values(map).some((list) => list.some((c) => c.record.id === curActive))
+          ? curActive
+          : activeList[0]?.record.id ?? null;
+      set({
+        conversationsByWorkspace: map,
+        conversations: activeList,
+        activeConversationId: validActive,
+        error: null,
+      });
+    } catch (e) {
+      set({ error: formatIpcError(e) });
+    }
+  },
+
+  toggleWorkspaceCollapsed: (wsId) =>
+    set((s) => ({ collapsedWorkspaces: { ...s.collapsedWorkspaces, [wsId]: !s.collapsedWorkspaces[wsId] } })),
+
+  setAllWorkspacesCollapsed: (collapsed) =>
+    set((s) => {
+      const next: Record<string, boolean> = {};
+      for (const ws of s.workspaces) next[ws.id] = collapsed;
+      return { collapsedWorkspaces: next };
+    }),
+
+  selectProjectConversation: (wsId, convId) =>
+    set((s) => ({
+      activeWorkspaceId: wsId,
+      activeConversationId: convId,
+      conversations: s.conversationsByWorkspace[wsId] ?? [],
+    })),
+
+  createNewChat: async (modelId, workspaceId) => {
+    const wsId = workspaceId ?? get().activeWorkspaceId;
     if (!wsId) return null;
     try {
       const created = await ipc.createConversation(wsId, modelId);
-      set((s) => ({
-        conversations: [created, ...s.conversations],
-        activeConversationId: created.record.id,
-      }));
+      set((s) => {
+        const prevList = s.conversationsByWorkspace[wsId] ?? [];
+        const nextList = [created, ...prevList];
+        return {
+          activeWorkspaceId: wsId,
+          conversations: nextList,
+          conversationsByWorkspace: { ...s.conversationsByWorkspace, [wsId]: nextList },
+          collapsedWorkspaces: { ...s.collapsedWorkspaces, [wsId]: false },
+          activeConversationId: created.record.id,
+        };
+      });
       return created.record.id;
     } catch (e) {
       set({ error: formatIpcError(e) });
@@ -137,28 +201,26 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   renameConversation: async (conversationId, title) => {
     try {
       const updated = await ipc.renameConversation(conversationId, title);
-      set((s) => ({
-        conversations: s.conversations.map((c) =>
-          c.record.id === conversationId ? { ...c, record: updated } : c,
-        ),
-      }));
+      set((s) => {
+        const patch = (list: ConversationSummary[]) =>
+          list.map((c) => (c.record.id === conversationId ? { ...c, record: updated } : c));
+        const nextMap: Record<string, ConversationSummary[]> = {};
+        for (const [k, v] of Object.entries(s.conversationsByWorkspace)) nextMap[k] = patch(v);
+        return { conversations: patch(s.conversations), conversationsByWorkspace: nextMap };
+      });
     } catch (e) {
       set({ error: formatIpcError(e) });
     }
   },
 
   deleteConversation: async (conversationId) => {
-    try {
-      await ipc.deleteConversation(conversationId);
-      await get().refreshConversations();
-    } catch (e) {
-      set({ error: formatIpcError(e) });
-    }
+    try { await ipc.deleteConversation(conversationId); await get().refreshAllWorkspaceConversations(); }
+    catch (e) { set({ error: formatIpcError(e) }); }
   },
 
   setSearchQuery: (q) => {
     set({ searchQuery: q });
-    void get().refreshConversations(q);
+    void get().refreshAllWorkspaceConversations(q);
   },
 
   toggleLeftSidebar: () => set((s) => ({ leftSidebarOpen: !s.leftSidebarOpen })),

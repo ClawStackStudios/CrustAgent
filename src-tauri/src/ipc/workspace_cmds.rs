@@ -44,6 +44,22 @@ pub struct ConversationSummary {
 }
 
 #[derive(Debug, Serialize)]
+pub struct WorkspaceConversationsGroup {
+    pub workspace_id: String,
+    pub conversations: Vec<ConversationSummary>,
+}
+
+fn summarize_conversation(state: &AppState, record: ConversationRecord) -> ConversationSummary {
+    let has_active_turn = state.loop_engine.has_active_turn(&record.id);
+    let pending_gate_count = state.gate.list_pending_for_conversation(&record.id).len();
+    ConversationSummary {
+        record,
+        has_active_turn,
+        pending_gate_count,
+    }
+}
+
+#[derive(Debug, Serialize)]
 pub struct ConversationDetail {
     pub conversation: ConversationRecord,
     pub messages: Vec<MessageRecord>,
@@ -238,14 +254,28 @@ pub fn list_conversations(
         .map_err(|e| map_err(e, &state.redactor))?;
     Ok(rows
         .into_iter()
-        .map(|record| {
-            let has_active_turn = state.loop_engine.has_active_turn(&record.id);
-            let pending_gate_count = state.gate.list_pending_for_conversation(&record.id).len();
-            ConversationSummary {
-                record,
-                has_active_turn,
-                pending_gate_count,
-            }
+        .map(|record| summarize_conversation(&state, record))
+        .collect())
+}
+
+#[tauri::command]
+pub fn list_all_workspace_conversations(
+    state: State<'_, AppState>,
+    query: Option<String>,
+) -> IpcResult<Vec<WorkspaceConversationsGroup>> {
+    let groups = state
+        .db
+        .list_all_workspace_conversations(query.as_deref())
+        .map_err(|e| map_err(e, &state.redactor))?;
+    Ok(groups
+        .into_iter()
+        .map(|g| WorkspaceConversationsGroup {
+            workspace_id: g.workspace_id,
+            conversations: g
+                .conversations
+                .into_iter()
+                .map(|r| summarize_conversation(&state, r))
+                .collect(),
         })
         .collect())
 }

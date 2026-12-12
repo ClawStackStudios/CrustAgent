@@ -146,6 +146,12 @@ pub struct ConversationRecord {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WorkspaceConversationsGroup {
+    pub workspace_id: String,
+    pub conversations: Vec<ConversationRecord>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MessageRecord {
     pub id: String,
     pub conversation_id: String,

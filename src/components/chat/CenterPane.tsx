@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle, BookOpen, FolderPlus, KeyRound, Lock,
-  PanelLeft, PanelRight, Sparkles, Unlock, X,
+  AlertTriangle, FolderPlus, KeyRound, Lock, Sparkles, Unlock, X,
 } from 'lucide-react';
 import { formatIpcError, ipc } from '../../lib/ipc';
 import type { SkillSummary } from '../../lib/types';
@@ -11,6 +10,7 @@ import { useSettingsStore } from '../../state/useSettingsStore';
 import { useWorkbenchStore } from '../../state/useWorkbenchStore';
 import { MarkdownView } from '../shared/MarkdownView';
 import { ArtifactPushCard, extractPushArtifacts, type PushArtifactEntry } from './ArtifactPushCard';
+import { CenterHeader } from './CenterHeader';
 import { ComposerDock } from './ComposerDock';
 import { MessageTurn } from './MessageTurn';
 import { PermissionGateCard } from './PermissionGateCard';
@@ -21,8 +21,8 @@ import { ToolRunPill } from './ToolRunPill';
 
 export function CenterPane() {
   const {
-    workspaces, activeWorkspaceId, activeConversationId, leftSidebarOpen, rightPanelOpen,
-    toggleLeftSidebar, setRightPanelOpen, addWorkspaceViaDialog, createNewChat,
+    workspaces, activeWorkspaceId, activeConversationId,
+    setRightPanelOpen, addWorkspaceViaDialog, createNewChat,
   } = useWorkbenchStore();
   const { apiKeyStatus, models, settings, error: settingsError, openModal, selectModel, unlockVault } = useSettingsStore();
   const {
@@ -156,42 +156,12 @@ export function CenterPane() {
 
   return (
     <main className="flex min-w-0 flex-1 flex-col bg-[#0d1117]">
-      {/* Top workbench bar */}
-      <header className="flex items-center justify-between border-b border-[#262c36] px-4 py-2.5">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <button
-            type="button"
-            onClick={toggleLeftSidebar}
-            className="rounded-md p-1.5 text-slate-400 hover:bg-[#161b22] hover:text-slate-100"
-            title={leftSidebarOpen ? 'Hide Sidebar (Ctrl+B)' : 'Show Sidebar (Ctrl+B)'}
-          >
-            <PanelLeft className="h-4 w-4" />
-          </button>
-          <h1 className="truncate text-sm font-semibold text-slate-100">
-            {detail?.conversation.title ?? activeWs?.name ?? 'CrustAgent'}
-          </h1>
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => { setRightTab('brain'); setRightPanelOpen(true); }}
-            className="inline-flex items-center gap-1.5 rounded-md border border-[#262c36] bg-[#131820] px-2.5 py-1 text-xs text-slate-300 transition hover:border-violet-400/50 hover:text-violet-200"
-            title="Inspect Project Story & Global Promoted Memory"
-          >
-            <BookOpen className="h-3.5 w-3.5 text-violet-400" />
-            Brain
-          </button>
-          <button
-            type="button"
-            onClick={() => setRightPanelOpen(!rightPanelOpen)}
-            className="rounded-md p-1.5 text-slate-400 hover:bg-[#161b22] hover:text-slate-100"
-            title="Toggle Right Panel (Ctrl+\)"
-          >
-            <PanelRight className="h-4 w-4" />
-          </button>
-        </div>
-      </header>
+      <CenterHeader
+        projectName={activeWs?.name ?? null}
+        conversationTitle={detail?.conversation.title ?? null}
+        conversationId={activeConversationId}
+        onCompact={handleCompact}
+      />
 
       {/* Scrollable conversation / onboarding area */}
       <div

@@ -3,11 +3,15 @@ use rusqlite::{params, OptionalExtension};
 use uuid::Uuid;
 
 use crate::brain::db::BrainDb;
+use std::collections::HashMap;
+
 use crate::brain::types::{
     CompactionCheckpointRecord, ConversationRecord, GoalStatus, MessageRecord, PlanMode,
-    SessionMode, ToolRunRecord,
+    SessionMode, ToolRunRecord, WorkspaceConversationsGroup,
 };
 use crate::error::{CoreError, CoreResult};
+
+const CONV_COLS: &str = "id, workspace_id, title, model_id, turn_count, tool_call_count,     last_story_write_tool_count, last_reflect_tool_count, session_mode, session_intent,     goal_status, goal_prompt, goal_continuations, goal_started_at, plan_mode, created_at, updated_at";
 
 impl BrainDb {
     pub fn create_conversation(
@@ -49,11 +53,7 @@ impl BrainDb {
     pub fn get_conversation(&self, conv_id: &str) -> CoreResult<ConversationRecord> {
         self.with_conn(|conn| {
             conn.query_row(
-                "SELECT id, workspace_id, title, model_id, turn_count, tool_call_count,
-                        last_story_write_tool_count, last_reflect_tool_count,
-                        session_mode, session_intent, goal_status, goal_prompt,
-                        goal_continuations, goal_started_at, plan_mode, created_at, updated_at
-                 FROM conversations WHERE id = ?1",
+                &format!("SELECT {CONV_COLS} FROM conversations WHERE id = ?1"),
                 params![conv_id],
                 map_conversation,
             )
@@ -71,26 +71,51 @@ impl BrainDb {
             let q = query.map(str::trim).filter(|s| !s.is_empty());
             if let Some(pattern) = q {
                 let like = format!("%{pattern}%");
-                let mut stmt = conn.prepare(
-                    "SELECT id, workspace_id, title, model_id, turn_count, tool_call_count,
-                            last_story_write_tool_count, last_reflect_tool_count,
-                            session_mode, session_intent, goal_status, goal_prompt,
-                            goal_continuations, goal_started_at, plan_mode, created_at, updated_at
-                     FROM conversations WHERE workspace_id = ?1 AND title LIKE ?2 ORDER BY updated_at DESC",
-                )?;
+                let sql = format!("SELECT {CONV_COLS} FROM conversations WHERE workspace_id = ?1 AND title LIKE ?2 ORDER BY updated_at DESC");
+                let mut stmt = conn.prepare(&sql)?;
                 let rows = stmt.query_map(params![workspace_id, like], map_conversation)?;
                 Ok(rows.collect::<Result<Vec<_>, _>>()?)
             } else {
-                let mut stmt = conn.prepare(
-                    "SELECT id, workspace_id, title, model_id, turn_count, tool_call_count,
-                            last_story_write_tool_count, last_reflect_tool_count,
-                            session_mode, session_intent, goal_status, goal_prompt,
-                            goal_continuations, goal_started_at, plan_mode, created_at, updated_at
-                     FROM conversations WHERE workspace_id = ?1 ORDER BY updated_at DESC",
-                )?;
+                let sql = format!("SELECT {CONV_COLS} FROM conversations WHERE workspace_id = ?1 ORDER BY updated_at DESC");
+                let mut stmt = conn.prepare(&sql)?;
                 let rows = stmt.query_map(params![workspace_id], map_conversation)?;
                 Ok(rows.collect::<Result<Vec<_>, _>>()?)
             }
+        })
+    }
+
+    pub fn list_all_workspace_conversations(
+        &self,
+        query: Option<&str>,
+    ) -> CoreResult<Vec<WorkspaceConversationsGroup>> {
+        self.with_conn(|conn| {
+            let q = query.map(str::trim).filter(|s| !s.is_empty());
+            let records: Vec<ConversationRecord> = if let Some(pattern) = q {
+                let like = format!("%{pattern}%");
+                let sql = format!("SELECT {CONV_COLS} FROM conversations WHERE title LIKE ?1 ORDER BY updated_at DESC");
+                let mut stmt = conn.prepare(&sql)?;
+                let rows = stmt.query_map(params![like], map_conversation)?;
+                rows.collect::<Result<Vec<_>, _>>()?
+            } else {
+                let sql = format!("SELECT {CONV_COLS} FROM conversations ORDER BY updated_at DESC");
+                let mut stmt = conn.prepare(&sql)?;
+                let rows = stmt.query_map([], map_conversation)?;
+                rows.collect::<Result<Vec<_>, _>>()?
+            };
+            let mut groups: Vec<WorkspaceConversationsGroup> = Vec::new();
+            let mut idx_by_ws: HashMap<String, usize> = HashMap::new();
+            for rec in records {
+                if let Some(&idx) = idx_by_ws.get(&rec.workspace_id) {
+                    groups[idx].conversations.push(rec);
+                } else {
+                    idx_by_ws.insert(rec.workspace_id.clone(), groups.len());
+                    groups.push(WorkspaceConversationsGroup {
+                        workspace_id: rec.workspace_id.clone(),
+                        conversations: vec![rec],
+                    });
+                }
+            }
+            Ok(groups)
         })
     }
 
