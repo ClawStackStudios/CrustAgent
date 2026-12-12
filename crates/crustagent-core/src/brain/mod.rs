@@ -2,6 +2,7 @@ pub mod customizations;
 pub mod db;
 pub mod default_templates;
 pub mod history;
+pub mod plugins;
 pub mod repo;
 pub mod repo_brain;
 pub mod repo_chat;
@@ -10,6 +11,7 @@ pub mod story;
 pub mod story_markdown;
 pub mod transcript;
 pub mod types;
+pub mod workflows;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -68,6 +70,22 @@ impl BrainPaths {
 
     pub fn global_plugins_dir(&self) -> PathBuf {
         self.crustagent_home().join("plugins")
+    }
+
+    pub fn global_workflows_dir(&self) -> PathBuf {
+        self.crustagent_home().join("workflows")
+    }
+
+    pub fn global_hooks_dir(&self) -> PathBuf {
+        self.crustagent_home().join("hooks")
+    }
+
+    pub fn global_plugin_data_dir(&self) -> PathBuf {
+        self.crustagent_home().join("plugin-data")
+    }
+
+    pub fn global_config_json_path(&self) -> PathBuf {
+        self.crustagent_home().join("config.json")
     }
 
     pub fn history_jsonl_path(&self) -> PathBuf {
@@ -143,6 +161,9 @@ impl BrainPaths {
         ensure_real_dir(&self.global_rules_dir())?;
         ensure_real_dir(&self.global_skills_dir())?;
         ensure_real_dir(&self.global_plugins_dir())?;
+        ensure_real_dir(&self.global_workflows_dir())?;
+        ensure_real_dir(&self.global_hooks_dir())?;
+        ensure_real_dir(&self.global_plugin_data_dir())?;
         ensure_real_dir(&self.root)?;
         ensure_real_dir(&self.global_dir())?;
         ensure_real_dir(&self.projects_dir())?;
@@ -209,8 +230,10 @@ pub fn ensure_workspace_crustagent_dir(workspace_root: &Path) -> CoreResult<()> 
     for dir in [
         base.clone(),
         base.join("rules"),
+        base.join("workflows"),
         base.join("skills"),
         base.join("plugins"),
+        base.join("hooks"),
     ] {
         if let Ok(meta) = fs::symlink_metadata(&dir) {
             if meta.file_type().is_symlink() {

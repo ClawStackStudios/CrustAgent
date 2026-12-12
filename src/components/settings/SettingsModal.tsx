@@ -1,8 +1,9 @@
-import { FolderLock, KeyRound, Shield, Sparkles } from 'lucide-react';
+import { FolderLock, KeyRound, Layers, Shield, Sparkles } from 'lucide-react';
 import { useSettingsStore, type SettingsTab } from '../../state/useSettingsStore';
 import { useWorkbenchStore } from '../../state/useWorkbenchStore';
 import { ModalShell } from '../shared/ModalShell';
 import { AllowedDirsEditor } from './AllowedDirsEditor';
+import { CustomizationsTab } from './CustomizationsTab';
 import { NudgesTab } from './NudgesTab';
 import { OpenRouterTab } from './OpenRouterTab';
 import { PermissionsTab } from './PermissionsTab';
@@ -12,6 +13,7 @@ const TABS: { id: SettingsTab; label: string; icon: typeof KeyRound }[] = [
   { id: 'permissions', label: 'Permissions & Safety', icon: Shield },
   { id: 'external', label: 'External Directories', icon: FolderLock },
   { id: 'nudges', label: 'Custom Nudges', icon: Sparkles },
+  { id: 'customizations' as SettingsTab, label: 'Customizations', icon: Layers },
 ];
 
 export function SettingsModal() {
@@ -20,7 +22,7 @@ export function SettingsModal() {
   const activeWs = workspaces.find((w) => w.id === activeWorkspaceId) ?? null;
 
   return (
-    <ModalShell open={modalOpen} title="Settings" onClose={closeModal} maxWidthClass="max-w-3xl">
+    <ModalShell open={modalOpen} title="Settings" onClose={closeModal} maxWidthClass="max-w-4xl">
       <div className="flex min-h-[460px] flex-col sm:flex-row">
         <nav className="w-full shrink-0 border-b border-[#262c36] bg-[#131820] p-2.5 sm:w-52 sm:border-b-0 sm:border-r">
           <div className="space-y-1">
@@ -63,6 +65,7 @@ export function SettingsModal() {
               </div>
             ))}
           {activeTab === 'nudges' && <NudgesTab />}
+          {(activeTab as string) === 'customizations' && <CustomizationsTab />}
         </div>
       </div>
     </ModalShell>
