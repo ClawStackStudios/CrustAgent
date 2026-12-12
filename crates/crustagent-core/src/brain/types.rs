@@ -75,6 +75,52 @@ impl SessionMode {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GoalStatus {
+    #[default]
+    Inactive,
+    Active,
+    Paused,
+    Completed,
+    Cancelled,
+}
+
+impl GoalStatus {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Inactive => "inactive", Self::Active => "active",
+            Self::Paused => "paused", Self::Completed => "completed", Self::Cancelled => "cancelled",
+        }
+    }
+    pub fn parse(s: &str) -> Self {
+        match s {
+            "active" => Self::Active, "paused" => Self::Paused,
+            "completed" => Self::Completed, "cancelled" => Self::Cancelled, _ => Self::Inactive,
+        }
+    }
+    pub fn is_active(&self) -> bool { matches!(self, Self::Active) }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlanMode {
+    #[default]
+    Inactive,
+    Locked,
+    AwaitingProceed,
+}
+
+impl PlanMode {
+    pub fn as_str(&self) -> &'static str {
+        match self { Self::Inactive => "inactive", Self::Locked => "locked", Self::AwaitingProceed => "awaiting_proceed" }
+    }
+    pub fn parse(s: &str) -> Self {
+        match s { "locked" => Self::Locked, "awaiting_proceed" => Self::AwaitingProceed, _ => Self::Inactive }
+    }
+    pub fn is_locked(&self) -> bool { matches!(self, Self::Locked) }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ConversationRecord {
     pub id: String,
@@ -87,6 +133,14 @@ pub struct ConversationRecord {
     pub last_reflect_tool_count: i64,
     pub session_mode: SessionMode,
     pub session_intent: Option<String>,
+    #[serde(default)]
+    pub goal_status: GoalStatus,
+    pub goal_prompt: Option<String>,
+    #[serde(default)]
+    pub goal_continuations: i64,
+    pub goal_started_at: Option<String>,
+    #[serde(default)]
+    pub plan_mode: PlanMode,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -350,6 +404,10 @@ pub struct ClassifierConditionRecord {
     pub created_at: String,
 }
 
+fn default_goal_cap() -> u32 {
+    25
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppSettings {
     pub default_model_id: Option<String>,
@@ -360,6 +418,8 @@ pub struct AppSettings {
     pub classifier_mode: ClassifierMode,
     #[serde(default)]
     pub classifier_model_id: Option<String>,
+    #[serde(default = "default_goal_cap")]
+    pub max_goal_continuations: u32,
 }
 
 impl Default for AppSettings {
@@ -371,6 +431,7 @@ impl Default for AppSettings {
             favorite_model_ids: Vec::new(),
             classifier_mode: ClassifierMode::Manual,
             classifier_model_id: None,
+            max_goal_continuations: default_goal_cap(),
         }
     }
 }

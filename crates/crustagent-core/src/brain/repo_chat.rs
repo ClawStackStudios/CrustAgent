@@ -4,7 +4,8 @@ use uuid::Uuid;
 
 use crate::brain::db::BrainDb;
 use crate::brain::types::{
-    CompactionCheckpointRecord, ConversationRecord, MessageRecord, SessionMode, ToolRunRecord,
+    CompactionCheckpointRecord, ConversationRecord, GoalStatus, MessageRecord, PlanMode,
+    SessionMode, ToolRunRecord,
 };
 use crate::error::{CoreError, CoreResult};
 
@@ -34,6 +35,11 @@ impl BrainDb {
                 last_reflect_tool_count: 0,
                 session_mode: SessionMode::Normal,
                 session_intent: None,
+                goal_status: GoalStatus::Inactive,
+                goal_prompt: None,
+                goal_continuations: 0,
+                goal_started_at: None,
+                plan_mode: PlanMode::Inactive,
                 created_at: now.clone(),
                 updated_at: now,
             })
@@ -45,7 +51,8 @@ impl BrainDb {
             conn.query_row(
                 "SELECT id, workspace_id, title, model_id, turn_count, tool_call_count,
                         last_story_write_tool_count, last_reflect_tool_count,
-                        session_mode, session_intent, created_at, updated_at
+                        session_mode, session_intent, goal_status, goal_prompt,
+                        goal_continuations, goal_started_at, plan_mode, created_at, updated_at
                  FROM conversations WHERE id = ?1",
                 params![conv_id],
                 map_conversation,
@@ -67,7 +74,8 @@ impl BrainDb {
                 let mut stmt = conn.prepare(
                     "SELECT id, workspace_id, title, model_id, turn_count, tool_call_count,
                             last_story_write_tool_count, last_reflect_tool_count,
-                            session_mode, session_intent, created_at, updated_at
+                            session_mode, session_intent, goal_status, goal_prompt,
+                            goal_continuations, goal_started_at, plan_mode, created_at, updated_at
                      FROM conversations WHERE workspace_id = ?1 AND title LIKE ?2 ORDER BY updated_at DESC",
                 )?;
                 let rows = stmt.query_map(params![workspace_id, like], map_conversation)?;
@@ -76,7 +84,8 @@ impl BrainDb {
                 let mut stmt = conn.prepare(
                     "SELECT id, workspace_id, title, model_id, turn_count, tool_call_count,
                             last_story_write_tool_count, last_reflect_tool_count,
-                            session_mode, session_intent, created_at, updated_at
+                            session_mode, session_intent, goal_status, goal_prompt,
+                            goal_continuations, goal_started_at, plan_mode, created_at, updated_at
                      FROM conversations WHERE workspace_id = ?1 ORDER BY updated_at DESC",
                 )?;
                 let rows = stmt.query_map(params![workspace_id], map_conversation)?;
@@ -100,6 +109,44 @@ impl BrainDb {
             if n == 0 {
                 return Err(CoreError::NotFound(format!("conversation {conv_id}")));
             }
+            Ok(())
+        })?;
+        self.get_conversation(conv_id)
+    }
+
+    pub fn set_goal_state(
+        &self, conv_id: &str, status: GoalStatus, prompt: Option<&str>, continuations: i64, started_at: Option<&str>,
+    ) -> CoreResult<ConversationRecord> {
+        self.with_conn(|conn| {
+            let n = conn.execute(
+                "UPDATE conversations SET goal_status = ?2, goal_prompt = ?3, goal_continuations = ?4, goal_started_at = ?5, updated_at = ?6 WHERE id = ?1",
+                params![conv_id, status.as_str(), prompt, continuations, started_at, Utc::now().to_rfc3339()],
+            )?;
+            if n == 0 { return Err(CoreError::NotFound(format!("conversation {conv_id}"))); }
+            Ok(())
+        })?;
+        self.get_conversation(conv_id)
+    }
+
+    pub fn increment_goal_continuations(&self, conv_id: &str) -> CoreResult<ConversationRecord> {
+        self.with_conn(|conn| {
+            let n = conn.execute(
+                "UPDATE conversations SET goal_continuations = goal_continuations + 1, updated_at = ?2 WHERE id = ?1",
+                params![conv_id, Utc::now().to_rfc3339()],
+            )?;
+            if n == 0 { return Err(CoreError::NotFound(format!("conversation {conv_id}"))); }
+            Ok(())
+        })?;
+        self.get_conversation(conv_id)
+    }
+
+    pub fn set_plan_mode(&self, conv_id: &str, plan_mode: PlanMode) -> CoreResult<ConversationRecord> {
+        self.with_conn(|conn| {
+            let n = conn.execute(
+                "UPDATE conversations SET plan_mode = ?2, updated_at = ?3 WHERE id = ?1",
+                params![conv_id, plan_mode.as_str(), Utc::now().to_rfc3339()],
+            )?;
+            if n == 0 { return Err(CoreError::NotFound(format!("conversation {conv_id}"))); }
             Ok(())
         })?;
         self.get_conversation(conv_id)
@@ -370,6 +417,8 @@ impl BrainDb {
 
 fn map_conversation(r: &rusqlite::Row<'_>) -> rusqlite::Result<ConversationRecord> {
     let mode_str: String = r.get(8)?;
+    let goal_str: String = r.get(10)?;
+    let plan_str: String = r.get(14)?;
     Ok(ConversationRecord {
         id: r.get(0)?,
         workspace_id: r.get(1)?,
@@ -381,8 +430,13 @@ fn map_conversation(r: &rusqlite::Row<'_>) -> rusqlite::Result<ConversationRecor
         last_reflect_tool_count: r.get(7)?,
         session_mode: SessionMode::parse(&mode_str),
         session_intent: r.get(9)?,
-        created_at: r.get(10)?,
-        updated_at: r.get(11)?,
+        goal_status: GoalStatus::parse(&goal_str),
+        goal_prompt: r.get(11)?,
+        goal_continuations: r.get(12)?,
+        goal_started_at: r.get(13)?,
+        plan_mode: PlanMode::parse(&plan_str),
+        created_at: r.get(15)?,
+        updated_at: r.get(16)?,
     })
 }
 

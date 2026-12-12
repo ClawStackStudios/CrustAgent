@@ -135,3 +135,37 @@ pub fn release_reconstruction_mode(
         .release_reconstruction_mode(&conversation_id)
         .map_err(|e| map_err(e, &state.redactor))
 }
+
+#[tauri::command]
+pub fn cancel_goal(
+    state: State<'_, AppState>,
+    conversation_id: String,
+) -> IpcResult<ConversationRecord> {
+    state
+        .loop_engine
+        .cancel_goal(&conversation_id)
+        .map_err(|e| map_err(e, &state.redactor))
+}
+
+#[tauri::command]
+pub fn resume_goal(
+    state: State<'_, AppState>,
+    conversation_id: String,
+    extra_continuations: Option<u32>,
+) -> IpcResult<ConversationRecord> {
+    state
+        .loop_engine
+        .resume_goal(&conversation_id, extra_continuations)
+        .map_err(|e| map_err(e, &state.redactor))
+}
+
+#[tauri::command]
+pub fn exit_plan_mode(
+    state: State<'_, AppState>,
+    conversation_id: String,
+) -> IpcResult<ConversationRecord> {
+    state
+        .loop_engine
+        .exit_plan_mode(&conversation_id)
+        .map_err(|e| map_err(e, &state.redactor))
+}

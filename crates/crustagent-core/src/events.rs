@@ -2,7 +2,9 @@ use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
 
-use crate::brain::types::{ArtifactRecord, CompactionCheckpointRecord, SessionMode};
+use crate::brain::types::{
+    ArtifactRecord, CompactionCheckpointRecord, GoalStatus, PlanMode, SessionMode,
+};
 use crate::error::RedactedError;
 use crate::gate::policy::GateReason;
 use crate::gate::GateDecision;
@@ -15,6 +17,17 @@ pub enum HarnessEvent {
         conversation_id: String,
         session_mode: SessionMode,
         session_intent: Option<String>,
+    },
+    GoalStateChanged {
+        conversation_id: String,
+        goal_status: GoalStatus,
+        goal_prompt: Option<String>,
+        goal_continuations: i64,
+        goal_started_at: Option<String>,
+    },
+    PlanModeChanged {
+        conversation_id: String,
+        plan_mode: PlanMode,
     },
     TurnStarted {
         conversation_id: String,

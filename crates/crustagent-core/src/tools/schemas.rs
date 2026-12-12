@@ -5,6 +5,7 @@ pub enum SchemaMode {
     Normal,
     BrainOnly,
     ReconstructionLocked,
+    PlanLocked,
 }
 
 fn fn_schema(name: &str, description: &str, mut props: serde_json::Map<String, Value>, mut required: Vec<&str>) -> Value {
@@ -46,7 +47,7 @@ pub fn tool_schemas(brain_only: bool) -> Vec<Value> {
 pub fn tool_schemas_for_mode(mode: SchemaMode) -> Vec<Value> {
     let mut schemas = Vec::new();
 
-    if mode == SchemaMode::Normal {
+    if matches!(mode, SchemaMode::Normal | SchemaMode::PlanLocked) {
         schemas.push(fn_schema(
             "view_file",
             "Read a UTF-8 file with 1-indexed line numbers (capped at 500 lines / 40 KiB).",
@@ -91,6 +92,9 @@ pub fn tool_schemas_for_mode(mode: SchemaMode) -> Vec<Value> {
             vec!["query"],
         ));
 
+    }
+
+    if mode == SchemaMode::Normal {
         schemas.push(fn_schema(
             "write_to_file",
             "Create or atomically overwrite a file (auto-creates parent directories).",
@@ -136,6 +140,9 @@ pub fn tool_schemas_for_mode(mode: SchemaMode) -> Vec<Value> {
             vec!["command_id"],
         ));
 
+    }
+
+    if matches!(mode, SchemaMode::Normal | SchemaMode::PlanLocked) {
         schemas.push(fn_schema(
             "write_artifact",
             "Create or update a Markdown artifact + .metadata.json sidecar in this conversation's brain directory.",
@@ -170,17 +177,22 @@ pub fn tool_schemas_for_mode(mode: SchemaMode) -> Vec<Value> {
             vec!["query"],
         ));
 
-        schemas.push(fn_schema(
-            "brain_enter_reconstruction",
-            "Enter /session-open reconstruction_locked mode when the user opens a new session with a returning greeting (e.g. 'Hello CrustAgent, my name is ...').",
-            serde_json::from_value(json!({
-                "intent": { "type": "string", "description": "Session intent extracted from the user's opening greeting." }
-            })).unwrap(),
-            vec![],
-        ));
+        if mode == SchemaMode::Normal {
+            schemas.push(fn_schema(
+                "brain_enter_reconstruction",
+                "Enter /session-open reconstruction_locked mode when the user opens a new session with a returning greeting (e.g. 'Hello CrustAgent, my name is ...').",
+                serde_json::from_value(json!({
+                    "intent": { "type": "string", "description": "Session intent extracted from the user's opening greeting." }
+                })).unwrap(),
+                vec![],
+            ));
+        }
     }
 
-    if matches!(mode, SchemaMode::Normal | SchemaMode::ReconstructionLocked) {
+    if matches!(
+        mode,
+        SchemaMode::Normal | SchemaMode::ReconstructionLocked | SchemaMode::PlanLocked
+    ) {
         schemas.push(fn_schema(
             "brain_read_history",
             "Read ~/.crustagent/history.jsonl reverse-chronologically (newest sessions first).",
@@ -327,4 +339,22 @@ pub fn tool_schemas_for_mode(mode: SchemaMode) -> Vec<Value> {
     }
 
     schemas
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plan_locked_allows_read_only_and_write_artifact_but_blocks_mutations() {
+        let names: Vec<String> = tool_schemas_for_mode(SchemaMode::PlanLocked)
+            .into_iter()
+            .filter_map(|v| v["function"]["name"].as_str().map(str::to_string))
+            .collect();
+        assert!(names.contains(&"view_file".to_string()));
+        assert!(names.contains(&"write_artifact".to_string()));
+        assert!(!names.contains(&"write_to_file".to_string()));
+        assert!(!names.contains(&"replace_file_content".to_string()));
+        assert!(!names.contains(&"run_command".to_string()));
+    }
 }

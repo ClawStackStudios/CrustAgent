@@ -7,7 +7,15 @@ use rusqlite::{params, Connection};
 use crate::brain::{set_file_0600, BrainPaths};
 use crate::error::{CoreError, CoreResult};
 
-const LATEST_MIGRATION_VERSION: i64 = 4;
+const LATEST_MIGRATION_VERSION: i64 = 5;
+
+const MIGRATION_005_GOALS_AND_CUSTOMIZATIONS: &str = r#"
+ALTER TABLE conversations ADD COLUMN goal_status TEXT NOT NULL DEFAULT 'inactive' CHECK(goal_status IN ('inactive', 'active', 'paused', 'completed', 'cancelled'));
+ALTER TABLE conversations ADD COLUMN goal_prompt TEXT NULL;
+ALTER TABLE conversations ADD COLUMN goal_continuations INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE conversations ADD COLUMN goal_started_at TEXT NULL;
+ALTER TABLE conversations ADD COLUMN plan_mode TEXT NOT NULL DEFAULT 'inactive' CHECK(plan_mode IN ('inactive', 'locked', 'awaiting_proceed'));
+"#;
 
 const MIGRATION_004_GOVERNANCE_AND_ARTIFACTS: &str = r#"
 CREATE TABLE IF NOT EXISTS classifier_conditions (
@@ -269,7 +277,11 @@ impl BrainDb {
                 .collect::<Result<Vec<_>, _>>()?;
             drop(stmt);
 
-            let mut repaired = updated_runs;
+            let paused_goals = tx.execute(
+                "UPDATE conversations SET goal_status = 'paused', updated_at = ?1 WHERE goal_status = 'active'",
+                params![Utc::now().to_rfc3339()],
+            )?;
+            let mut repaired = updated_runs + paused_goals;
             for (_msg_id, conv_id, _seq, calls_json) in rows {
                 let calls: Vec<serde_json::Value> =
                     serde_json::from_str(&calls_json).unwrap_or_default();
@@ -349,6 +361,7 @@ fn run_migrations(conn: &Connection) -> CoreResult<()> {
         (2, "002_web_permissions", MIGRATION_002_WEB_PERMISSIONS),
         (3, "003_chronology_and_artifacts", MIGRATION_003_CHRONOLOGY_AND_ARTIFACTS),
         (4, "004_governance_and_artifacts", MIGRATION_004_GOVERNANCE_AND_ARTIFACTS),
+        (5, "005_goals_and_customizations", MIGRATION_005_GOALS_AND_CUSTOMIZATIONS),
     ];
 
     for &(version, name, sql) in migrations {
@@ -379,5 +392,32 @@ fn apply_migration(conn: &Connection, version: i64, name: &str, sql: &str) -> Co
             let _ = conn.execute_batch("ROLLBACK;");
             Err(e)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::brain::types::{GoalStatus, PlanMode};
+
+    #[test]
+    fn migration_005_and_cold_boot_pause_active_goals() {
+        let db = BrainDb::open_in_memory().unwrap();
+        let ws = db.add_or_get_workspace("ws", "/tmp/ws-goal-test", None, false).unwrap();
+        let conv = db.create_conversation(&ws.id, "Goal Test", None).unwrap();
+        assert_eq!(conv.goal_status, GoalStatus::Inactive);
+        assert_eq!(conv.plan_mode, PlanMode::Inactive);
+
+        let active = db.set_goal_state(&conv.id, GoalStatus::Active, Some("Ship it"), 3, Some("2026-01-01T00:00:00Z")).unwrap();
+        assert_eq!(active.goal_status, GoalStatus::Active);
+        let bumped = db.increment_goal_continuations(&conv.id).unwrap();
+        assert_eq!(bumped.goal_continuations, 4);
+        let planned = db.set_plan_mode(&conv.id, PlanMode::Locked).unwrap();
+        assert_eq!(planned.plan_mode, PlanMode::Locked);
+
+        let repaired = db.recover_interrupted_runs().unwrap();
+        assert!(repaired >= 1);
+        let after = db.get_conversation(&conv.id).unwrap();
+        assert_eq!(after.goal_status, GoalStatus::Paused);
     }
 }
