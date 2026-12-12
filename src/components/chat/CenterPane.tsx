@@ -14,6 +14,7 @@ import { ArtifactPushCard, extractPushArtifacts, type PushArtifactEntry } from '
 import { ComposerDock } from './ComposerDock';
 import { MessageTurn } from './MessageTurn';
 import { PermissionGateCard } from './PermissionGateCard';
+import { GoalStatusBanner } from './GoalStatusBanner';
 import { ReconstructionBanner } from './ReconstructionBanner';
 import { ThinkingAccordion } from './ThinkingAccordion';
 import { ToolRunPill } from './ToolRunPill';
@@ -394,15 +395,40 @@ export function CenterPane() {
       </div>
 
       {detail && activeConversationId && (
-        <ReconstructionBanner
-          sessionMode={detail.conversation.session_mode}
-          sessionIntent={detail.conversation.session_intent}
-          onRelease={() => {
-            void ipc
-              .releaseReconstructionMode(activeConversationId)
-              .then(updateConversationRecord);
-          }}
-        />
+        <>
+          <GoalStatusBanner
+            goalStatus={detail.conversation.goal_status ?? 'inactive'}
+            goalPrompt={detail.conversation.goal_prompt ?? null}
+            goalContinuations={detail.conversation.goal_continuations ?? 0}
+            maxContinuations={settings?.max_goal_continuations ?? 25}
+            goalStartedAt={detail.conversation.goal_started_at ?? null}
+            planMode={detail.conversation.plan_mode ?? 'inactive'}
+            onResumeGoal={() => {
+              void ipc.resumeGoal(activeConversationId).then(updateConversationRecord);
+            }}
+            onContinueExtra={() => {
+              void ipc.resumeGoal(activeConversationId, 25).then(updateConversationRecord);
+            }}
+            onCancelGoal={() => {
+              void ipc.cancelGoal(activeConversationId).then(updateConversationRecord);
+            }}
+            onProceedPlan={() => {
+              void ipc.exitPlanMode(activeConversationId).then(updateConversationRecord);
+            }}
+            onCancelPlan={() => {
+              void ipc.exitPlanMode(activeConversationId).then(updateConversationRecord);
+            }}
+          />
+          <ReconstructionBanner
+            sessionMode={detail.conversation.session_mode}
+            sessionIntent={detail.conversation.session_intent}
+            onRelease={() => {
+              void ipc
+                .releaseReconstructionMode(activeConversationId)
+                .then(updateConversationRecord);
+            }}
+          />
+        </>
       )}
 
       <ComposerDock

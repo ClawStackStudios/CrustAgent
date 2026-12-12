@@ -67,6 +67,8 @@ export interface ModelInfo {
 
 export type ClassifierMode = 'auto' | 'manual';
 export type ArtifactKind = 'general' | 'task_list' | 'walkthrough' | 'plan';
+export type GoalStatus = 'inactive' | 'active' | 'paused' | 'completed' | 'cancelled';
+export type PlanMode = 'inactive' | 'locked' | 'awaiting_proceed';
 
 export interface AppSettings {
   default_model_id: string | null;
@@ -75,6 +77,7 @@ export interface AppSettings {
   favorite_model_ids: string[];
   classifier_mode?: ClassifierMode;
   classifier_model_id?: string | null;
+  max_goal_continuations?: number;
 }
 
 export interface BuiltinNudgeDescriptor {
@@ -145,6 +148,11 @@ export interface ConversationRecord {
   last_reflect_tool_count: number;
   session_mode: SessionMode;
   session_intent: string | null;
+  goal_status?: GoalStatus;
+  goal_prompt?: string | null;
+  goal_continuations?: number;
+  goal_started_at?: string | null;
+  plan_mode?: PlanMode;
   created_at: string;
   updated_at: string;
 }
@@ -323,6 +331,8 @@ export interface TokenUsage {
 
 export type HarnessEvent =
   | { type: 'session_mode_changed'; conversation_id: string; session_mode: SessionMode; session_intent: string | null }
+  | { type: 'goal_state_changed'; conversation_id: string; goal_status: GoalStatus; goal_prompt: string | null; goal_continuations: number; goal_started_at: string | null }
+  | { type: 'plan_mode_changed'; conversation_id: string; plan_mode: PlanMode }
   | { type: 'turn_started'; conversation_id: string; turn_id: string; seq: number; model_id: string; started_at: string }
   | { type: 'reasoning_delta'; conversation_id: string; turn_id: string; seq: number; delta: string }
   | { type: 'text_delta'; conversation_id: string; turn_id: string; seq: number; delta: string }

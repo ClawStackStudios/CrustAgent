@@ -134,6 +134,15 @@ export const ipc = {
     invoke<ConversationRecord>('update_conversation_model', { conversationId, modelId }),
   releaseReconstructionMode: (conversationId: string) =>
     invoke<ConversationRecord>('release_reconstruction_mode', { conversationId }),
+  cancelGoal: (conversationId: string) =>
+    invoke<ConversationRecord>('cancel_goal', { conversationId }),
+  resumeGoal: (conversationId: string, extraContinuations?: number) =>
+    invoke<ConversationRecord>('resume_goal', {
+      conversationId,
+      extraContinuations: extraContinuations ?? null,
+    }),
+  exitPlanMode: (conversationId: string) =>
+    invoke<ConversationRecord>('exit_plan_mode', { conversationId }),
 
   // Artifacts & Living Brain
   listArtifacts: (conversationId: string) =>
