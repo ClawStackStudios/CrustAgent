@@ -32,9 +32,10 @@ export function App() {
   const defaultModelId = useSettingsStore((s) => s.settings.default_model_id);
   const hydrateConversation = useChatStreamStore((s) => s.hydrateConversation);
   const handleEvent = useChatStreamStore((s) => s.handleEvent);
-  const { loadArtifacts, loadBrain, setActiveTab } = useBrainPanelStore();
+  const { loadArtifacts, loadBrain, setActiveTab, setCurrentConversation, panelSide, panelExpanded } =
+    useBrainPanelStore();
 
-  const dragRef = useRef<'left' | 'right' | null>(null);
+  const dragRef = useRef<'left' | 'panel' | null>(null);
 
   // Boot: bind Tauri v2 event channel + hydrate settings & workspaces
   useEffect(() => {
@@ -46,8 +47,9 @@ export function App() {
       handleEvent(
         ev,
         (convId) => {
-          if (convId === wb.activeConversationId) {
-            void useBrainPanelStore.getState().loadArtifacts(convId, true);
+          const isCurrent = convId === wb.activeConversationId;
+          void useBrainPanelStore.getState().loadArtifacts(convId, isCurrent);
+          if (isCurrent) {
             setActiveTab('artifacts');
             wb.setRightPanelOpen(true);
           }
@@ -73,10 +75,11 @@ export function App() {
 
   // Rehydrate conversation detail & artifacts on chat selection
   useEffect(() => {
+    setCurrentConversation(activeConversationId);
     if (!activeConversationId) return;
     void hydrateConversation(activeConversationId);
     void loadArtifacts(activeConversationId, false);
-  }, [activeConversationId, hydrateConversation, loadArtifacts]);
+  }, [activeConversationId, hydrateConversation, loadArtifacts, setCurrentConversation]);
 
   // Global keyboard shortcuts (Ctrl+B, Ctrl+\, Ctrl+,, Ctrl+N, Ctrl+.)
   useEffect(() => {
@@ -107,13 +110,20 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [toggleLeftSidebar, setRightPanelOpen, openSettings, createNewChat, defaultModelId, refreshConversations]);
 
-  // Resizable 4px pointer-capture gutters
+  // Resizable 4px pointer-capture gutters (supports both left & right panelSide)
   useEffect(() => {
     const onMove = (e: PointerEvent) => {
       if (dragRef.current === 'left') {
         setLeftWidth(e.clientX);
-      } else if (dragRef.current === 'right') {
-        setRightWidth(window.innerWidth - e.clientX);
+      } else if (dragRef.current === 'panel') {
+        const side = useBrainPanelStore.getState().panelSide;
+        if (side === 'right') {
+          setRightWidth(window.innerWidth - e.clientX);
+        } else {
+          const wb = useWorkbenchStore.getState();
+          const leftOffset = wb.leftSidebarOpen ? wb.leftWidth + 4 : 0;
+          setRightWidth(e.clientX - leftOffset);
+        }
       }
     };
     const onUp = () => {
@@ -127,6 +137,29 @@ export function App() {
       window.removeEventListener('pointerup', onUp);
     };
   }, [setLeftWidth, setRightWidth]);
+
+  const panelGutter = (
+    <div
+      onPointerDown={() => {
+        dragRef.current = 'panel';
+        document.body.style.cursor = 'col-resize';
+      }}
+      className="w-1 shrink-0 cursor-col-resize bg-transparent transition hover:bg-sky-400/40"
+    />
+  );
+
+  const panelSlot = rightPanelOpen ? (
+    <>
+      {panelSide === 'right' && !panelExpanded && panelGutter}
+      <div
+        style={{ width: panelExpanded ? 'min(68vw, 920px)' : rightWidth }}
+        className="h-full shrink-0"
+      >
+        <RightPanel />
+      </div>
+      {panelSide === 'left' && !panelExpanded && panelGutter}
+    </>
+  ) : null;
 
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-[#0d1117] text-slate-100">
@@ -145,22 +178,9 @@ export function App() {
         </>
       )}
 
+      {panelSide === 'left' && panelSlot}
       <CenterPane />
-
-      {rightPanelOpen && (
-        <>
-          <div
-            onPointerDown={() => {
-              dragRef.current = 'right';
-              document.body.style.cursor = 'col-resize';
-            }}
-            className="w-1 shrink-0 cursor-col-resize bg-transparent transition hover:bg-sky-400/40"
-          />
-          <div style={{ width: rightWidth }} className="h-full shrink-0">
-            <RightPanel />
-          </div>
-        </>
-      )}
+      {panelSide === 'right' && panelSlot}
 
       <SettingsModal />
       <ProjectSettingsModal />
