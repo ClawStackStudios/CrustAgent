@@ -169,3 +169,14 @@ pub fn exit_plan_mode(
         .exit_plan_mode(&conversation_id)
         .map_err(|e| map_err(e, &state.redactor))
 }
+
+#[tauri::command]
+pub fn kill_terminal_command(
+    state: State<'_, AppState>,
+    command_id: String,
+) -> IpcResult<bool> {
+    state
+        .terminals
+        .kill(&command_id)
+        .map_err(|e| map_err(e, &state.redactor))
+}

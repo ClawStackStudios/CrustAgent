@@ -160,7 +160,28 @@ Before cutting the next wave of implementation, I mapped three separated plannin
 - **Spec 3 Panel Side (Locked Option A):** Default `Projects Tree | Chat | Workbench Panel` with 1-click `Swap Panel Side (⇄)` persisted in `localStorage` (`crustagent.panelSide`).
 
 ### Next Path
-Ready to execute **Wave 0**: re-verify `cargo test --workspace`, `cargo check --workspace`, and `npm run build` on `feat/chronological-brain-artifacts`, commit cleanly, and cut `feat/wave1-governance`.
+Executed **Waves 0–4** using isolated Git worktrees per parallel slice with zero-conflict octopus merges and full verification gates between every wave:
+
+## 2026-12-12 — Waves 0–4 Full Implementation (`feat/wave1-governance` → `feat/wave4-workbench-views`)
+
+1. **Wave 0 (`feat/chronological-brain-artifacts` `c1a7da0`):** Re-verified (`42/42` Rust tests, `0` warnings, `npm run build` green), committed cleanly, and cut `feat/wave1-governance`.
+2. **Wave 1 (`feat/wave1-governance` `20d7804`, Migration `004_governance_and_artifacts`):**
+   - **Hooks Engine (`crates/crustagent-core/src/hooks/{mod,types,system,user_loader,runner}.rs`):** Monotonic `System → Global (~/.crustagent/hooks/) → Workspace (<workspace>/.crustagent/hooks/)` cascade (`deny > force_ask > ask > allow`), `T13` repo command-hook trust (`workspaces.hooks_trusted`), `T15` post-overwrite boundary/floor/system re-check, `T16` `setpgid` + closed `stdin` + `10s`/`30s` timeout + `64 KiB` stdout cap, and strict zero-plugin-hooks isolation. Trimmed `tools/mod.rs` (`518` → `403` lines).
+   - **Classifier & 4-Option Gate (`gate/classifier.rs`, `gate/mod.rs`, `PermissionGateCard.tsx`, `PermissionsTab.tsx`):** Stage 1 `0ms` deterministic evaluator + orthogonal `Auto / Manual` Stage 2 cheap OpenRouter model (`classifier_model_id`), in-memory session whitelist (`GateCoordinator`), 4-option UX (`Approve Once` | `Deny` | `Save Whitelist [Session | Permanent]` | `"Or something else?"`). Note: caught and fixed a `trim_matches` bug in `validate_classifier_condition` where `'b'` stripped the leading `'b'` from `"bash"`.
+   - **First-Person Framing & Push Artifacts (`context.rs`, `verdict.rs`, `default_templates.rs`, `tools/artifacts.rs`, `ArtifactPushCard.tsx`, `CenterPane.tsx`):** Applied phenomenological framing, `artifact_kind` + `push_to_user` SQLite/sidecar persistence, coalesced `ArtifactPushCard`, and `0ms` standalone `"artifact"` / `"/artifact"` shortcut.
+   - **Verified:** `51/51` unit tests + `3` `integration_chronology` + `4` `integration_core` + `4` `integration_governance`, `cargo check --workspace` (`0` warnings), `npm run build` green.
+3. **Wave 2 (`feat/wave2-slash-customizations` `0e0fc58`, Migration `005_goals_and_customizations`):**
+   - **`/goal`, `/plan`, `/compact` (`loop_engine/{goal_loop,mod}.rs`, `tools/schemas.rs`, `GoalStatusBanner.tsx`):** Orthogonal `plan_mode` (`T14` safe), Stop-hook precedence (`ReconstructionLocked → PlanLocked → User Stop → /goal`), inter-continuation auto-compaction, `25`-continuation ceiling (`Continue +25`), 3-strike identical-error pause, cold-boot `active → paused` (`T17`), and `PlanLocked` schema filter. Trimmed `loop_engine/mod.rs` (`572` → `413` lines).
+   - **Workflows, Rules & Plugins (`brain/{workflows,plugins,customizations,mod}.rs`, `session_lock.rs`, `context.rs`):** `workflows/*.md` strictly respecting `Secure / Turbo` (`D3`), 4-tier `/` router (`Built-in > Workflow > Skill > Plain`), `glob` / `@rule:` / boundary-checked `@[label](path)` rules in KV-cache-safe dynamic tail, `plugins/<name>/` (`plugin.json` + `~/.crustagent/config.json`, symlink escape guard, zero hooks).
+   - **UI (`ComposerDock.tsx`, `CustomizationsTab.tsx`, `SettingsModal.tsx` `max-w-4xl`, `useChatStreamStore.ts`):** Grouped `/` picker and 5-subtab `CustomizationsTab`.
+   - **Verified:** `59/59` unit tests + `14` integration tests (including `3` `integration_customizations`), `cargo check --workspace`, `npm run build` green.
+4. **Wave 3 (`feat/wave3-visual-shell` `9b11cea`):**
+   - Nested `Projects > Chats` sidebar (`ProjectTree.tsx`, `LeftSidebar.tsx` trimmed to `129` lines, `list_all_workspace_conversations`), conversation-scoped `useBrainPanelStore.ts` (`artifactsByConv` `Blind Spot 1`), `PanelTopBar.tsx` (`[Overview | Review | Terminal | Brain] | [Artifact Tabs] | [⇄ ⤢ ✕]`), `App.tsx` dynamic `⇄` side flip (`crustagent.panelSide`), `CenterHeader.tsx` extraction (`CenterPane.tsx` `443` lines), and `ArtifactViewer.tsx` sub-header polish.
+   - **Verified:** `59/59` unit tests + `14` integration tests, `cargo check --workspace`, `npm run build` green.
+5. **Wave 4 (`feat/wave4-workbench-views`):**
+   - `OverviewView.tsx` (session `/goal`, `task_list.md` checklist, locks, token gauge, `story.md` preview), `tools/git_diff.rs` (`T18` `-c core.fsmonitor=false -c diff.external= --no-ext-diff --no-textconv`) + `ReviewView.tsx` read-only Git status/diff inspector, `TerminalView.tsx` live `run_command` stream + copy + `kill_terminal_command`, wired in `RightPanel.tsx`.
+   - `wc -l` audit confirmed `27,769` total lines across `crates/`, `src-tauri/src/`, and `src/` with every Wave 1–4 file under `485` lines.
+
 
 ## 2026-12-07 — Philosophy Alignment: Co-Evolution, Sovereignty & Story as Central Orbit
 
