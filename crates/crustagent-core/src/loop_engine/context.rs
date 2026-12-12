@@ -1,7 +1,8 @@
 use serde_json::Value;
 
-use crate::brain::customizations::{CustomizationBundle, LoadedSkill};
+use crate::brain::customizations::{CustomizationBundle, LoadedRule, LoadedSkill};
 use crate::brain::history::{HistoryEntry, UserProfile};
+use crate::brain::workflows::{LoadedWorkflow, WorkflowSummary};
 use crate::brain::types::{
     ArtifactRecord, CompactionCheckpointRecord, MessageRecord, PermissionMode, SessionMode,
     WorkspaceArtifactSummary, WorkspaceRecord,
@@ -46,7 +47,11 @@ pub struct SessionContextExtras {
     pub active_artifacts: Vec<ArtifactRecord>,
     pub recent_sessions: Vec<HistoryEntry>,
     pub recent_workspace_artifacts: Vec<WorkspaceArtifactSummary>,
+    pub workflows: Vec<WorkflowSummary>,
     pub active_skill: Option<LoadedSkill>,
+    pub active_workflow: Option<(LoadedWorkflow, Option<String>)>,
+    pub matched_glob_rules: Vec<LoadedRule>,
+    pub manual_rules: Vec<LoadedRule>,
 }
 
 /// Conservative token estimator for code/JSON (`ceil(utf8_bytes / 3.5) + 4 per message`).
@@ -90,18 +95,8 @@ pub fn assemble_chat_request(
     ephemeral_nudge: Option<&EphemeralNudge>,
 ) -> (ChatRequest, u64) {
     assemble_chat_request_with_extras(
-        model_id,
-        supports_tools,
-        brain_tools_only,
-        workspace,
-        boundary,
-        permission_mode,
-        promoted_block,
-        story_block,
-        checkpoint,
-        verbatim_messages,
-        ephemeral_nudge,
-        None,
+        model_id, supports_tools, brain_tools_only, workspace, boundary, permission_mode,
+        promoted_block, story_block, checkpoint, verbatim_messages, ephemeral_nudge, None,
     )
 }
 
@@ -145,15 +140,18 @@ pub fn assemble_chat_request_with_extras(
         if !ex.customizations.skills.is_empty() {
             sys.push_str("\n\n## Available Skills (Progressive Disclosure — invoke via /<name> or `read_skill`)\n");
             for sk in &ex.customizations.skills {
-                let hint = sk
-                    .argument_hint
-                    .as_deref()
-                    .map(|h| format!(" {h}"))
-                    .unwrap_or_default();
+                let hint = sk.argument_hint.as_deref().map(|h| format!(" {h}")).unwrap_or_default();
                 sys.push_str(&format!(
                     "- `/{}{}` ({}, disable_model_invocation={}): {} — `{}`\n",
                     sk.name, hint, sk.scope, sk.disable_model_invocation, sk.description, sk.path
                 ));
+            }
+        }
+        if !ex.workflows.is_empty() {
+            sys.push_str("\n\n## Available Workflows (<workflows> — explicit runbooks invoked via /<name>)\n");
+            for wf in &ex.workflows {
+                let hint = wf.argument_hint.as_deref().map(|h| format!(" {h}")).unwrap_or_default();
+                sys.push_str(&format!("- `/{}{}` ({}): {} — `{}`\n", wf.name, hint, wf.scope, wf.description, wf.path));
             }
         }
     }
@@ -248,12 +246,6 @@ pub fn assemble_chat_request_with_extras(
                 ));
             }
         }
-        if let Some(sk) = &ex.active_skill {
-            sys.push_str(&format!(
-                "\n\n## Invoked Skill: `/{}` ({})\n{}",
-                sk.summary.name, sk.summary.path, sk.body
-            ));
-        }
     }
 
     if let Some(cp) = checkpoint {
@@ -262,13 +254,7 @@ pub fn assemble_chat_request_with_extras(
     }
 
     let mut wire = Vec::with_capacity(verbatim_messages.len() + 3);
-    wire.push(WireMessage {
-        role: "system".to_string(),
-        content: Some(sys),
-        tool_calls: None,
-        tool_call_id: None,
-        reasoning_details: None,
-    });
+    wire.push(WireMessage { role: "system".into(), content: Some(sys), tool_calls: None, tool_call_id: None, reasoning_details: None });
 
     // Role-start guard: if mid-turn compaction starts verbatim history on `assistant`,
     // prepend an ephemeral `user` anchor so Anthropic/Gemini never reject with HTTP 400.
@@ -277,13 +263,7 @@ pub fn assemble_chat_request_with_extras(
         .map(|m| m.role == "assistant")
         .unwrap_or(false)
     {
-        wire.push(WireMessage {
-            role: "user".to_string(),
-            content: Some("[Continuing your current line of work from earlier in this session]".to_string()),
-            tool_calls: None,
-            tool_call_id: None,
-            reasoning_details: None,
-        });
+        wire.push(WireMessage { role: "user".into(), content: Some("[Continuing your current line of work from earlier in this session]".into()), tool_calls: None, tool_call_id: None, reasoning_details: None });
     }
 
     for m in verbatim_messages {
@@ -312,22 +292,35 @@ pub fn assemble_chat_request_with_extras(
         });
     }
 
-    // Tail-only ephemeral nudge injection (provider-safe role framing, never persisted)
+    // Dynamic turn tail (KV-cache prefix stability: glob rules, @rule:, active workflow/skill, nudges)
+    let mut tail_parts: Vec<String> = Vec::new();
+    if let Some(ex) = extras {
+        for r in ex.matched_glob_rules.iter().chain(ex.manual_rules.iter()) {
+            tail_parts.push(format!(
+                "<RULE scope=\"{}\" trigger=\"{}\" path=\"{}\">\n{}\n</RULE>",
+                r.scope, r.trigger, r.path, r.content.trim()
+            ));
+        }
+        if let Some((wf, args)) = &ex.active_workflow {
+            tail_parts.push(wf.format_for_context(permission_mode, args.as_deref()));
+        }
+        if let Some(sk) = &ex.active_skill {
+            tail_parts.push(format!(
+                "<INVOKED_SKILL name=\"/{}\" path=\"{}\">\n{}\n</INVOKED_SKILL>",
+                sk.summary.name, sk.summary.path, sk.body
+            ));
+        }
+    }
     if let Some(nudge) = ephemeral_nudge {
-        let block = format!("<crustagent_nudge>\n{}\n</crustagent_nudge>", nudge.prompt.trim());
-        if let Some(last) = wire.last_mut() {
-            if last.role == "user" {
-                let existing = last.content.take().unwrap_or_default();
-                last.content = Some(format!("{existing}\n\n{block}"));
-            } else {
-                wire.push(WireMessage {
-                    role: "user".to_string(),
-                    content: Some(block),
-                    tool_calls: None,
-                    tool_call_id: None,
-                    reasoning_details: None,
-                });
-            }
+        tail_parts.push(format!("<crustagent_nudge>\n{}\n</crustagent_nudge>", nudge.prompt.trim()));
+    }
+    if !tail_parts.is_empty() {
+        let block = format!("<ADDITIONAL_METADATA>\n{}\n</ADDITIONAL_METADATA>", tail_parts.join("\n\n"));
+        if let Some(last) = wire.last_mut().filter(|m| m.role == "user") {
+            let existing = last.content.take().unwrap_or_default();
+            last.content = Some(if existing.is_empty() { block } else { format!("{existing}\n\n{block}") });
+        } else {
+            wire.push(WireMessage { role: "user".into(), content: Some(block), tool_calls: None, tool_call_id: None, reasoning_details: None });
         }
     }
 
@@ -403,5 +396,39 @@ mod tests {
         assert!(sys.contains("## Your Current Session Thread (`story.md`)"));
         assert!(!sys.contains("## Active Workspace"));
         assert!(!sys.contains("## Global Promoted Memory (Tier 2)"));
+    }
+
+    #[test]
+    fn keeps_static_prefix_cache_stable_and_puts_dynamic_rules_in_tail() {
+        let tmp = TempDir::new().unwrap();
+        let brain_dir = tmp.path().join("brain");
+        std::fs::create_dir_all(&brain_dir).unwrap();
+        let boundary = WorkspaceBoundary::new(tmp.path(), &[], &brain_dir).unwrap();
+        let ws = WorkspaceRecord {
+            id: "ws-1".into(), name: "Demo".into(), root_path: tmp.path().display().to_string(),
+            git_common_dir: None, is_worktree: false, permission_mode: None,
+            hooks_trusted: false, created_at: "2026-01-01T00:00:00Z".into(),
+        };
+        let mut extras = SessionContextExtras::default();
+        extras.workflows.push(WorkflowSummary {
+            name: "check".into(), scope: "workspace".into(), plugin_name: None,
+            description: "Run checks".into(), argument_hint: None, has_turbo: false,
+            has_turbo_all: false, path: "/tmp/check.md".into(),
+        });
+        extras.matched_glob_rules.push(LoadedRule {
+            scope: "workspace".into(), priority: 6, source_kind: "rule".into(),
+            path: "/tmp/rust.md".into(), trigger: "glob".into(), globs: vec!["*.rs".into()],
+            description: None, content: "Use Result".into(), demoted_to_pointer: false,
+        });
+        let (req, _) = assemble_chat_request_with_extras(
+            "anthropic/claude-sonnet-4", true, false, &ws, &boundary, PermissionMode::Secure,
+            "", "", None, &[], None, Some(&extras),
+        );
+        let sys = req.messages[0].content.as_deref().unwrap();
+        assert!(sys.contains("## Available Workflows"));
+        assert!(!sys.contains("Use Result"));
+        let tail = req.messages.last().unwrap().content.as_deref().unwrap();
+        assert!(tail.contains("<ADDITIONAL_METADATA>"));
+        assert!(tail.contains("Use Result"));
     }
 }

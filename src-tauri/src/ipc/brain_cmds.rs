@@ -2,7 +2,14 @@ use serde::Serialize;
 use std::path::Path;
 use tauri::State;
 
-use crustagent_core::brain::customizations::{discover_skills, SkillSummary};
+use crustagent_core::brain::customizations::{
+    discover_skills, load_customizations, LoadedRule, SkillSummary,
+};
+use crustagent_core::brain::plugins::{discover_plugins, set_plugin_enabled, DiscoveredPlugin};
+use crustagent_core::brain::workflows::{discover_workflows, WorkflowSummary};
+use crustagent_core::loop_engine::session_lock::{
+    list_slash_commands as core_list_slash_commands, SlashCommandEntry,
+};
 use crustagent_core::brain::session_story::read_session_story;
 use crustagent_core::brain::story::BrainTarget;
 use crustagent_core::brain::types::{
@@ -17,6 +24,15 @@ use crate::ipc::{map_err, AppState, IpcResult};
 pub struct ArtifactContentPayload {
     pub record: ArtifactRecord,
     pub content: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct CustomizationsOverview {
+
+    pub rules: Vec<LoadedRule>,
+    pub workflows: Vec<WorkflowSummary>,
+    pub skills: Vec<SkillSummary>,
+    pub plugins: Vec<DiscoveredPlugin>,
 }
 
 #[derive(Debug, Serialize)]
@@ -167,4 +183,49 @@ pub async fn forget_brain_entry(
         scope: tier.as_str().to_string(),
     });
     get_brain_state(state, workspace_id).await
+}
+
+#[tauri::command]
+pub fn list_customizations_overview(
+    state: State<'_, AppState>,
+    workspace_id: String,
+) -> IpcResult<CustomizationsOverview> {
+    let ws = state
+        .db
+        .get_workspace(&workspace_id)
+        .map_err(|e| map_err(e, &state.redactor))?;
+    let ws_root = Path::new(&ws.root_path);
+    let bundle = load_customizations(&state.paths, ws_root);
+    let workflows = discover_workflows(&state.paths, ws_root);
+    let plugins = discover_plugins(&state.paths, ws_root);
+    Ok(CustomizationsOverview {
+        rules: bundle.rules,
+        workflows,
+        skills: bundle.skills,
+        plugins,
+    })
+}
+
+#[tauri::command]
+pub fn toggle_plugin(
+    state: State<'_, AppState>,
+    workspace_id: String,
+    plugin_name: String,
+    enabled: bool,
+) -> IpcResult<CustomizationsOverview> {
+    set_plugin_enabled(&state.paths, &plugin_name, enabled)
+        .map_err(|e| map_err(e, &state.redactor))?;
+    list_customizations_overview(state, workspace_id)
+}
+
+#[tauri::command]
+pub fn list_slash_commands(
+    state: State<'_, AppState>,
+    workspace_id: String,
+) -> IpcResult<Vec<SlashCommandEntry>> {
+    let ws = state
+        .db
+        .get_workspace(&workspace_id)
+        .map_err(|e| map_err(e, &state.redactor))?;
+    Ok(core_list_slash_commands(&state.paths, Path::new(&ws.root_path)))
 }
