@@ -125,6 +125,20 @@ where
                     let msg = format!("Permanently denied site '{pattern}'");
                     Ok(denied_result("always_deny_site", format_user_declined_observation(&action_desc, Some(&msg), ctx.redactor)))
                 }
+                GateDecision::SaveCondition { action, condition_kind, pattern, session_only, .. } => {
+                    let label = format_save_condition_label(!*session_only);
+                    on_gate_resolved(&gate_id, &decision, Some(pattern));
+                    if action == "deny" {
+                        let msg = format!("Saved rule '{condition_kind}:{pattern}'");
+                        Ok(denied_result(label, format_user_declined_observation(&action_desc, Some(&msg), ctx.redactor)))
+                    } else {
+                        Ok((label.into(), None))
+                    }
+                }
+                GateDecision::DenyWithGuidance { guidance } => {
+                    on_gate_resolved(&gate_id, &decision, None);
+                    Ok(("deny_with_guidance".into(), Some(format_deny_with_guidance_result(&action_desc, guidance, ctx.redactor))))
+                }
                 GateDecision::Deny { reason } => {
                     on_gate_resolved(&gate_id, &decision, None);
                     Ok(denied_result("denied", format_user_declined_observation(&action_desc, reason.as_deref(), ctx.redactor)))

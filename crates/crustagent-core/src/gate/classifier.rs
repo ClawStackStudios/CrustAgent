@@ -91,7 +91,11 @@ pub fn validate_classifier_condition(
             validate_prefix_rule(pat).map_err(CoreError::Validation)?;
         }
         "command_regex" => {
-            let bare = pat.trim_matches(|c| matches!(c, '^' | '$' | ' ' | '\\' | 'b'));
+            let bare = pat
+                .trim_matches(|c| matches!(c, '^' | '$' | ' '))
+                .trim_start_matches("\\b")
+                .trim_end_matches("\\b")
+                .trim();
             if FORBIDDEN_BINARIES.contains(&bare.to_ascii_lowercase().as_str()) {
                 return Err(CoreError::Validation(format!(
                     "bare binary '{bare}' is not eligible for command_regex"

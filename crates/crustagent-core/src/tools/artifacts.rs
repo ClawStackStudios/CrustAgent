@@ -3,12 +3,11 @@ use std::path::PathBuf;
 use std::sync::OnceLock;
 
 use regex::Regex;
-use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
 use crate::brain::db::BrainDb;
-use crate::brain::types::ArtifactRecord;
+use crate::brain::types::{ArtifactKind, ArtifactRecord};
 use crate::brain::{ensure_real_dir, write_file_0600, BrainPaths};
 use crate::error::{CoreError, CoreResult};
 use crate::security::redactor::Redactor;
@@ -19,24 +18,15 @@ const WINDOWS_RESERVED: &[&str] = &[
     "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
 ];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "snake_case")]
-pub enum ArtifactKind { #[default] General, TaskList, Walkthrough, Plan }
-
-impl ArtifactKind {
-    pub fn as_str(&self) -> &'static str {
-        match self { Self::General => "general", Self::TaskList => "task_list", Self::Walkthrough => "walkthrough", Self::Plan => "plan" }
-    }
-    pub fn from_str_or_filename(kind: Option<&str>, filename: &str) -> Self {
-        match kind.map(|s| s.trim().to_ascii_lowercase()).as_deref() {
-            Some("task_list") => Self::TaskList,
-            Some("walkthrough") => Self::Walkthrough,
-            Some("plan") => Self::Plan,
-            Some("general") => Self::General,
-            _ if filename.eq_ignore_ascii_case("task_list.md") => Self::TaskList,
-            _ if filename.eq_ignore_ascii_case("walkthrough.md") => Self::Walkthrough,
-            _ => Self::General,
-        }
+fn resolve_artifact_kind(kind: Option<&str>, filename: &str) -> ArtifactKind {
+    match kind.map(|s| s.trim().to_ascii_lowercase()).as_deref() {
+        Some("task_list") => ArtifactKind::TaskList,
+        Some("walkthrough") => ArtifactKind::Walkthrough,
+        Some("plan") => ArtifactKind::Plan,
+        Some("general") => ArtifactKind::General,
+        _ if filename.eq_ignore_ascii_case("task_list.md") => ArtifactKind::TaskList,
+        _ if filename.eq_ignore_ascii_case("walkthrough.md") => ArtifactKind::Walkthrough,
+        _ => ArtifactKind::General,
     }
 }
 
@@ -115,7 +105,7 @@ pub fn exec_write_artifact_with_options(
     artifact_kind: Option<&str>,
     push_to_user: bool,
 ) -> CoreResult<(ArtifactRecord, bool, Value)> {
-    let kind = ArtifactKind::from_str_or_filename(artifact_kind, filename);
+    let kind = resolve_artifact_kind(artifact_kind, filename);
     Uuid::parse_str(conversation_id)
         .map_err(|_| CoreError::Validation("invalid conversation_id UUID".into()))?;
     validate_artifact_filename(filename)?;
@@ -162,12 +152,14 @@ pub fn exec_write_artifact_with_options(
         .map(|s| redactor.redact(s))
         .unwrap_or_else(|| derive_summary(&scrubbed));
 
-    let (record, created) = db.upsert_artifact(
+    let (record, created) = db.upsert_artifact_with_kind(
         conversation_id,
         filename,
         &clean_title,
         &clean_summary,
         &rel_path,
+        kind,
+        push_to_user,
     )?;
 
     // Write companion `<filename>.metadata.json` sidecar (Antigravity pattern)

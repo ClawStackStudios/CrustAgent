@@ -378,6 +378,7 @@ mod tests {
             git_common_dir: None,
             is_worktree: false,
             permission_mode: None,
+            hooks_trusted: false,
             created_at: "2026-01-01T00:00:00Z".into(),
         };
         let mut extras = SessionContextExtras::default();

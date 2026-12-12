@@ -65,11 +65,16 @@ export interface ModelInfo {
   is_free: boolean;
 }
 
+export type ClassifierMode = 'auto' | 'manual';
+export type ArtifactKind = 'general' | 'task_list' | 'walkthrough' | 'plan';
+
 export interface AppSettings {
   default_model_id: string | null;
   global_permission_mode: PermissionMode;
   compaction_threshold_pct: number;
   favorite_model_ids: string[];
+  classifier_mode?: ClassifierMode;
+  classifier_model_id?: string | null;
 }
 
 export interface BuiltinNudgeDescriptor {
@@ -198,6 +203,8 @@ export interface ArtifactRecord {
   title: string;
   summary: string;
   relative_path: string;
+  artifact_kind?: ArtifactKind;
+  push_to_user?: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -276,6 +283,16 @@ export type GateDecision =
   | { kind: 'always_allow_prefix'; prefix: string }
   | { kind: 'always_allow_site'; pattern: string }
   | { kind: 'always_deny_site'; pattern: string }
+  | {
+      kind: 'save_condition';
+      tool_matcher: string;
+      condition_kind: string;
+      pattern: string;
+      action: string;
+      description: string;
+      session_only: boolean;
+    }
+  | { kind: 'deny_with_guidance'; guidance: string }
   | { kind: 'deny'; reason: string | null };
 
 export interface ActiveTurnSnapshot {

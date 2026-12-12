@@ -18,6 +18,7 @@ use crate::brain::story::BrainService;
 use crate::brain::types::{ArtifactRecord, PermissionMode, SessionMode};
 use crate::brain::BrainPaths;
 use crate::error::{CoreError, CoreResult};
+use crate::gate::classifier::{evaluate_stage1, ClassifierVerdict};
 use crate::gate::policy::{
     decide_file_read, decide_file_write, decide_run_command, decide_web_fetch, GatePromptSpec,
     GateReason, GateVerdict,
@@ -31,7 +32,7 @@ use crate::hooks::{evaluate_post_tool_use, evaluate_pre_tool_use};
 use crate::security::boundary::{ResolvedPath, WorkspaceBoundary};
 use crate::security::redactor::Redactor;
 use crate::security::web_policy::{parse_and_validate_https_url, WebPermissionRuleRecord};
-use crate::tools::artifacts::exec_write_artifact;
+use crate::tools::artifacts::exec_write_artifact_with_options;
 use crate::tools::brain_tools::{
     exec_brain_forget, exec_brain_promote, exec_story_append, exec_story_reflect,
     exec_story_update_sections,
@@ -97,8 +98,7 @@ where
 {
     let pre_resolved = pre_resolve_fs_target(ctx.boundary, tool_name, args)?;
     let user_hooks = load_user_hooks(&ctx.paths.crustagent_home(), ctx.boundary.workspace_root());
-    // Track A2 wires `workspaces.hooks_trusted` from DB into ToolContext/BrainDb.
-    let hooks_trusted = false;
+    let hooks_trusted = ctx.db.get_workspace(ctx.workspace_id).ok().map(|w| w.hooks_trusted).unwrap_or(false);
 
     let pre_ctx = make_hook_ctx(ctx, HookEvent::PreToolUse, tool_name, tool_summary, args, pre_resolved.as_ref(), None, hooks_trusted);
     let pre_hook = evaluate_pre_tool_use(&pre_ctx, &user_hooks).await;
@@ -185,28 +185,49 @@ fn pre_resolve_fs_target(boundary: &WorkspaceBoundary, tool_name: &str, args: &V
     }
 }
 
-fn apply_hook_prompt(verdict: GateVerdict, pre_hook: &HookOutcome, tool_name: &str, tool_summary: &str, target: &str) -> GateVerdict {
-    if !matches!(verdict, GateVerdict::AutoAllow) || !pre_hook.decision.is_prompt() {
-        return verdict;
+fn apply_classifier_and_hooks(
+    ctx: &ToolContext<'_>,
+    verdict: GateVerdict,
+    pre_hook: &HookOutcome,
+    tool_name: &str,
+    tool_summary: &str,
+    target: &str,
+) -> GateVerdict {
+    if pre_hook.decision.is_prompt() && matches!(verdict, GateVerdict::AutoAllow) {
+        let reason = match pre_hook.gate_label.as_deref() {
+            Some("protected_git_internal") => GateReason::ProtectedGitInternal,
+            Some("protected_customization") => GateReason::ProtectedCustomization,
+            Some("outside_boundary") => GateReason::OutsideBoundary,
+            Some("safety_floor") => GateReason::SafetyFloor,
+            _ => GateReason::SecureCommand,
+        };
+        return GateVerdict::Prompt(GatePromptSpec {
+            tool_name: tool_name.to_string(),
+            tool_summary: tool_summary.to_string(),
+            reason,
+            reason_detail: pre_hook.reason.clone().unwrap_or_else(|| "Harness hook requires explicit approval.".into()),
+            target_display: sanitize_display(target),
+            allow_prefix_option: false,
+            suggested_prefix: None,
+            allow_site_options: false,
+            suggested_site: None,
+        });
     }
-    let reason = match pre_hook.gate_label.as_deref() {
-        Some("protected_git_internal") => GateReason::ProtectedGitInternal,
-        Some("protected_customization") => GateReason::ProtectedCustomization,
-        Some("outside_boundary") => GateReason::OutsideBoundary,
-        Some("safety_floor") => GateReason::SafetyFloor,
-        _ => GateReason::SecureCommand,
-    };
-    GateVerdict::Prompt(GatePromptSpec {
-        tool_name: tool_name.to_string(),
-        tool_summary: tool_summary.to_string(),
-        reason,
-        reason_detail: pre_hook.reason.clone().unwrap_or_else(|| "Harness hook requires explicit approval.".into()),
-        target_display: sanitize_display(target),
-        allow_prefix_option: false,
-        suggested_prefix: None,
-        allow_site_options: false,
-        suggested_site: None,
-    })
+    if matches!(verdict, GateVerdict::Prompt(_)) && !pre_hook.decision.is_prompt() {
+        if let Ok(conds) = ctx.db.list_classifier_conditions(Some(ctx.workspace_id)) {
+            if let Some(cv) = evaluate_stage1(tool_name, target, &conds) {
+                match cv {
+                    ClassifierVerdict::HardDeny { reason } => return GateVerdict::HardDeny { reason },
+                    ClassifierVerdict::Pass => return GateVerdict::AutoAllow,
+                    ClassifierVerdict::Ambiguous { .. } => {}
+                }
+            }
+        }
+        if ctx.gate.matches_session_whitelist(ctx.conversation_id, tool_name, target) {
+            return GateVerdict::AutoAllow;
+        }
+    }
+    verdict
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -230,7 +251,7 @@ where
     } else {
         decide_file_read(tool_name, tool_summary, &resolved, ctx.boundary)
     };
-    let verdict = apply_hook_prompt(base, pre_hook, tool_name, tool_summary, &resolved.canonical.display().to_string());
+    let verdict = apply_classifier_and_hooks(ctx, base, pre_hook, tool_name, tool_summary, &resolved.canonical.display().to_string());
     let (gate_label, denied) = resolve_verdict(ctx, verdict, None, on_gate_request, on_gate_resolved).await?;
     if let Some(deny_res) = denied {
         return Ok(deny_res);
@@ -277,7 +298,7 @@ where
         _ => ctx.boundary.resolve(".")?,
     };
     let base = decide_run_command(tool_summary, command, &cwd_resolved.canonical, ctx.permission_mode, ctx.saved_prefixes, ctx.boundary);
-    let verdict = apply_hook_prompt(base, pre_hook, "run_command", tool_summary, command);
+    let verdict = apply_classifier_and_hooks(ctx, base, pre_hook, "run_command", tool_summary, command);
     let (gate_label, denied) = resolve_verdict(ctx, verdict, Some(command.to_string()), on_gate_request, on_gate_resolved).await?;
     if let Some(deny_res) = denied {
         return Ok(deny_res);
@@ -321,7 +342,7 @@ where
     };
 
     let base = decide_web_fetch(tool_name, tool_summary, &target, ctx.web_rules);
-    let verdict = apply_hook_prompt(base, pre_hook, tool_name, tool_summary, &target.normalized_url);
+    let verdict = apply_classifier_and_hooks(ctx, base, pre_hook, tool_name, tool_summary, &target.normalized_url);
     let (gate_label, denied) = resolve_verdict(ctx, verdict, Some(target.normalized_url.clone()), on_gate_request, on_gate_resolved).await?;
     if let Some(deny_res) = denied {
         return Ok(deny_res);
@@ -347,7 +368,9 @@ async fn dispatch_misc_tool(ctx: &ToolContext<'_>, tool_name: &str, args: &Value
         "write_artifact" => {
             let filename = req_str(args, "filename")?;
             let title = args.get("title").and_then(Value::as_str).unwrap_or(filename);
-            let (record, _created, out) = exec_write_artifact(ctx.db, ctx.paths, ctx.redactor, ctx.conversation_id, filename, title, args.get("summary").and_then(Value::as_str), req_str(args, "content")?)?;
+            let kind = args.get("artifact_kind").and_then(Value::as_str);
+            let push = args.get("push_to_user").and_then(Value::as_bool).unwrap_or(false);
+            let (record, _created, out) = exec_write_artifact_with_options(ctx.db, ctx.paths, ctx.redactor, ctx.conversation_id, filename, title, args.get("summary").and_then(Value::as_str), req_str(args, "content")?, kind, push)?;
             Ok(ok_auto(out, Some(ToolSideEffect::ArtifactUpdated(record))))
         }
         "story_append" => Ok(ok_auto(exec_story_append(ctx.brain, ctx.workspace_id, ctx.conversation_id, args).await?, Some(ToolSideEffect::BrainUpdated { workspace_id: ctx.workspace_id.to_string(), scope: "story" }))),
