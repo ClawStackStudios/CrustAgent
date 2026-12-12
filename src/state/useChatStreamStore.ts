@@ -12,6 +12,8 @@ import type {
   ToolRunRecord,
 } from '../lib/types';
 
+const MAX_TERMINAL_OUTPUT_CHARS = 128 * 1024;
+
 export interface LiveToolCard {
   toolRunId: string;
   toolName: string;
@@ -47,6 +49,7 @@ export interface NudgeBanner {
 interface ChatStreamState {
   detailsByConv: Record<string, ConversationDetail>;
   liveTurnsByConv: Record<string, LiveTurnState>;
+  terminalOutputByToolRun: Record<string, string>;
   pendingGatesByConv: Record<string, PendingGateSnapshot[]>;
   usageByConv: Record<string, UsageState>;
   nudgeByConv: Record<string, NudgeBanner | null>;
@@ -77,6 +80,7 @@ export function getDeltaBuffer(): StreamDeltaBuffer {
 export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
   detailsByConv: {},
   liveTurnsByConv: {},
+  terminalOutputByToolRun: {},
   pendingGatesByConv: {},
   usageByConv: {},
   nudgeByConv: {},
@@ -139,9 +143,19 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
   applyBufferedDeltas: (batch) => {
     set((s) => {
       const nextLive = { ...s.liveTurnsByConv };
+      let nextTerm: Record<string, string> | null = null;
       for (const item of batch) {
         const cur = nextLive[item.conversationId];
         if (!cur || cur.turnId !== item.turnId || item.lastSeq <= cur.lastSeq) continue;
+        for (const [runId, chunk] of Object.entries(item.toolOutput)) {
+          if (!chunk) continue;
+          if (!nextTerm) nextTerm = { ...s.terminalOutputByToolRun };
+          const combined = (nextTerm[runId] ?? '') + chunk;
+          nextTerm[runId] =
+            combined.length > MAX_TERMINAL_OUTPUT_CHARS
+              ? combined.slice(-MAX_TERMINAL_OUTPUT_CHARS)
+              : combined;
+        }
         const nextTools = cur.tools.map((t) =>
           item.toolOutput[t.toolRunId]
             ? { ...t, outputStream: t.outputStream + item.toolOutput[t.toolRunId] }
@@ -155,7 +169,9 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
           tools: nextTools,
         };
       }
-      return { liveTurnsByConv: nextLive };
+      return nextTerm
+        ? { liveTurnsByConv: nextLive, terminalOutputByToolRun: nextTerm }
+        : { liveTurnsByConv: nextLive };
     });
   },
 
