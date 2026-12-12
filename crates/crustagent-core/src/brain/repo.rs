@@ -4,8 +4,10 @@ use uuid::Uuid;
 
 use crate::brain::db::BrainDb;
 use crate::brain::types::{
-    AllowedDirRecord, AppSettings, PermissionMode, PermissionRuleRecord, WorkspaceRecord,
+    AllowedDirRecord, AppSettings, ClassifierConditionRecord, PermissionMode,
+    PermissionRuleRecord, WorkspaceRecord,
 };
+use crate::gate::classifier::validate_classifier_condition;
 use crate::error::{CoreError, CoreResult};
 use crate::security::web_policy::{
     normalize_web_pattern, WebPermissionRuleRecord, WebRuleAction,
@@ -22,7 +24,7 @@ impl BrainDb {
         self.with_conn(|conn| {
             let existing: Option<WorkspaceRecord> = conn
                 .query_row(
-                    "SELECT id, name, root_path, git_common_dir, is_worktree, permission_mode, created_at
+                    "SELECT id, name, root_path, git_common_dir, is_worktree, permission_mode, hooks_trusted, created_at
                      FROM workspaces WHERE root_path = ?1",
                     params![canonical_root],
                     map_workspace,
@@ -35,8 +37,8 @@ impl BrainDb {
             let id = Uuid::new_v4().to_string();
             let now = Utc::now().to_rfc3339();
             conn.execute(
-                "INSERT INTO workspaces (id, name, root_path, git_common_dir, is_worktree, permission_mode, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, NULL, ?6)",
+                "INSERT INTO workspaces (id, name, root_path, git_common_dir, is_worktree, permission_mode, hooks_trusted, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, NULL, 0, ?6)",
                 params![id, name, canonical_root, git_common_dir, is_worktree as i64, now],
             )?;
             Ok(WorkspaceRecord {
@@ -46,6 +48,7 @@ impl BrainDb {
                 git_common_dir: git_common_dir.map(str::to_string),
                 is_worktree,
                 permission_mode: None,
+                hooks_trusted: false,
                 created_at: now,
             })
         })
@@ -54,7 +57,7 @@ impl BrainDb {
     pub fn list_workspaces(&self) -> CoreResult<Vec<WorkspaceRecord>> {
         self.with_conn(|conn| {
             let mut stmt = conn.prepare(
-                "SELECT id, name, root_path, git_common_dir, is_worktree, permission_mode, created_at
+                "SELECT id, name, root_path, git_common_dir, is_worktree, permission_mode, hooks_trusted, created_at
                  FROM workspaces ORDER BY created_at DESC",
             )?;
             let rows = stmt.query_map([], map_workspace)?;
@@ -65,7 +68,7 @@ impl BrainDb {
     pub fn get_workspace(&self, workspace_id: &str) -> CoreResult<WorkspaceRecord> {
         self.with_conn(|conn| {
             conn.query_row(
-                "SELECT id, name, root_path, git_common_dir, is_worktree, permission_mode, created_at
+                "SELECT id, name, root_path, git_common_dir, is_worktree, permission_mode, hooks_trusted, created_at
                  FROM workspaces WHERE id = ?1",
                 params![workspace_id],
                 map_workspace,
@@ -84,6 +87,24 @@ impl BrainDb {
             let affected = conn.execute(
                 "UPDATE workspaces SET permission_mode = ?2 WHERE id = ?1",
                 params![workspace_id, mode.map(|m| m.as_str())],
+            )?;
+            if affected == 0 {
+                return Err(CoreError::NotFound(format!("workspace {workspace_id}")));
+            }
+            Ok(())
+        })?;
+        self.get_workspace(workspace_id)
+    }
+
+    pub fn set_workspace_hooks_trusted(
+        &self,
+        workspace_id: &str,
+        trusted: bool,
+    ) -> CoreResult<WorkspaceRecord> {
+        self.with_conn(|conn| {
+            let affected = conn.execute(
+                "UPDATE workspaces SET hooks_trusted = ?2 WHERE id = ?1",
+                params![workspace_id, trusted as i64],
             )?;
             if affected == 0 {
                 return Err(CoreError::NotFound(format!("workspace {workspace_id}")));
@@ -351,6 +372,63 @@ impl BrainDb {
             Ok(())
         })
     }
+
+    pub fn add_classifier_condition(
+        &self,
+        workspace_id: Option<&str>,
+        tool_matcher: &str,
+        condition_kind: &str,
+        pattern: &str,
+        action: &str,
+        description: &str,
+    ) -> CoreResult<ClassifierConditionRecord> {
+        validate_classifier_condition(tool_matcher, condition_kind, pattern, action)?;
+        let id = Uuid::new_v4().to_string();
+        let now = Utc::now().to_rfc3339();
+        let tm = tool_matcher.trim();
+        let pat = pattern.trim();
+        let desc = description.trim();
+        self.with_conn(|conn| {
+            conn.execute(
+                "INSERT INTO classifier_conditions (id, workspace_id, tool_matcher, condition_kind, pattern, action, description, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![id, workspace_id, tm, condition_kind, pat, action, desc, now],
+            )?;
+            Ok(ClassifierConditionRecord {
+                id,
+                workspace_id: workspace_id.map(str::to_string),
+                tool_matcher: tm.to_string(),
+                condition_kind: condition_kind.to_string(),
+                pattern: pat.to_string(),
+                action: action.to_string(),
+                description: desc.to_string(),
+                created_at: now,
+            })
+        })
+    }
+
+    pub fn list_classifier_conditions(
+        &self,
+        workspace_id: Option<&str>,
+    ) -> CoreResult<Vec<ClassifierConditionRecord>> {
+        self.with_conn(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT id, workspace_id, tool_matcher, condition_kind, pattern, action, description, created_at
+                 FROM classifier_conditions
+                 WHERE workspace_id IS NULL OR (?1 IS NOT NULL AND workspace_id = ?1)
+                 ORDER BY created_at ASC",
+            )?;
+            let rows = stmt.query_map(params![workspace_id], map_classifier_condition)?;
+            Ok(rows.collect::<Result<Vec<_>, _>>()?)
+        })
+    }
+
+    pub fn delete_classifier_condition(&self, id: &str) -> CoreResult<()> {
+        self.with_conn(|conn| {
+            conn.execute("DELETE FROM classifier_conditions WHERE id = ?1", params![id])?;
+            Ok(())
+        })
+    }
 }
 
 fn map_web_rule(r: &rusqlite::Row<'_>) -> rusqlite::Result<WebPermissionRuleRecord> {
@@ -364,6 +442,19 @@ fn map_web_rule(r: &rusqlite::Row<'_>) -> rusqlite::Result<WebPermissionRuleReco
     })
 }
 
+fn map_classifier_condition(r: &rusqlite::Row<'_>) -> rusqlite::Result<ClassifierConditionRecord> {
+    Ok(ClassifierConditionRecord {
+        id: r.get(0)?,
+        workspace_id: r.get(1)?,
+        tool_matcher: r.get(2)?,
+        condition_kind: r.get(3)?,
+        pattern: r.get(4)?,
+        action: r.get(5)?,
+        description: r.get(6)?,
+        created_at: r.get(7)?,
+    })
+}
+
 fn map_workspace(r: &rusqlite::Row<'_>) -> rusqlite::Result<WorkspaceRecord> {
     let mode_raw: Option<String> = r.get(5)?;
     Ok(WorkspaceRecord {
@@ -373,6 +464,7 @@ fn map_workspace(r: &rusqlite::Row<'_>) -> rusqlite::Result<WorkspaceRecord> {
         git_common_dir: r.get(3)?,
         is_worktree: r.get::<_, i64>(4)? != 0,
         permission_mode: mode_raw.as_deref().and_then(PermissionMode::parse),
-        created_at: r.get(6)?,
+        hooks_trusted: r.get::<_, i64>(6)? != 0,
+        created_at: r.get(7)?,
     })
 }

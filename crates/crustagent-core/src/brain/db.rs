@@ -7,7 +7,24 @@ use rusqlite::{params, Connection};
 use crate::brain::{set_file_0600, BrainPaths};
 use crate::error::{CoreError, CoreResult};
 
-const LATEST_MIGRATION_VERSION: i64 = 3;
+const LATEST_MIGRATION_VERSION: i64 = 4;
+
+const MIGRATION_004_GOVERNANCE_AND_ARTIFACTS: &str = r#"
+CREATE TABLE IF NOT EXISTS classifier_conditions (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    tool_matcher TEXT NOT NULL,
+    condition_kind TEXT NOT NULL CHECK(condition_kind IN ('path_prefix', 'command_prefix', 'command_regex', 'web_host')),
+    pattern TEXT NOT NULL,
+    action TEXT NOT NULL CHECK(action IN ('allow', 'deny')),
+    description TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_classifier_conditions_ws ON classifier_conditions(workspace_id, created_at ASC);
+ALTER TABLE workspaces ADD COLUMN hooks_trusted INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE artifacts ADD COLUMN artifact_kind TEXT NOT NULL DEFAULT 'general' CHECK(artifact_kind IN ('general', 'task_list', 'walkthrough', 'plan'));
+ALTER TABLE artifacts ADD COLUMN push_to_user INTEGER NOT NULL DEFAULT 0;
+"#;
 
 const MIGRATION_003_CHRONOLOGY_AND_ARTIFACTS: &str = r#"
 ALTER TABLE conversations ADD COLUMN session_mode TEXT NOT NULL DEFAULT 'normal'
@@ -327,62 +344,40 @@ fn run_migrations(conn: &Connection) -> CoreResult<()> {
         )));
     }
 
-    if current < 1 {
-        conn.execute_batch("BEGIN IMMEDIATE;")?;
-        let apply = (|| -> CoreResult<()> {
-            conn.execute_batch(MIGRATION_001_INITIAL)?;
-            conn.execute(
-                "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?1, ?2, ?3)",
-                params![1i64, "001_initial", Utc::now().to_rfc3339()],
-            )?;
-            Ok(())
-        })();
-        match apply {
-            Ok(()) => conn.execute_batch("COMMIT;")?,
-            Err(e) => {
-                let _ = conn.execute_batch("ROLLBACK;");
-                return Err(e);
-            }
-        }
-    }
+    let migrations: &[(i64, &str, &str)] = &[
+        (1, "001_initial", MIGRATION_001_INITIAL),
+        (2, "002_web_permissions", MIGRATION_002_WEB_PERMISSIONS),
+        (3, "003_chronology_and_artifacts", MIGRATION_003_CHRONOLOGY_AND_ARTIFACTS),
+        (4, "004_governance_and_artifacts", MIGRATION_004_GOVERNANCE_AND_ARTIFACTS),
+    ];
 
-    if current < 2 {
-        conn.execute_batch("BEGIN IMMEDIATE;")?;
-        let apply = (|| -> CoreResult<()> {
-            conn.execute_batch(MIGRATION_002_WEB_PERMISSIONS)?;
-            conn.execute(
-                "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?1, ?2, ?3)",
-                params![2i64, "002_web_permissions", Utc::now().to_rfc3339()],
-            )?;
-            Ok(())
-        })();
-        match apply {
-            Ok(()) => conn.execute_batch("COMMIT;")?,
-            Err(e) => {
-                let _ = conn.execute_batch("ROLLBACK;");
-                return Err(e);
-            }
-        }
-    }
-
-    if current < 3 {
-        conn.execute_batch("BEGIN IMMEDIATE;")?;
-        let apply = (|| -> CoreResult<()> {
-            conn.execute_batch(MIGRATION_003_CHRONOLOGY_AND_ARTIFACTS)?;
-            conn.execute(
-                "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?1, ?2, ?3)",
-                params![3i64, "003_chronology_and_artifacts", Utc::now().to_rfc3339()],
-            )?;
-            Ok(())
-        })();
-        match apply {
-            Ok(()) => conn.execute_batch("COMMIT;")?,
-            Err(e) => {
-                let _ = conn.execute_batch("ROLLBACK;");
-                return Err(e);
-            }
+    for &(version, name, sql) in migrations {
+        if current < version {
+            apply_migration(conn, version, name, sql)?;
         }
     }
 
     Ok(())
+}
+
+fn apply_migration(conn: &Connection, version: i64, name: &str, sql: &str) -> CoreResult<()> {
+    conn.execute_batch("BEGIN IMMEDIATE;")?;
+    let apply = (|| -> CoreResult<()> {
+        conn.execute_batch(sql)?;
+        conn.execute(
+            "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?1, ?2, ?3)",
+            params![version, name, Utc::now().to_rfc3339()],
+        )?;
+        Ok(())
+    })();
+    match apply {
+        Ok(()) => {
+            conn.execute_batch("COMMIT;")?;
+            Ok(())
+        }
+        Err(e) => {
+            let _ = conn.execute_batch("ROLLBACK;");
+            Err(e)
+        }
+    }
 }

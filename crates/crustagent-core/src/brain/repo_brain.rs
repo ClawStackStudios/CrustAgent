@@ -4,8 +4,8 @@ use uuid::Uuid;
 
 use crate::brain::db::BrainDb;
 use crate::brain::types::{
-    ArtifactRecord, BrainEntryRecord, BrainEntryStatus, BrainFileStateRecord, BrainTier,
-    CustomNudgeRecord, NudgeCadenceType, WorkspaceArtifactSummary,
+    ArtifactKind, ArtifactRecord, BrainEntryRecord, BrainEntryStatus, BrainFileStateRecord,
+    BrainTier, CustomNudgeRecord, NudgeCadenceType, WorkspaceArtifactSummary,
 };
 use crate::error::{CoreError, CoreResult};
 
@@ -22,11 +22,33 @@ impl BrainDb {
         summary: &str,
         relative_path: &str,
     ) -> CoreResult<(ArtifactRecord, bool)> {
+        self.upsert_artifact_with_kind(
+            conv_id,
+            filename,
+            title,
+            summary,
+            relative_path,
+            ArtifactKind::General,
+            false,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn upsert_artifact_with_kind(
+        &self,
+        conv_id: &str,
+        filename: &str,
+        title: &str,
+        summary: &str,
+        relative_path: &str,
+        artifact_kind: ArtifactKind,
+        push_to_user: bool,
+    ) -> CoreResult<(ArtifactRecord, bool)> {
         self.with_conn(|conn| {
             let now = Utc::now().to_rfc3339();
             let existing: Option<ArtifactRecord> = conn
                 .query_row(
-                    "SELECT id, conversation_id, filename, title, summary, relative_path, created_at, updated_at
+                    "SELECT id, conversation_id, filename, title, summary, relative_path, artifact_kind, push_to_user, created_at, updated_at
                      FROM artifacts WHERE conversation_id = ?1 AND filename = ?2 COLLATE NOCASE",
                     params![conv_id, filename],
                     map_artifact,
@@ -35,22 +57,24 @@ impl BrainDb {
 
             if let Some(mut art) = existing {
                 conn.execute(
-                    "UPDATE artifacts SET filename = ?2, title = ?3, summary = ?4, relative_path = ?5, updated_at = ?6 WHERE id = ?1",
-                    params![art.id, filename, title, summary, relative_path, now],
+                    "UPDATE artifacts SET filename = ?2, title = ?3, summary = ?4, relative_path = ?5, artifact_kind = ?6, push_to_user = ?7, updated_at = ?8 WHERE id = ?1",
+                    params![art.id, filename, title, summary, relative_path, artifact_kind.as_str(), push_to_user as i64, now],
                 )?;
                 art.filename = filename.to_string();
                 art.title = title.to_string();
                 art.summary = summary.to_string();
                 art.relative_path = relative_path.to_string();
+                art.artifact_kind = artifact_kind;
+                art.push_to_user = push_to_user;
                 art.updated_at = now;
                 return Ok((art, false));
             }
 
             let id = Uuid::new_v4().to_string();
             conn.execute(
-                "INSERT INTO artifacts (id, conversation_id, filename, title, summary, relative_path, created_at, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-                params![id, conv_id, filename, title, summary, relative_path, now, now],
+                "INSERT INTO artifacts (id, conversation_id, filename, title, summary, relative_path, artifact_kind, push_to_user, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                params![id, conv_id, filename, title, summary, relative_path, artifact_kind.as_str(), push_to_user as i64, now, now],
             )?;
             Ok((
                 ArtifactRecord {
@@ -60,6 +84,8 @@ impl BrainDb {
                     title: title.to_string(),
                     summary: summary.to_string(),
                     relative_path: relative_path.to_string(),
+                    artifact_kind,
+                    push_to_user,
                     created_at: now.clone(),
                     updated_at: now,
                 },
@@ -71,7 +97,7 @@ impl BrainDb {
     pub fn list_artifacts(&self, conv_id: &str) -> CoreResult<Vec<ArtifactRecord>> {
         self.with_conn(|conn| {
             let mut stmt = conn.prepare(
-                "SELECT id, conversation_id, filename, title, summary, relative_path, created_at, updated_at
+                "SELECT id, conversation_id, filename, title, summary, relative_path, artifact_kind, push_to_user, created_at, updated_at
                  FROM artifacts WHERE conversation_id = ?1 ORDER BY updated_at DESC",
             )?;
             let rows = stmt.query_map(params![conv_id], map_artifact)?;
@@ -82,7 +108,7 @@ impl BrainDb {
     pub fn get_artifact(&self, conv_id: &str, artifact_id: &str) -> CoreResult<ArtifactRecord> {
         self.with_conn(|conn| {
             conn.query_row(
-                "SELECT id, conversation_id, filename, title, summary, relative_path, created_at, updated_at
+                "SELECT id, conversation_id, filename, title, summary, relative_path, artifact_kind, push_to_user, created_at, updated_at
                  FROM artifacts WHERE conversation_id = ?1 AND id = ?2",
                 params![conv_id, artifact_id],
                 map_artifact,
@@ -99,7 +125,7 @@ impl BrainDb {
     ) -> CoreResult<ArtifactRecord> {
         self.with_conn(|conn| {
             conn.query_row(
-                "SELECT id, conversation_id, filename, title, summary, relative_path, created_at, updated_at
+                "SELECT id, conversation_id, filename, title, summary, relative_path, artifact_kind, push_to_user, created_at, updated_at
                  FROM artifacts WHERE conversation_id = ?1 AND filename = ?2 COLLATE NOCASE",
                 params![conv_id, filename],
                 map_artifact,
@@ -340,6 +366,7 @@ impl BrainDb {
 }
 
 fn map_artifact(r: &rusqlite::Row<'_>) -> rusqlite::Result<ArtifactRecord> {
+    let kind_raw: String = r.get(6)?;
     Ok(ArtifactRecord {
         id: r.get(0)?,
         conversation_id: r.get(1)?,
@@ -347,8 +374,10 @@ fn map_artifact(r: &rusqlite::Row<'_>) -> rusqlite::Result<ArtifactRecord> {
         title: r.get(3)?,
         summary: r.get(4)?,
         relative_path: r.get(5)?,
-        created_at: r.get(6)?,
-        updated_at: r.get(7)?,
+        artifact_kind: ArtifactKind::parse(&kind_raw).unwrap_or_default(),
+        push_to_user: r.get::<_, i64>(7)? != 0,
+        created_at: r.get(8)?,
+        updated_at: r.get(9)?,
     })
 }
 

@@ -3,7 +3,8 @@ use tauri::State;
 use zeroize::Zeroizing;
 
 use crustagent_core::brain::types::{
-    AppSettings, CustomNudgeRecord, NudgeCadenceType, PermissionMode,
+    AppSettings, ClassifierConditionRecord, ClassifierMode, CustomNudgeRecord, NudgeCadenceType,
+    PermissionMode,
 };
 use crustagent_core::loop_engine::nudges::{builtin_nudge_descriptors, BuiltinNudgeDescriptor};
 use crustagent_core::openrouter::models::ModelInfo;
@@ -115,6 +116,8 @@ pub struct AppSettingsPatch {
     pub global_permission_mode: Option<PermissionMode>,
     pub compaction_threshold_pct: Option<u8>,
     pub favorite_model_ids: Option<Vec<String>>,
+    pub classifier_mode: Option<ClassifierMode>,
+    pub classifier_model_id: Option<String>,
 }
 
 #[tauri::command]
@@ -137,6 +140,12 @@ pub fn update_settings(
     }
     if let Some(favs) = patch.favorite_model_ids {
         settings.favorite_model_ids = favs;
+    }
+    if let Some(cm) = patch.classifier_mode {
+        settings.classifier_mode = cm;
+    }
+    if let Some(cm_id) = patch.classifier_model_id {
+        settings.classifier_model_id = if cm_id.trim().is_empty() { None } else { Some(cm_id) };
     }
     state
         .db
@@ -234,4 +243,63 @@ pub fn delete_web_rule(state: State<'_, AppState>, id: String) -> IpcResult<()> 
         .db
         .delete_web_permission_rule(&id)
         .map_err(|e| map_err(e, &state.redactor))
+}
+
+#[tauri::command]
+pub fn list_classifier_conditions(
+    state: State<'_, AppState>,
+    workspace_id: Option<String>,
+) -> IpcResult<Vec<ClassifierConditionRecord>> {
+    state
+        .db
+        .list_classifier_conditions(workspace_id.as_deref())
+        .map_err(|e| map_err(e, &state.redactor))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AddClassifierConditionInput {
+    pub workspace_id: Option<String>,
+    pub tool_matcher: String,
+    pub condition_kind: String,
+    pub pattern: String,
+    pub action: String,
+    pub description: String,
+}
+
+#[tauri::command]
+pub fn add_classifier_condition(
+    state: State<'_, AppState>,
+    input: AddClassifierConditionInput,
+) -> IpcResult<ClassifierConditionRecord> {
+    state
+        .db
+        .add_classifier_condition(
+            input.workspace_id.as_deref(),
+            &input.tool_matcher,
+            &input.condition_kind,
+            &input.pattern,
+            &input.action,
+            &input.description,
+        )
+        .map_err(|e| map_err(e, &state.redactor))
+}
+
+#[tauri::command]
+pub fn delete_classifier_condition(state: State<'_, AppState>, id: String) -> IpcResult<()> {
+    state
+        .db
+        .delete_classifier_condition(&id)
+        .map_err(|e| map_err(e, &state.redactor))
+}
+
+#[tauri::command]
+pub fn clear_session_whitelist(
+    state: State<'_, AppState>,
+    conversation_id: Option<String>,
+) -> IpcResult<()> {
+    match conversation_id.as_deref() {
+        Some(cid) => state.gate.clear_session_whitelist(cid),
+        None => state.gate.clear_all_session_whitelists(),
+    }
+    Ok(())
 }
