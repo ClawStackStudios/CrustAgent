@@ -1,15 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle,
-  BookOpen,
-  FolderPlus,
-  KeyRound,
-  Lock,
-  PanelLeft,
-  PanelRight,
-  Sparkles,
-  Unlock,
-  X,
+  AlertTriangle, BookOpen, FolderPlus, KeyRound, Lock,
+  PanelLeft, PanelRight, Sparkles, Unlock, X,
 } from 'lucide-react';
 import { formatIpcError, ipc } from '../../lib/ipc';
 import type { SkillSummary } from '../../lib/types';
@@ -18,6 +10,7 @@ import { useChatStreamStore } from '../../state/useChatStreamStore';
 import { useSettingsStore } from '../../state/useSettingsStore';
 import { useWorkbenchStore } from '../../state/useWorkbenchStore';
 import { MarkdownView } from '../shared/MarkdownView';
+import { ArtifactPushCard, extractPushArtifacts, type PushArtifactEntry } from './ArtifactPushCard';
 import { ComposerDock } from './ComposerDock';
 import { MessageTurn } from './MessageTurn';
 import { PermissionGateCard } from './PermissionGateCard';
@@ -27,37 +20,13 @@ import { ToolRunPill } from './ToolRunPill';
 
 export function CenterPane() {
   const {
-    workspaces,
-    activeWorkspaceId,
-    activeConversationId,
-    leftSidebarOpen,
-    rightPanelOpen,
-    toggleLeftSidebar,
-    setRightPanelOpen,
-    addWorkspaceViaDialog,
-    createNewChat,
+    workspaces, activeWorkspaceId, activeConversationId, leftSidebarOpen, rightPanelOpen,
+    toggleLeftSidebar, setRightPanelOpen, addWorkspaceViaDialog, createNewChat,
   } = useWorkbenchStore();
+  const { apiKeyStatus, models, settings, error: settingsError, openModal, selectModel, unlockVault } = useSettingsStore();
   const {
-    apiKeyStatus,
-    models,
-    settings,
-    error: settingsError,
-    openModal,
-    selectModel,
-    unlockVault,
-  } = useSettingsStore();
-  const {
-    detailsByConv,
-    liveTurnsByConv,
-    pendingGatesByConv,
-    usageByConv,
-    nudgeByConv,
-    compactingByConv,
-    errorByConv,
-    dismissNudge,
-    clearError,
-    resolveGate,
-    updateConversationRecord,
+    detailsByConv, liveTurnsByConv, pendingGatesByConv, usageByConv, nudgeByConv,
+    compactingByConv, errorByConv, dismissNudge, clearError, resolveGate, updateConversationRecord,
   } = useChatStreamStore();
   const setRightTab = useBrainPanelStore((s) => s.setActiveTab);
 
@@ -98,6 +67,32 @@ export function CenterPane() {
     return map;
   }, [detail?.tool_runs]);
 
+  const pushArtifactsByMsg = useMemo(() => {
+    const all = extractPushArtifacts(detail?.tool_runs ?? [], liveTurn?.tools);
+    const map = new Map<string, PushArtifactEntry[]>();
+    for (const entry of all) {
+      const list = map.get(entry.messageId) ?? [];
+      list.push(entry);
+      map.set(entry.messageId, list);
+    }
+    return map;
+  }, [detail?.tool_runs, liveTurn?.tools]);
+
+  const openPushArtifactInPanel = async (entry?: PushArtifactEntry) => {
+    setRightTab('artifacts');
+    setRightPanelOpen(true);
+    if (!activeConversationId) return;
+    const store = useBrainPanelStore.getState();
+    await store.loadArtifacts(activeConversationId, false);
+    const list = useBrainPanelStore.getState().artifacts;
+    const target = entry
+      ? list.find((a) => (entry.artifactId && a.id === entry.artifactId) || a.filename.toLowerCase() === entry.filename.toLowerCase())
+      : list.find((a) => a.filename.toLowerCase() === (liveTurn ? 'task_list.md' : 'walkthrough.md')) ??
+        list.find((a) => a.filename.toLowerCase() === 'task_list.md') ??
+        list[0];
+    if (target) await store.selectArtifact(activeConversationId, target.id);
+  };
+
   useEffect(() => {
     const el = scrollRef.current;
     if (!el || !pinnedToBottom) return;
@@ -105,6 +100,11 @@ export function CenterPane() {
   }, [detail?.messages.length, liveTurn?.text, liveTurn?.reasoning, liveTurn?.tools.length, gates.length, pinnedToBottom]);
 
   const handleSend = async (text: string) => {
+    const trimmed = text.trim().toLowerCase();
+    if (trimmed === 'artifact' || trimmed === '/artifact') {
+      void openPushArtifactInPanel();
+      return;
+    }
     let convId = activeConversationId;
     if (!convId) {
       convId = await createNewChat(selectedModelId || null);
@@ -114,10 +114,7 @@ export function CenterPane() {
       await ipc.sendMessage(convId, text, selectedModelId || null);
     } catch (e) {
       useChatStreamStore.setState((s) => ({
-        errorByConv: {
-          ...s.errorByConv,
-          [convId!]: { code: 'SEND_ERROR', message: formatIpcError(e), retryable: false },
-        },
+        errorByConv: { ...s.errorByConv, [convId!]: { code: 'SEND_ERROR', message: formatIpcError(e), retryable: false } },
       }));
     }
   };
@@ -130,14 +127,7 @@ export function CenterPane() {
     if (!activeConversationId) return;
     void ipc.compactConversation(activeConversationId).catch((e) => {
       useChatStreamStore.setState((s) => ({
-        errorByConv: {
-          ...s.errorByConv,
-          [activeConversationId]: {
-            code: 'COMPACT_ERROR',
-            message: formatIpcError(e),
-            retryable: false,
-          },
-        },
+        errorByConv: { ...s.errorByConv, [activeConversationId]: { code: 'COMPACT_ERROR', message: formatIpcError(e), retryable: false } },
       }));
     });
   };
@@ -184,10 +174,7 @@ export function CenterPane() {
         <div className="flex items-center gap-1.5">
           <button
             type="button"
-            onClick={() => {
-              setRightTab('brain');
-              setRightPanelOpen(true);
-            }}
+            onClick={() => { setRightTab('brain'); setRightPanelOpen(true); }}
             className="inline-flex items-center gap-1.5 rounded-md border border-[#262c36] bg-[#131820] px-2.5 py-1 text-xs text-slate-300 transition hover:border-violet-400/50 hover:text-violet-200"
             title="Inspect Project Story & Global Promoted Memory"
           >
@@ -264,10 +251,7 @@ export function CenterPane() {
               <OnboardingCard
                 icon={<AlertTriangle className="h-5 w-5 text-amber-400" />}
                 title="Encrypted Vault Needs Attention"
-                body={
-                  apiKeyStatus?.diagnostic ??
-                  'Could not decrypt ~/.crustagent/vault.enc. Open Settings to re-enter your API key.'
-                }
+                body={apiKeyStatus?.diagnostic ?? 'Could not decrypt ~/.crustagent/vault.enc. Open Settings to re-enter your API key.'}
                 ctaLabel="Open Settings"
                 onCta={() => openModal('openrouter')}
               />
@@ -311,12 +295,16 @@ export function CenterPane() {
               )}
 
               {detail?.messages.map((m) => (
-                <MessageTurn
-                  key={m.id}
-                  message={m}
-                  toolRuns={toolRunsByMsg.get(m.id) ?? []}
-                  isCompactionBoundary={detail.latest_checkpoint?.up_to_message_id === m.id}
-                />
+                <div key={m.id} className="space-y-3">
+                  <MessageTurn
+                    message={m}
+                    toolRuns={toolRunsByMsg.get(m.id) ?? []}
+                    isCompactionBoundary={detail.latest_checkpoint?.up_to_message_id === m.id}
+                  />
+                  {(pushArtifactsByMsg.get(m.id) ?? []).map((pa) => (
+                    <ArtifactPushCard key={pa.key} entry={pa} onOpenInPanel={(e) => void openPushArtifactInPanel(e)} />
+                  ))}
+                </div>
               ))}
 
               {/* Active streaming turn (isolated hot render path) */}
@@ -329,19 +317,18 @@ export function CenterPane() {
                     <div className="flex flex-wrap gap-1.5">
                       {liveTurn.tools.map((t) => (
                         <ToolRunPill
-                          key={t.toolRunId}
-                          toolName={t.toolName}
+                          key={t.toolRunId} toolName={t.toolName} status={t.status}
                           toolSummary={t.status === 'running' ? t.toolAction : t.toolSummary}
-                          status={t.status}
-                          argsJson={t.argsPreview}
-                          resultJson={t.resultJson}
-                          liveOutput={t.outputStream}
-                          durationMs={t.durationMs}
+                          argsJson={t.argsPreview} resultJson={t.resultJson}
+                          liveOutput={t.outputStream} durationMs={t.durationMs}
                         />
                       ))}
                     </div>
                   )}
                   {liveTurn.text && <MarkdownView content={liveTurn.text} isStreaming />}
+                  {(pushArtifactsByMsg.get('live') ?? []).map((pa) => (
+                    <ArtifactPushCard key={pa.key} entry={pa} onOpenInPanel={(e) => void openPushArtifactInPanel(e)} />
+                  ))}
                 </div>
               )}
 
@@ -438,18 +425,8 @@ export function CenterPane() {
   );
 }
 
-function OnboardingCard({
-  icon,
-  title,
-  body,
-  ctaLabel,
-  onCta,
-}: {
-  icon: React.ReactNode;
-  title: string;
-  body: string;
-  ctaLabel: string;
-  onCta: () => void;
+function OnboardingCard({ icon, title, body, ctaLabel, onCta }: {
+  icon: React.ReactNode; title: string; body: string; ctaLabel: string; onCta: () => void;
 }) {
   return (
     <div className="mx-auto mt-16 max-w-md rounded-xl border border-[#262c36] bg-[#131820] p-6 text-center shadow-lg">

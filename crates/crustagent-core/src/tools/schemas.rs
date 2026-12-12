@@ -140,10 +140,12 @@ pub fn tool_schemas_for_mode(mode: SchemaMode) -> Vec<Value> {
             "write_artifact",
             "Create or update a Markdown artifact + .metadata.json sidecar in this conversation's brain directory.",
             serde_json::from_value(json!({
-                "filename": { "type": "string", "description": "Simple .md filename without directories (e.g. 'PLAN.md')." },
+                "filename": { "type": "string", "description": "Simple .md filename without directories (e.g. 'task_list.md', 'walkthrough.md', 'PLAN.md')." },
                 "title": { "type": "string", "description": "Human-readable artifact title." },
                 "summary": { "type": "string", "description": "Optional 1-2 sentence summary stored in .metadata.json and index." },
-                "content": { "type": "string", "description": "Markdown content (GFM, code blocks, Mermaid diagrams)." }
+                "content": { "type": "string", "description": "Markdown content (GFM, code blocks, Mermaid diagrams)." },
+                "artifact_kind": { "type": "string", "enum": ["general", "task_list", "walkthrough", "plan"], "description": "Semantic artifact kind ('task_list' for live checklists, 'walkthrough' for completion summaries, 'plan' for implementation plans)." },
+                "push_to_user": { "type": "boolean", "description": "Surface an inline push card in chat and open/update in the right panel (set true for task_list.md, walkthrough.md, and plans)." }
             })).unwrap(),
             vec!["filename", "title", "content"],
         ));
