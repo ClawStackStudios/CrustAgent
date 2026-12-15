@@ -89,7 +89,24 @@ where
             let action = raw_command.as_deref().unwrap_or("this action");
             Ok(denied_result("hard_blocked", format_denied_observation(action, &reason, ctx.redactor)))
         }
-        GateVerdict::Prompt(spec) => {
+        GateVerdict::Prompt(mut spec) => {
+            if ctx.classifier_mode == crate::brain::types::ClassifierMode::Auto {
+                let (risk, summary, suggested) = crate::gate::classifier::analyze_ambiguous(
+                    ctx.classifier_mode,
+                    ctx.classifier_model_id,
+                    Some(ctx.llm.as_ref()),
+                    &spec.tool_name,
+                    &spec.target_display,
+                    ctx.cancel.clone(),
+                )
+                .await;
+                if !summary.is_empty() {
+                    spec.reason_detail = format!("[Risk: {risk:?}] {summary} — {}", spec.reason_detail);
+                }
+                if spec.suggested_prefix.is_none() && spec.allow_prefix_option {
+                    spec.suggested_prefix = suggested;
+                }
+            }
             let action_desc = raw_command
                 .clone()
                 .unwrap_or_else(|| format!("{} ({})", spec.tool_name, spec.target_display));

@@ -407,29 +407,17 @@ mod tests {
         assert!(!tmp.path().join(".vault.key").exists());
 
         let raw_disk = fs::read_to_string(tmp.path().join("vault.enc")).unwrap();
-        assert!(!raw_disk.contains("supersecret"));
-        assert!(!raw_disk.contains("9876"));
+        assert!(!raw_disk.contains("supersecret") && !raw_disk.contains("9876"));
 
         let locked = vault.lock(false);
-        assert!(locked.configured && locked.locked);
-        assert!(locked.masked_tail.is_none());
+        assert!(locked.configured && locked.locked && locked.masked_tail.is_none());
         assert!(matches!(vault.get_api_key().await, Err(CoreError::VaultLocked)));
+        assert!(vault.unlock(Zeroizing::new("wrong-passphrase-123".into()), false).await.is_err());
 
-        assert!(vault
-            .unlock(Zeroizing::new("wrong-passphrase-123".into()), false)
-            .await
-            .is_err());
-
-        let unlocked = vault
-            .unlock(Zeroizing::new("correct-horse-battery".into()), false)
-            .await
-            .unwrap();
+        let unlocked = vault.unlock(Zeroizing::new("correct-horse-battery".into()), false).await.unwrap();
         assert!(unlocked.configured && !unlocked.locked);
         assert_eq!(unlocked.masked_tail.as_deref(), Some("sk-or-••••9876"));
-        assert_eq!(
-            redactor.redact("leaked sk-or-v1-supersecret9876"),
-            "leaked [REDACTED]"
-        );
+        assert_eq!(redactor.redact("leaked sk-or-v1-supersecret9876"), "leaked [REDACTED]");
     }
 
     #[tokio::test]
@@ -437,37 +425,19 @@ mod tests {
         let (tmp, vault, redactor) = mk_vault();
         let key = ApiKey::parse(Zeroizing::new("sk-or-v1-autolocalkey4321".into())).unwrap();
 
-        let st = vault
-            .save_key(key, VaultUnlockMode::AutoLocal, None, false)
-            .await
-            .unwrap();
+        let st = vault.save_key(key, VaultUnlockMode::AutoLocal, None, false).await.unwrap();
         assert!(st.configured && !st.locked);
         assert_eq!(st.backend, KeyringBackendKind::EncryptedVaultAuto);
         assert!(tmp.path().join(".vault.key").exists());
 
-        let fresh = EncryptedVaultStore::new(
-            tmp.path().join("vault.enc"),
-            tmp.path().join(".vault.key"),
-            redactor.clone(),
-        );
+        let fresh = EncryptedVaultStore::new(tmp.path().join("vault.enc"), tmp.path().join(".vault.key"), redactor.clone());
         let cold_status = fresh.status(false);
         assert!(cold_status.configured && !cold_status.locked);
         assert_eq!(cold_status.masked_tail.as_deref(), Some("sk-or-••••4321"));
-        assert_eq!(
-            fresh.get_api_key().await.unwrap().unwrap().expose(),
-            "sk-or-v1-autolocalkey4321"
-        );
+        assert_eq!(fresh.get_api_key().await.unwrap().unwrap().expose(), "sk-or-v1-autolocalkey4321");
 
         let key2 = ApiKey::parse(Zeroizing::new("sk-or-v1-rotatedsecret5555".into())).unwrap();
-        fresh
-            .save_key(
-                key2,
-                VaultUnlockMode::Passphrase,
-                Some(Zeroizing::new("new-strong-passphrase".into())),
-                false,
-            )
-            .await
-            .unwrap();
+        fresh.save_key(key2, VaultUnlockMode::Passphrase, Some(Zeroizing::new("new-strong-passphrase".into())), false).await.unwrap();
         assert!(!tmp.path().join(".vault.key").exists());
     }
 
@@ -475,29 +445,15 @@ mod tests {
     async fn tampered_ciphertext_fails_decryption_on_cold_read() {
         let (tmp, vault, redactor) = mk_vault();
         let key = ApiKey::parse(Zeroizing::new("sk-or-v1-tampertest0000".into())).unwrap();
-        vault
-            .save_key(key, VaultUnlockMode::AutoLocal, None, false)
-            .await
-            .unwrap();
+        vault.save_key(key, VaultUnlockMode::AutoLocal, None, false).await.unwrap();
 
-        // Tamper ciphertext byte on disk
-        let mut env: VaultEnvelope =
-            serde_json::from_str(&fs::read_to_string(tmp.path().join("vault.enc")).unwrap())
-                .unwrap();
+        let mut env: VaultEnvelope = serde_json::from_str(&fs::read_to_string(tmp.path().join("vault.enc")).unwrap()).unwrap();
         let mut ct = B64.decode(&env.ciphertext_b64).unwrap();
         ct[0] ^= 0xff;
         env.ciphertext_b64 = B64.encode(ct);
-        fs::write(
-            tmp.path().join("vault.enc"),
-            serde_json::to_vec(&env).unwrap(),
-        )
-        .unwrap();
+        fs::write(tmp.path().join("vault.enc"), serde_json::to_vec(&env).unwrap()).unwrap();
 
-        let cold = EncryptedVaultStore::new(
-            tmp.path().join("vault.enc"),
-            tmp.path().join(".vault.key"),
-            redactor,
-        );
+        let cold = EncryptedVaultStore::new(tmp.path().join("vault.enc"), tmp.path().join(".vault.key"), redactor);
         assert!(cold.get_api_key().await.is_err());
     }
 }

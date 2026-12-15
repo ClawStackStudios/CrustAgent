@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { invoke } from '@tauri-apps/api/core';
 import { Check, Copy, Square, Terminal } from 'lucide-react';
-import { formatIpcError } from '../../lib/ipc';
+import { formatIpcError, ipc } from '../../lib/ipc';
 import { useChatStreamStore } from '../../state/useChatStreamStore';
 import { useWorkbenchStore } from '../../state/useWorkbenchStore';
 import { StatusPill } from '../shared/StatusPill';
@@ -186,7 +185,7 @@ export function TerminalView() {
     setKillingId(commandId);
     setKillError(null);
     try {
-      await invoke('kill_terminal_command', { commandId });
+      await ipc.killTerminalCommand(commandId);
     } catch (e) {
       setKillError(formatIpcError(e));
     } finally {

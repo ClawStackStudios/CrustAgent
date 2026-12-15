@@ -115,9 +115,20 @@
 ### MVP Sign-Off
 
 #### Issue #13: `v0.0.0.1` End-to-End Integration Verification & OWASP Audit
-- [ ] Full E2E walkthrough on a real repo + Git worktree (chat, edit, gated terminal, prefix/injection/safety-floor checks, artifact render, nudges, story/promote/hard-forget, compaction, cold restart).
-- [ ] OWASP security audit verifying zero key leakage in WebView, logs, SQLite, or tool outputs.
-- [ ] Tag `v0.0.0.1`.
+- [x] Automated verification gate (`cargo test --workspace` 77/77 passing, `cargo check --workspace` 0 warnings, `npm run build` green).
+- [ ] Full live `npm run tauri dev` E2E walkthrough on a real repo + Git worktree (chat, edit, gated terminal, prefix/injection/safety-floor checks, artifact render, nudges, story/promote/hard-forget, compaction, cold restart).
+- [ ] Final OWASP security sign-off & tag `v0.0.0.1`.
+
+---
+
+## Post-MVP Capabilities Completed (`v0.0.0.2` — Waves 1–4)
+
+- **Host Hardening & Web Fetch (`feat/web-fetch-permissions`, Migration `002`):** Unified model selection, pure-Rust AES-256-GCM/Argon2id fallback vault, and HTTPS-only DNS-pinned `web_fetch` + `web_search`.
+- **Chronological Brain & `/session-open` (`feat/chronological-brain-artifacts`, Migration `003`):** Symmetric `.crustagent/` homes (`T12`), per-session story/transcripts/sidecars, and `ReconstructionLocked` state machine.
+- **Wave 1 (`feat/wave1-governance`, Migration `004`):** Cascading Hooks (`T13`, `T15`, `T16`), `Auto / Manual` Classifier + 4-option `PermissionGateCard`, First-Person Framing, Push Artifacts.
+- **Wave 2 (`feat/wave2-slash-customizations`, Migration `005`):** `/goal`, `/cancel-goal`, `/plan` (`T14`, `T17`), `/compact`, `workflows/*.md`, `glob`/`@rule:`/`@[label](path)` rules, `plugins/`, and `CustomizationsTab`.
+- **Waves 3–4 (`feat/wave3-visual-shell`, `feat/wave4-workbench-views`):** Nested `Projects > Chats` sidebar, `PanelTopBar` (`Overview | Review | Terminal | Brain` + `⇄`), `OverviewView`, safe `ReviewView` (`T18`), and live `TerminalView`.
+
 
 ---
 

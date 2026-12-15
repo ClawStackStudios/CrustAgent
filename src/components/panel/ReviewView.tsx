@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from 'react';
-import { invoke } from '@tauri-apps/api/core';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -9,29 +8,11 @@ import {
   GitBranch,
   RefreshCw,
 } from 'lucide-react';
-import { formatIpcError } from '../../lib/ipc';
+import { formatIpcError, ipc } from '../../lib/ipc';
+import type { GitDiffFile, WorkspaceGitDiff } from '../../lib/types';
 import { useWorkbenchStore } from '../../state/useWorkbenchStore';
 
-export interface GitDiffFile {
-  path: string;
-  old_path: string | null;
-  status: string;
-  staged: boolean;
-  unstaged: boolean;
-  additions: number;
-  deletions: number;
-  is_binary: boolean;
-  diff: string;
-}
-
-export interface WorkspaceGitDiff {
-  is_git_repo: boolean;
-  branch: string | null;
-  truncated: boolean;
-  total_additions: number;
-  total_deletions: number;
-  files: GitDiffFile[];
-}
+export type { GitDiffFile, WorkspaceGitDiff };
 
 const STATUS_BADGE: Record<string, string> = {
   M: 'border-amber-500/30 bg-amber-500/15 text-amber-300',
@@ -81,9 +62,7 @@ export function ReviewView() {
     setLoading(true);
     setError(null);
     try {
-      const res = await invoke<WorkspaceGitDiff>('get_workspace_git_diff', {
-        workspaceId: activeWorkspaceId,
-      });
+      const res = await ipc.getWorkspaceGitDiff(activeWorkspaceId);
       setData(res);
     } catch (e) {
       setError(formatIpcError(e));

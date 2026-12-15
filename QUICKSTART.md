@@ -132,6 +132,10 @@ CrustAgent keeps all runtime state cleanly outside your repositories under `~/.c
 
 ```text
 ~/.crustagent/
+├── vault.enc                                # Optional encrypted fallback vault (Webtop / proot)
+├── CRUSTAGENT.md                            # Global user instructions
+├── config.json                              # Plugin enable/disable toggles
+├── hooks/ · workflows/ · rules/ · skills/ · plugins/
 └── brain/
     ├── crustagent.db                        # SQLite DB (workspaces, chats, messages, rules, nudges)
     ├── global/
@@ -139,23 +143,27 @@ CrustAgent keeps all runtime state cleanly outside your repositories under `~/.c
     ├── projects/
     │   └── <project-id>/
     │       └── myStory.md                   # Tier 1: Per-project active working story
-    └── conversations/
-        └── <conversation-id>/
-            └── artifacts/                   # Saved Markdown artifacts per conversation
+    └── <conversation-id>/
+        ├── story.md · user_profile.json     # Per-session story & profile
+        ├── transcript_full.jsonl            # Full JSONL fragment trail
+        └── artifacts/                       # Saved Markdown artifacts + .metadata.json sidecars
 ```
 
-> **Security Note:** Your OpenRouter API key is **never** written to `~/.crustagent/brain/`, SQLite, logs, or frontend storage. It lives exclusively in your OS credential store.
+> **Security Note:** Your OpenRouter API key is **never** written to `~/.crustagent/brain/`, SQLite, logs, or frontend storage. It lives exclusively in your OS credential store (or encrypted `vault.enc` fallback).
 
 ---
 
-## 5. Quick Troubleshooting
+## 5. Quick Troubleshooting & Power Shortcuts
 
+- **Slash Commands & Shortcuts:** Type `/` in the composer for `/goal`, `/cancel-goal`, `/plan`, `/session-open`, `/compact`, plus custom `workflows/` and `skills/`. Type `artifact` (or `/artifact`) to open the active session's `task_list.md` / `walkthrough.md` immediately with zero tokens.
+- **Orthogonal Toggles:** Use `Secure / Turbo` for workspace permissions and `Auto / Manual` (in **Settings → Permissions & Safety**) for Stage 2 Classifier risk summaries.
 - **Linux: Keyring unavailable / unlock prompt fails**  
-  Ensure a Secret Service daemon (`gnome-keyring-daemon` or `kwalletd`) is running in your desktop session.
+  Ensure a Secret Service daemon (`gnome-keyring-daemon` or `kwalletd`) is running, or configure the **Encrypted Fallback Vault** in **Settings → OpenRouter**.
 - **Linux: Blank or flickering WebView on Wayland / NVIDIA**  
   Launch with WebKitGTK DMABUF disabled:
   ```bash
   WEBKIT_DISABLE_DMABUF_RENDERER=1 npm run tauri dev
   ```
 - **Model does not invoke tools**  
-  Open **Settings → Models** and verify the selected OpenRouter model displays the **Tool Use** capability badge.
+  Open **Settings → OpenRouter** and verify the selected model displays the **Tool Use** capability badge.
+

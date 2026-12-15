@@ -9,10 +9,12 @@ import type {
   ArtifactRecord,
   BrainSnapshot,
   BrainTier,
+  ClassifierConditionRecord,
   CompactionCheckpointRecord,
   ConversationDetail,
   ConversationRecord,
   ConversationSummary,
+  CustomizationsOverview,
   CustomNudgeRecord,
   GateDecision,
   HarnessEvent,
@@ -21,10 +23,13 @@ import type {
   NudgesPayload,
   PermissionMode,
   SkillSummary,
+  SlashCommandItem,
   VaultUnlockMode,
   WebPermissionRuleRecord,
   WebRuleAction,
   WorkspaceArtifactSummary,
+  WorkspaceConversationsGroup,
+  WorkspaceGitDiff,
   WorkspaceSettingsPayload,
   WorkspaceSummary,
 } from './types';
@@ -174,6 +179,44 @@ export const ipc = {
     }),
   forgetBrainEntry: (tier: BrainTier, workspaceId: string, entryId: string) =>
     invoke<BrainSnapshot>('forget_brain_entry', { tier, workspaceId, entryId }),
+
+  // Classifier, Hooks Trust, Customizations, Workbench & Terminal
+  listClassifierConditions: (workspaceId?: string | null) =>
+    invoke<ClassifierConditionRecord[]>('list_classifier_conditions', {
+      workspaceId: workspaceId ?? null,
+    }),
+  addClassifierCondition: (params: {
+    workspaceId: string | null;
+    toolMatcher: string;
+    conditionKind: string;
+    pattern: string;
+    action: string;
+    description: string;
+  }) => invoke<ClassifierConditionRecord>('add_classifier_condition', params),
+  deleteClassifierCondition: (id: string) =>
+    invoke<void>('delete_classifier_condition', { id }),
+  clearSessionWhitelist: (conversationId?: string | null) =>
+    invoke<void>('clear_session_whitelist', { conversationId: conversationId ?? null }),
+  setWorkspaceHooksTrusted: (workspaceId: string, trusted: boolean) =>
+    invoke<void>('set_workspace_hooks_trusted', { workspaceId, trusted }),
+  listAllWorkspaceConversations: (query?: string) =>
+    invoke<WorkspaceConversationsGroup[]>('list_all_workspace_conversations', {
+      query: query ?? null,
+    }),
+  getWorkspaceGitDiff: (workspaceId: string) =>
+    invoke<WorkspaceGitDiff>('get_workspace_git_diff', { workspaceId }),
+  killTerminalCommand: (commandId: string) =>
+    invoke<boolean>('kill_terminal_command', { commandId }),
+  listCustomizationsOverview: (workspaceId?: string | null) =>
+    invoke<CustomizationsOverview>('list_customizations_overview', {
+      workspaceId: workspaceId ?? null,
+    }),
+  togglePlugin: (pluginName: string, enabled: boolean) =>
+    invoke<void>('toggle_plugin', { pluginName, enabled }),
+  listSlashCommands: (workspaceId?: string | null) =>
+    invoke<SlashCommandItem[]>('list_slash_commands', {
+      workspaceId: workspaceId ?? null,
+    }),
 };
 
 export function formatIpcError(err: unknown): string {

@@ -133,6 +133,7 @@ export interface PermissionRuleRecord {
 export interface WorkspaceSettingsPayload {
   workspace_id: string;
   permission_mode_override: PermissionMode | null;
+  hooks_trusted?: boolean;
   allowed_dirs: AllowedDirRecord[];
   prefix_rules: PermissionRuleRecord[];
 }
@@ -235,6 +236,96 @@ export interface SkillSummary {
   argument_hint: string | null;
   disable_model_invocation: boolean;
   path: string;
+}
+
+export interface ClassifierConditionRecord {
+  id: string;
+  workspace_id: string | null;
+  tool_matcher: string;
+  condition_kind: string;
+  pattern: string;
+  action: 'allow' | 'deny' | string;
+  description: string;
+  created_at: string;
+}
+
+export interface WorkspaceConversationsGroup {
+  workspace_id: string;
+  conversations: ConversationSummary[];
+}
+
+export interface SlashCommandItem {
+  name: string;
+  category: 'builtin' | 'workflow' | 'skill' | 'plugin';
+  description: string;
+  argument_hint: string | null;
+  source: string | null;
+}
+
+export interface CustomizationsOverview {
+  rules: Array<{
+    name: string;
+    scope: string;
+    trigger: string;
+    globs: string[];
+    description: string;
+    bytes: number;
+    estimated_tokens: number;
+    demoted: boolean;
+    path: string;
+  }>;
+  rule_total_tokens: number;
+  rule_token_cap: number;
+  workflows: Array<{
+    name: string;
+    scope: string;
+    description: string;
+    has_turbo: boolean;
+    path: string;
+  }>;
+  skills: SkillSummary[];
+  plugins: Array<{
+    name: string;
+    display_name: string;
+    version: string;
+    description: string;
+    scope: string;
+    enabled: boolean;
+    suggested_prompts: string[];
+    ignored_hook_paths: string[];
+    root_path: string;
+  }>;
+  hooks: Array<{
+    layer: string;
+    name: string;
+    event: string;
+    hook_type: string;
+    matcher: string;
+    enabled: boolean;
+    source_path: string;
+  }>;
+  hooks_trusted: boolean;
+}
+
+export interface GitDiffFile {
+  path: string;
+  old_path: string | null;
+  status: string;
+  staged: boolean;
+  unstaged: boolean;
+  additions: number;
+  deletions: number;
+  is_binary: boolean;
+  diff: string;
+}
+
+export interface WorkspaceGitDiff {
+  is_git_repo: boolean;
+  branch: string | null;
+  truncated: boolean;
+  total_additions: number;
+  total_deletions: number;
+  files: GitDiffFile[];
 }
 
 export interface ArtifactContentPayload {

@@ -1,21 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
-import { invoke } from '@tauri-apps/api/core';
 import { AlertTriangle, Cpu, Eraser, Plus, ShieldCheck, Trash2, Zap } from 'lucide-react';
+import { ipc } from '../../lib/ipc';
 import { useSettingsStore } from '../../state/useSettingsStore';
-import type { PermissionMode } from '../../lib/types';
+import type { ClassifierConditionRecord, PermissionMode } from '../../lib/types';
 import { WebPermissionsSection } from './WebPermissionsSection';
-
-interface ClassifierCondition {
-  id: string;
-  tool_matcher: string;
-  condition_kind: string;
-  pattern: string;
-  action: string;
-}
 
 export function PermissionsTab() {
   const { settings, models, updateSettings } = useSettingsStore();
-  const [conditions, setConditions] = useState<ClassifierCondition[]>([]);
+  const [conditions, setConditions] = useState<ClassifierConditionRecord[]>([]);
   const [condTool, setCondTool] = useState('run_command');
   const [condKind, setCondKind] = useState('command_prefix');
   const [condPattern, setCondPattern] = useState('');
@@ -23,20 +15,14 @@ export function PermissionsTab() {
   const [condError, setCondError] = useState<string | null>(null);
   const [sessionCleared, setSessionCleared] = useState(false);
 
-  const ext = settings as typeof settings & {
-    classifier_mode?: 'auto' | 'manual';
-    classifier_model_id?: string | null;
-  };
-  const classifierMode = ext.classifier_mode ?? 'manual';
-  const classifierModelId = ext.classifier_model_id ?? '';
+  const classifierMode = settings?.classifier_mode ?? 'manual';
+  const classifierModelId = settings?.classifier_model_id ?? '';
 
   const loadConditions = useCallback(async () => {
     try {
-      setConditions(
-        await invoke<ClassifierCondition[]>('list_classifier_conditions', { workspaceId: null }),
-      );
+      setConditions(await ipc.listClassifierConditions(null));
     } catch {
-      /* IPC wired by orchestrator on merge */
+      /* ignore if backend unavailable */
     }
   }, []);
 
@@ -46,22 +32,20 @@ export function PermissionsTab() {
 
   const setMode = (mode: PermissionMode) => void updateSettings({ global_permission_mode: mode });
   const setClassifierMode = (mode: 'auto' | 'manual') =>
-    void updateSettings({ classifier_mode: mode } as Partial<typeof settings>);
+    void updateSettings({ classifier_mode: mode });
 
   const handleAddCondition = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!condPattern.trim()) return;
     setCondError(null);
     try {
-      await invoke('add_classifier_condition', {
-        input: {
-          workspace_id: null,
-          tool_matcher: condTool.trim(),
-          condition_kind: condKind,
-          pattern: condPattern.trim(),
-          action: condAction,
-          description: `${condAction} ${condTool} (${condPattern.trim()})`,
-        },
+      await ipc.addClassifierCondition({
+        workspaceId: null,
+        toolMatcher: condTool.trim(),
+        conditionKind: condKind,
+        pattern: condPattern.trim(),
+        action: condAction,
+        description: `${condAction} ${condTool} (${condPattern.trim()})`,
       });
       setCondPattern('');
       await loadConditions();
@@ -72,7 +56,7 @@ export function PermissionsTab() {
 
   const handleDeleteCondition = async (id: string) => {
     try {
-      await invoke('delete_classifier_condition', { id });
+      await ipc.deleteClassifierCondition(id);
       await loadConditions();
     } catch (err) {
       setCondError(String(err));
@@ -81,11 +65,11 @@ export function PermissionsTab() {
 
   const handleClearSessionWhitelist = async () => {
     try {
-      await invoke('clear_session_whitelist', { conversationId: null });
+      await ipc.clearSessionWhitelist(null);
       setSessionCleared(true);
       setTimeout(() => setSessionCleared(false), 2500);
     } catch {
-      /* IPC wired on merge */
+      /* ignore */
     }
   };
 

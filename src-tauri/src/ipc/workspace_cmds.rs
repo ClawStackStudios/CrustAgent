@@ -33,6 +33,7 @@ pub struct WorkspaceSummary {
 pub struct WorkspaceSettingsPayload {
     pub workspace_id: String,
     pub permission_mode_override: Option<PermissionMode>,
+    pub hooks_trusted: bool,
     pub allowed_dirs: Vec<AllowedDirRecord>,
     pub prefix_rules: Vec<PermissionRuleRecord>,
 }
@@ -185,9 +186,23 @@ pub fn get_workspace_settings(
     Ok(WorkspaceSettingsPayload {
         workspace_id,
         permission_mode_override: ws.permission_mode,
+        hooks_trusted: ws.hooks_trusted,
         allowed_dirs,
         prefix_rules,
     })
+}
+
+#[tauri::command]
+pub fn set_workspace_hooks_trusted(
+    state: State<'_, AppState>,
+    workspace_id: String,
+    trusted: bool,
+) -> IpcResult<()> {
+    state
+        .db
+        .set_workspace_hooks_trusted(&workspace_id, trusted)
+        .map(|_| ())
+        .map_err(|e| map_err(e, &state.redactor))
 }
 
 #[tauri::command]

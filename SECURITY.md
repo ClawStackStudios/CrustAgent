@@ -178,3 +178,19 @@ Before tagging `v0.0.0.1` (and any subsequent release), the following checks mus
 - [ ] **Safety Floor Tests:** Unit tests confirm catastrophic commands and keyring-lookup commands gate even when workspace mode is `Turbo`.
 - [ ] **XSS Smoke Check:** Rendering an artifact containing `<script>alert(1)</script>`, `<img src=x onerror=alert(1)>`, and `[x](javascript:alert(1))` produces inert text with zero execution.
 - [ ] **Dependency Audit:** Run `cargo audit` (if installed) and `npm audit --omit=dev` prior to release tagging.
+
+---
+
+## 6. Post-MVP Governance & Workbench Hardening (`T12`–`T18`)
+
+| Trap ID | Threat / Surface | Enforced Control |
+| :--- | :--- | :--- |
+| **`T12`** | Silent writes to `.crustagent/**` (rules, hooks, workflows, plugins) | `GateReason::ProtectedCustomization` forces explicit confirmation on writes inside `.crustagent/**`. |
+| **`T13`** | Untrusted repo `.crustagent/hooks/*.json` executing shell commands | Monotonic cascade `System → Global → Workspace` (`deny > force_ask > ask > allow`); workspace `"command"` hooks fail closed unless `workspaces.hooks_trusted = 1`. |
+| **`T14`** | SQLite `conversations` rebuild firing `ON DELETE CASCADE` | Orthogonal `plan_mode` & `goal_*` added strictly via forward-only `ALTER TABLE ADD COLUMN` (Migrations `004`–`005`). |
+| **`T15`** | User `PreToolUse` hook `"overwrite"` redirecting a safe call to `vault.enc` / `/etc` | Overwritten args unconditionally re-run `WorkspaceBoundary`, `HardSafetyFloor`, and `System PreToolUse`. |
+| **`T16`** | Hung or FD-leaking command hooks freezing tool dispatch | Closed `stdin`, `setpgid` group kill on `10s`/`30s` timeout + `CancellationToken`, `64 KiB` stdout cap, fail-closed `ask`/`deny`. |
+| **`T17`** | Runaway `/goal` loops or surprise API spend on cold restart | Default `25`-continuation ceiling (`Continue +25`), 3-strike identical-error pause, cold-boot `active → paused` transition. |
+| **`T18`** | Hostile `.git/config` `core.fsmonitor` / `diff.external` RCE in `ReviewView` | `tools/git_diff.rs` hardcodes `-c core.fsmonitor=false -c diff.external= --no-ext-diff --no-textconv` + `Redactor` pass + `256 KiB` cap. |
+| **Plugin Isolation** | Plugin-bundled `hooks.json` / `hooks/` smuggling | `hooks/user_loader.rs` and `brain/plugins.rs` ignore plugin hooks completely and surface advisory paths in `CustomizationsTab`. |
+

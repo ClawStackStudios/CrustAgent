@@ -1,12 +1,6 @@
-import { invoke } from '@tauri-apps/api/core';
 import { create } from 'zustand';
 import { formatIpcError, ipc } from '../lib/ipc';
 import type { ConversationSummary, PermissionMode, WorkspaceSummary } from '../lib/types';
-
-interface WorkspaceConversationsGroupDto {
-  workspace_id: string;
-  conversations: ConversationSummary[];
-}
 
 interface WorkbenchState {
   workspaces: WorkspaceSummary[];
@@ -131,10 +125,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   refreshAllWorkspaceConversations: async (query) => {
     const q = query !== undefined ? query : get().searchQuery;
     try {
-      const groups = await invoke<WorkspaceConversationsGroupDto[]>(
-        'list_all_workspace_conversations',
-        { query: q || null },
-      );
+      const groups = await ipc.listAllWorkspaceConversations(q || undefined);
       const map: Record<string, ConversationSummary[]> = {};
       for (const ws of get().workspaces) map[ws.id] = [];
       for (const g of groups) map[g.workspace_id] = g.conversations;

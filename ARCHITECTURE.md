@@ -327,3 +327,13 @@ Evaluated **before** Secure/Turbo mode and **never** bypassed:
 | **OpenRouter Attribution** | Hardcoded headers on every request: `X-OpenRouter-Title: CrustAgent`, `X-Title: CrustAgent`, `HTTP-Referer: https://crustagent.app`. |
 | **WebView & Markdown XSS** | Strict Tauri 2.0 CSP (`default-src 'self'`), least-privilege capabilities, and sanitized Markdown/Mermaid rendering (no raw HTML execution). |
 | **Transport Security** | System TLS verification enforced via `reqwest`; no insecure cert bypasses. |
+
+---
+
+## 8. Three-Tier Workbench & Governance Extensions (Migrations `002`–`005`)
+
+- **Migrations `002`–`005`:** `web_permission_rules` (`002`), `session_mode` / `session_intent` / `artifact_refs_json` (`003`), `classifier_conditions` / `workspaces.hooks_trusted` / `artifacts.artifact_kind` / `artifacts.push_to_user` (`004`), and `goal_status` / `goal_prompt` / `goal_continuations` / `goal_started_at` / `plan_mode` (`005`).
+- **Governance & Classifier (`hooks/`, `gate/classifier.rs`):** Two-layer `System → Global → Workspace` hook cascade across `SessionStart`, `PreInvocation`, `PreToolUse`, `PostToolUse`, and `Stop`, paired with `0ms` Stage 1 + orthogonal `Auto / Manual` Stage 2 Classifier and 4-option `PermissionGateCard` (including in-memory session whitelists and `"Or something else?"` steering).
+- **Slash Commands, Workflows, Rules & Plugins (`loop_engine/goal_loop.rs`, `session_lock.rs`, `brain/{workflows,plugins,customizations}.rs`):** `/goal`, `/cancel-goal`, `/plan`, `/session-open`, `/compact`, 4-tier `/` router (`Built-in > Workflow > Skill > Plain`), `workflows/*.md` respecting `Secure / Turbo`, `glob`/`@rule:`/`@[label](path)` rules in the KV-cache-safe dynamic tail, and local `plugins/<name>/` (`plugin.json` + `~/.crustagent/config.json`, zero hooks).
+- **3-Pane Visual Workbench (`ProjectTree.tsx`, `PanelTopBar.tsx`, `Overview/Review/TerminalView.tsx`):** Nested `Projects > Chats` sidebar with live status dots, conversation-scoped `useBrainPanelStore`, `[Overview | Review | Terminal | Brain] | [Artifact Tabs] | [⇄ ⤢ ✕]`, and safe read-only `tools/git_diff.rs` (`T18`).
+

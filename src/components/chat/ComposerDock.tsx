@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { invoke } from '@tauri-apps/api/core';
 import { Minimize2, Send, Square } from 'lucide-react';
+import { ipc } from '../../lib/ipc';
 import type { ModelInfo, SkillSummary } from '../../lib/types';
 import type { UsageState } from '../../state/useChatStreamStore';
 import { useWorkbenchStore } from '../../state/useWorkbenchStore';
@@ -57,7 +57,7 @@ export function ComposerDock({
   useEffect(() => {
     let cancelled = false;
     if (!effectiveWsId) { setIpcCommands(null); return; }
-    invoke<RawSlashItem[]>('list_slash_commands', { workspaceId: effectiveWsId })
+    (ipc.listSlashCommands(effectiveWsId) as unknown as Promise<RawSlashItem[]>)
       .then((rows) => {
         if (!cancelled) setIpcCommands(rows.map((r) => ({
           name: r.name.replace(/^\//, ''), category: normalizeCategory(r),

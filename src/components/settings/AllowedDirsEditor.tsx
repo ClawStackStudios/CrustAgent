@@ -111,6 +111,35 @@ export function AllowedDirsEditor({
         </div>
       </div>
 
+      {/* T13: Workspace Command-Hook Trust */}
+      <div className="flex items-center justify-between gap-3 rounded-lg border border-[#262c36] bg-[#0d1117] px-3 py-2.5">
+        <div>
+          <div className="text-xs font-semibold text-slate-200">Trust Workspace Command Hooks</div>
+          <p className="text-[11px] text-slate-400">
+            Allow shell <code className="text-slate-300">"command"</code> hooks in{' '}
+            <code className="text-slate-300">.crustagent/hooks/</code> (T13).
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={async () => {
+            try {
+              await ipc.setWorkspaceHooksTrusted(workspaceId, !(data?.hooks_trusted ?? false));
+              await load();
+            } catch (e) {
+              setErr(formatIpcError(e));
+            }
+          }}
+          className={`shrink-0 rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
+            data?.hooks_trusted
+              ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200'
+              : 'border-[#262c36] bg-[#131820] text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          {data?.hooks_trusted ? 'Trusted' : 'Untrusted'}
+        </button>
+      </div>
+
       {/* Allowed External Directories */}
       <div>
         <div className="mb-2 flex items-center justify-between">

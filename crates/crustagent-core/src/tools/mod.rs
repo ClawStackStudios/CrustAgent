@@ -16,7 +16,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::brain::db::BrainDb;
 use crate::brain::story::BrainService;
-use crate::brain::types::{ArtifactRecord, PermissionMode, SessionMode};
+use crate::brain::types::{ArtifactRecord, ClassifierMode, PermissionMode, SessionMode};
 use crate::brain::BrainPaths;
 use crate::error::{CoreError, CoreResult};
 use crate::gate::classifier::{evaluate_stage1, ClassifierVerdict};
@@ -27,9 +27,9 @@ use crate::gate::policy::{
 use crate::gate::prefix::sanitize_display;
 use crate::gate::{GateCoordinator, GateDecision, PendingGateSnapshot};
 pub use crate::hooks::system::{is_brain_tool, is_reconstruction_tool};
-use crate::hooks::types::{HookContext, HookDecision, HookEvent, HookOutcome};
-use crate::hooks::user_loader::load_user_hooks;
+use crate::hooks::types::{HookContext, HookDecision, HookEvent, HookOutcome, LoadedHook};
 use crate::hooks::{evaluate_post_tool_use, evaluate_pre_tool_use};
+use crate::openrouter::LlmClient;
 use crate::security::boundary::{ResolvedPath, WorkspaceBoundary};
 use crate::security::redactor::Redactor;
 use crate::security::web_policy::{parse_and_validate_https_url, WebPermissionRuleRecord};
@@ -70,6 +70,12 @@ pub struct ToolContext<'a> {
     pub boundary: &'a WorkspaceBoundary,
     pub permission_mode: PermissionMode,
     pub session_mode: SessionMode,
+    pub plan_locked: bool,
+    pub hooks_trusted: bool,
+    pub user_hooks: &'a [LoadedHook],
+    pub classifier_mode: ClassifierMode,
+    pub classifier_model_id: Option<&'a str>,
+    pub llm: &'a Arc<dyn LlmClient>,
     pub saved_prefixes: &'a [String],
     pub web_rules: &'a [WebPermissionRuleRecord],
     pub db: &'a BrainDb,
@@ -98,11 +104,8 @@ where
     FC: Fn(&str) + Send + Sync + 'static,
 {
     let pre_resolved = pre_resolve_fs_target(ctx.boundary, tool_name, args)?;
-    let user_hooks = load_user_hooks(&ctx.paths.crustagent_home(), ctx.boundary.workspace_root());
-    let hooks_trusted = ctx.db.get_workspace(ctx.workspace_id).ok().map(|w| w.hooks_trusted).unwrap_or(false);
-
-    let pre_ctx = make_hook_ctx(ctx, HookEvent::PreToolUse, tool_name, tool_summary, args, pre_resolved.as_ref(), None, hooks_trusted);
-    let pre_hook = evaluate_pre_tool_use(&pre_ctx, &user_hooks).await;
+    let pre_ctx = make_hook_ctx(ctx, HookEvent::PreToolUse, tool_name, tool_summary, args, pre_resolved.as_ref(), None);
+    let pre_hook = evaluate_pre_tool_use(&pre_ctx, ctx.user_hooks).await;
     if pre_hook.decision == HookDecision::Deny {
         let msg = pre_hook.reason.as_deref().unwrap_or("Blocked by harness hook.");
         return Ok(ToolExecResult {
@@ -137,8 +140,8 @@ where
     };
 
     if !result.denied {
-        let post_ctx = make_hook_ctx(ctx, HookEvent::PostToolUse, tool_name, tool_summary, eff_args, None, Some(&result.output), hooks_trusted);
-        let post_out = evaluate_post_tool_use(&post_ctx, &user_hooks, ctx.redactor).await;
+        let post_ctx = make_hook_ctx(ctx, HookEvent::PostToolUse, tool_name, tool_summary, eff_args, None, Some(&result.output));
+        let post_out = evaluate_post_tool_use(&post_ctx, ctx.user_hooks, ctx.redactor).await;
         for line in post_out.log_lines {
             tracing::debug!(audit = %line, "post_tool_use");
         }
@@ -155,7 +158,6 @@ fn make_hook_ctx<'a>(
     args: &'a Value,
     resolved_path: Option<&'a ResolvedPath>,
     output: Option<&'a Value>,
-    hooks_trusted: bool,
 ) -> HookContext<'a> {
     HookContext {
         event,
@@ -169,8 +171,8 @@ fn make_hook_ctx<'a>(
         command: args.get("command").and_then(Value::as_str),
         output,
         session_mode: ctx.session_mode,
-        plan_locked: false,
-        hooks_trusted,
+        plan_locked: ctx.plan_locked,
+        hooks_trusted: ctx.hooks_trusted,
         boundary: ctx.boundary,
         cancel: &ctx.cancel,
     }

@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { invoke } from '@tauri-apps/api/core';
 import {
   AlertTriangle, BookOpen, Blocks, GitBranch, RefreshCw,
   ShieldAlert, ShieldCheck, Sparkles, Webhook,
 } from 'lucide-react';
+import { ipc } from '../../lib/ipc';
 import { useWorkbenchStore } from '../../state/useWorkbenchStore';
 
 type SubTab = 'rules' | 'workflows' | 'skills' | 'plugins' | 'hooks';
@@ -55,12 +55,9 @@ export function CustomizationsTab() {
     setLoading(true);
     setError(null);
     try {
-      const res = await invoke<CustomizationsOverview>('list_customizations_overview', {
-        workspaceId: activeWorkspaceId ?? null,
-      });
+      const res = (await ipc.listCustomizationsOverview(activeWorkspaceId ?? null)) as unknown as CustomizationsOverview;
       setData({ ...EMPTY_OVERVIEW, ...res });
     } catch {
-      /* IPC wired by orchestrator on merge; keep empty overview */
       setData(EMPTY_OVERVIEW);
     } finally {
       setLoading(false);
@@ -74,7 +71,7 @@ export function CustomizationsTab() {
   const handleTogglePlugin = async (plugin: PluginItem) => {
     setError(null);
     try {
-      await invoke('toggle_plugin', { pluginName: plugin.name, enabled: !plugin.enabled });
+      await ipc.togglePlugin(plugin.name, !plugin.enabled);
       await loadOverview();
     } catch (e) {
       setError(String(e));
@@ -85,10 +82,7 @@ export function CustomizationsTab() {
     if (!activeWorkspaceId) return;
     setError(null);
     try {
-      await invoke('set_workspace_hooks_trusted', {
-        workspaceId: activeWorkspaceId,
-        trusted: !data.hooks_trusted,
-      });
+      await ipc.setWorkspaceHooksTrusted(activeWorkspaceId, !data.hooks_trusted);
       await loadOverview();
     } catch (e) {
       setError(String(e));

@@ -7,13 +7,15 @@ use uuid::Uuid;
 
 use crate::brain::db::BrainDb;
 use crate::brain::story::BrainService;
-use crate::brain::types::{PermissionMode, ToolRunRecord, WorkspaceRecord};
+use crate::brain::types::{PermissionMode, PlanMode, ToolRunRecord, WorkspaceRecord};
 use crate::brain::BrainPaths;
 use crate::error::{CoreError, CoreResult};
 use crate::events::{EventSink, HarnessEvent};
 use crate::gate::GateCoordinator;
+use crate::hooks::user_loader::load_user_hooks;
 use crate::loop_engine::ActiveTurnState;
 use crate::openrouter::sse::CompletedToolCall;
+use crate::openrouter::LlmClient;
 use crate::security::boundary::WorkspaceBoundary;
 use crate::security::redactor::Redactor;
 use crate::tools::terminal::ActiveTerminalRegistry;
@@ -25,6 +27,7 @@ pub struct ToolBatchDeps<'a> {
     pub db: &'a BrainDb,
     pub paths: &'a BrainPaths,
     pub brain: &'a BrainService,
+    pub llm: &'a Arc<dyn LlmClient>,
     pub gate: &'a GateCoordinator,
     pub terminals: &'a ActiveTerminalRegistry,
     pub redactor: &'a Arc<Redactor>,
@@ -45,6 +48,8 @@ pub async fn execute_tool_batch(
     state: &Arc<ActiveTurnState>,
     invalid_arg_strikes: &mut usize,
 ) -> CoreResult<()> {
+    let user_hooks = load_user_hooks(&deps.paths.crustagent_home(), boundary.workspace_root());
+    let app_settings = deps.db.load_app_settings()?;
     let mut batch_halted_reason: Option<(&'static str, &'static str)> = None;
 
     for (pos, tc) in tool_calls.iter().enumerate() {
@@ -171,6 +176,12 @@ pub async fn execute_tool_batch(
             boundary,
             permission_mode: mode,
             session_mode: conv_now.session_mode,
+            plan_locked: conv_now.plan_mode == PlanMode::Locked,
+            hooks_trusted: ws.hooks_trusted,
+            user_hooks: &user_hooks,
+            classifier_mode: app_settings.classifier_mode,
+            classifier_model_id: app_settings.classifier_model_id.as_deref(),
+            llm: deps.llm,
             saved_prefixes: &saved_prefixes,
             web_rules: &web_rules,
             db: deps.db,

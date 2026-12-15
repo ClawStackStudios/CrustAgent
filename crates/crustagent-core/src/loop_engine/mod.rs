@@ -24,6 +24,9 @@ use crate::brain::BrainPaths;
 use crate::error::{CoreError, CoreResult};
 use crate::events::{EventSink, HarnessEvent};
 use crate::gate::GateCoordinator;
+use crate::hooks::types::{HookContext, HookEvent};
+use crate::hooks::user_loader::load_user_hooks;
+use crate::hooks::evaluate_lifecycle_event;
 use crate::loop_engine::compaction::run_compaction;
 use crate::loop_engine::context::{assemble_chat_request_with_extras, EphemeralNudge};
 use crate::loop_engine::goal_loop::{
@@ -282,7 +285,7 @@ impl LoopEngine {
                 let verbatim = self.db.list_messages(conversation_id, checkpoint.as_ref().map(|c| c.up_to_seq))?;
                 let (promoted_txt, story_txt) = self.brain.format_for_prompt(workspace_id, context_limit).await?;
 
-                let nudge = if let Some(stop_nudge) = pending_stop_nudge.take() {
+                let mut nudge = if let Some(stop_nudge) = pending_stop_nudge.take() {
                     Some(stop_nudge)
                 } else if is_wrap_up {
                     Some(EphemeralNudge {
@@ -295,6 +298,34 @@ impl LoopEngine {
                 } else {
                     select_due_nudges(&self.db, &conv, step, supports_tools)?
                 };
+
+                if step == 0 {
+                    let user_hooks = load_user_hooks(&self.paths.crustagent_home(), boundary.workspace_root());
+                    let empty_args = serde_json::json!({});
+                    let mut hook_msgs = Vec::new();
+                    for ev in if conv.turn_count <= 1 {
+                        vec![HookEvent::SessionStart, HookEvent::PreInvocation]
+                    } else {
+                        vec![HookEvent::PreInvocation]
+                    } {
+                        let hctx = HookContext {
+                            event: ev, workspace_id: &ws.id, workspace_root: boundary.workspace_root(),
+                            conversation_id, tool_name: "", tool_summary: "", args: &empty_args,
+                            resolved_path: None, command: None, output: None,
+                            session_mode: conv.session_mode,
+                            plan_locked: conv.plan_mode == crate::brain::types::PlanMode::Locked,
+                            hooks_trusted: ws.hooks_trusted, boundary: &boundary, cancel: &state.cancel,
+                        };
+                        hook_msgs.extend(evaluate_lifecycle_event(&hctx, &user_hooks).await.ephemeral_messages);
+                    }
+                    if !hook_msgs.is_empty() {
+                        let joined = hook_msgs.join("\n");
+                        match nudge {
+                            Some(ref mut n) => { n.names.push("Hook".into()); n.prompt.push('\n'); n.prompt.push_str(&joined); }
+                            None => nudge = Some(EphemeralNudge { names: vec!["Hook".into()], kind: "hook".into(), prompt: joined }),
+                        }
+                    }
+                }
 
                 if let Some(ref n) = nudge {
                     self.sink.emit(HarnessEvent::NudgeInjected {
@@ -368,8 +399,8 @@ impl LoopEngine {
                 }
 
                 let batch_deps = ToolBatchDeps {
-                    db: &self.db, paths: &self.paths, brain: &self.brain, gate: &self.gate,
-                    terminals: &self.terminals, redactor: &self.redactor, sink: &self.sink,
+                    db: &self.db, paths: &self.paths, brain: &self.brain, llm: &self.llm,
+                    gate: &self.gate, terminals: &self.terminals, redactor: &self.redactor, sink: &self.sink,
                 };
                 if let Err(err) = execute_tool_batch(
                     &batch_deps, &ws, &boundary, mode, conversation_id, &asst_msg.id,

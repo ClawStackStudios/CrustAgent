@@ -45,6 +45,7 @@ pub fn run() {
             workspace_cmds::add_workspace,
             workspace_cmds::remove_workspace,
             workspace_cmds::get_workspace_settings,
+            workspace_cmds::set_workspace_hooks_trusted,
             workspace_cmds::update_workspace_permission_mode,
             workspace_cmds::add_allowed_external_dir,
             workspace_cmds::remove_allowed_external_dir,
