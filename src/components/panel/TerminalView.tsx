@@ -16,6 +16,7 @@ interface TerminalEntry {
   timedOut: boolean;
   cancelled: boolean;
   commandId: string | null;
+  source?: 'user' | 'agent';
 }
 
 function safeJson(raw: string | null | undefined): Record<string, unknown> | null {
@@ -57,14 +58,15 @@ function buildEntry(
     timedOut,
     cancelled,
     commandId,
+    source: 'agent',
   };
 }
 
 function statusTone(entry: TerminalEntry): 'amber' | 'emerald' | 'red' | 'slate' {
   if (entry.status === 'running') return 'amber';
   if (entry.cancelled || entry.timedOut || entry.status === 'failed' || entry.status === 'denied') return 'red';
-  if (entry.exitCode === 0 || entry.status === 'succeeded') return 'emerald';
   if (entry.exitCode !== null && entry.exitCode !== 0) return 'red';
+  if (entry.status === 'succeeded') return 'emerald';
   return 'slate';
 }
 
@@ -105,6 +107,11 @@ function TerminalCard({
           </code>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
+          {entry.source === 'user' && (
+            <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-medium text-sky-300">
+              you
+            </span>
+          )}
           <StatusPill tone={statusTone(entry)}>{statusLabel(entry)}</StatusPill>
           {entry.durationMs !== null && (
             <span className="font-mono text-[10px] text-slate-500">{entry.durationMs}ms</span>
@@ -156,12 +163,16 @@ function TerminalCard({
 }
 
 export function TerminalView() {
+  const activeWorkspaceId = useWorkbenchStore((s) => s.activeWorkspaceId);
   const activeConvId = useWorkbenchStore((s) => s.activeConversationId);
   const detail = useChatStreamStore((s) => (activeConvId ? s.detailsByConv[activeConvId] : undefined));
   const liveTurn = useChatStreamStore((s) => (activeConvId ? s.liveTurnsByConv[activeConvId] : undefined));
   const terminalOutputByToolRun = useChatStreamStore((s) => s.terminalOutputByToolRun);
   const [killingId, setKillingId] = useState<string | null>(null);
   const [killError, setKillError] = useState<string | null>(null);
+  const [userEntries, setUserEntries] = useState<TerminalEntry[]>([]);
+  const [cmdInput, setCmdInput] = useState('');
+  const [runningUserCmd, setRunningUserCmd] = useState(false);
 
   const entries = useMemo(() => {
     const byId = new Map<string, TerminalEntry>();
@@ -178,8 +189,8 @@ export function TerminalView() {
         buildEntry(lt.toolRunId, lt.status, lt.durationMs, lt.argsPreview, lt.resultJson, delta),
       );
     }
-    return Array.from(byId.values()).reverse();
-  }, [detail?.tool_runs, liveTurn?.tools, terminalOutputByToolRun]);
+    return [...userEntries, ...Array.from(byId.values()).reverse()];
+  }, [detail?.tool_runs, liveTurn?.tools, terminalOutputByToolRun, userEntries]);
 
   const handleKill = async (commandId: string) => {
     setKillingId(commandId);
@@ -193,11 +204,66 @@ export function TerminalView() {
     }
   };
 
-  if (!activeConvId) {
+  const handleRunUserCommand = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cmd = cmdInput.trim();
+    if (!cmd || !activeWorkspaceId || runningUserCmd) return;
+    const localId = `user-${Date.now()}`;
+    setCmdInput('');
+    setRunningUserCmd(true);
+    setKillError(null);
+    setUserEntries((prev) => [
+      {
+        toolRunId: localId,
+        command: cmd,
+        cwd: null,
+        status: 'running',
+        durationMs: null,
+        output: '',
+        exitCode: null,
+        timedOut: false,
+        cancelled: false,
+        commandId: null,
+        source: 'user',
+      },
+      ...prev,
+    ]);
+    try {
+      const res = await ipc.runUserTerminalCommand(activeWorkspaceId, cmd);
+      setUserEntries((prev) =>
+        prev.map((item) =>
+          item.toolRunId === localId
+            ? {
+                ...item,
+                status: res.cancelled ? 'cancelled' : res.exit_code === 0 ? 'succeeded' : 'failed',
+                durationMs: res.duration_ms,
+                output: res.output,
+                exitCode: res.exit_code,
+                timedOut: res.timed_out,
+                cancelled: res.cancelled,
+                commandId: res.command_id,
+              }
+            : item,
+        ),
+      );
+    } catch (err) {
+      setUserEntries((prev) =>
+        prev.map((item) =>
+          item.toolRunId === localId
+            ? { ...item, status: 'failed', output: formatIpcError(err) }
+            : item,
+        ),
+      );
+    } finally {
+      setRunningUserCmd(false);
+    }
+  };
+
+  if (!activeWorkspaceId) {
     return (
       <div className="flex h-full flex-col items-center justify-center p-6 text-center text-xs text-slate-500">
         <Terminal className="mb-2 h-6 w-6 text-slate-600" />
-        <p>Select a conversation to view run_command streams &amp; history.</p>
+        <p>Select a workspace to run commands or view terminal streams.</p>
       </div>
     );
   }
@@ -213,7 +279,7 @@ export function TerminalView() {
         {entries.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center p-6 text-center text-xs text-slate-500">
             <Terminal className="mb-2 h-6 w-6 text-slate-600" />
-            <p>No terminal commands have run in this session yet.</p>
+            <p>No terminal commands have run yet. Run a command below, or approve agent commands in Chat.</p>
           </div>
         ) : (
           entries.map((entry) => (
@@ -226,6 +292,28 @@ export function TerminalView() {
           ))
         )}
       </div>
+
+      <form
+        onSubmit={(e) => void handleRunUserCommand(e)}
+        className="flex items-center gap-2 border-t border-[#262c36] bg-[#0d1117] px-3 py-2"
+      >
+        <span className="font-mono text-xs font-semibold text-emerald-400">$</span>
+        <input
+          type="text"
+          value={cmdInput}
+          onChange={(e) => setCmdInput(e.target.value)}
+          placeholder="Run command in workspace (always allowed)…"
+          disabled={runningUserCmd}
+          className="min-w-0 flex-1 bg-transparent font-mono text-xs text-slate-100 placeholder:text-slate-600 focus:outline-none disabled:opacity-60"
+        />
+        <button
+          type="submit"
+          disabled={!cmdInput.trim() || runningUserCmd}
+          className="rounded border border-[#2d3543] bg-[#161b22] px-2.5 py-1 text-[11px] font-medium text-slate-200 transition hover:bg-[#212835] disabled:opacity-40"
+        >
+          {runningUserCmd ? 'Running…' : 'Run'}
+        </button>
+      </form>
     </div>
   );
 }

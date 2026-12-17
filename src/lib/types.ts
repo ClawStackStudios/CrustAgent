@@ -435,6 +435,7 @@ export type HarnessEvent =
   | { type: 'nudge_injected'; conversation_id: string; turn_id: string; seq: number; nudge_kind: string; nudge_names: string[]; summary: string }
   | { type: 'artifact_updated'; conversation_id: string; artifact: ArtifactRecord }
   | { type: 'brain_updated'; workspace_id: string; scope: string }
+  | { type: 'agent_edits_updated'; conversation_id: string }
   | { type: 'compaction_started'; conversation_id: string; trigger: string; stage: string }
   | { type: 'compaction_completed'; conversation_id: string; checkpoint: CompactionCheckpointRecord; new_token_estimate: number }
   | { type: 'usage_updated'; conversation_id: string; turn_id: string; seq: number; prompt_tokens: number; completion_tokens: number; total_tokens: number; context_limit: number; is_estimate: boolean }

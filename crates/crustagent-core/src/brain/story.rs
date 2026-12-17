@@ -76,6 +76,14 @@ impl BrainService {
         }
     }
 
+    pub fn db(&self) -> &BrainDb {
+        &self.db
+    }
+
+    pub fn paths(&self) -> &BrainPaths {
+        &self.paths
+    }
+
     pub fn short_id(tier: BrainTier) -> String {
         let prefix = match tier {
             BrainTier::Story => "st_",

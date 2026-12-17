@@ -274,7 +274,10 @@ pub async fn execute_tool_batch(
                     "complete",
                 )?;
 
-                let is_story = tc.name == "story_append" || tc.name == "story_reflect";
+                let is_story = matches!(
+                    tc.name.as_str(),
+                    "story_append" | "story_reflect" | "story_update_sections"
+                );
                 let is_reflect = tc.name == "story_reflect";
                 let non_brain_delta = if is_brain_tool(&tc.name) { 0 } else { 1 };
                 deps.db.increment_conversation_counters(
@@ -325,6 +328,11 @@ pub async fn execute_tool_batch(
                                 conversation_id: conversation_id.to_string(),
                                 session_mode: mode,
                                 session_intent: intent,
+                            });
+                        }
+                        ToolSideEffect::AgentFileEdited => {
+                            deps.sink.emit(HarnessEvent::AgentEditsUpdated {
+                                conversation_id: conversation_id.to_string(),
                             });
                         }
                     }

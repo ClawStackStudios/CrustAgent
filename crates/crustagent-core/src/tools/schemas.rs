@@ -47,7 +47,10 @@ pub fn tool_schemas(brain_only: bool) -> Vec<Value> {
 pub fn tool_schemas_for_mode(mode: SchemaMode) -> Vec<Value> {
     let mut schemas = Vec::new();
 
-    if matches!(mode, SchemaMode::Normal | SchemaMode::PlanLocked) {
+    if matches!(
+        mode,
+        SchemaMode::Normal | SchemaMode::PlanLocked | SchemaMode::ReconstructionLocked
+    ) {
         schemas.push(fn_schema(
             "view_file",
             "Read a UTF-8 file with 1-indexed line numbers (capped at 500 lines / 40 KiB).",
@@ -355,6 +358,21 @@ mod tests {
         assert!(names.contains(&"write_artifact".to_string()));
         assert!(!names.contains(&"write_to_file".to_string()));
         assert!(!names.contains(&"replace_file_content".to_string()));
+        assert!(!names.contains(&"run_command".to_string()));
+    }
+
+    #[test]
+    fn reconstruction_locked_allows_read_only_fs_and_blocks_mutations() {
+        let names: Vec<String> = tool_schemas_for_mode(SchemaMode::ReconstructionLocked)
+            .into_iter()
+            .filter_map(|v| v["function"]["name"].as_str().map(str::to_string))
+            .collect();
+        assert!(names.contains(&"view_file".to_string()));
+        assert!(names.contains(&"list_dir".to_string()));
+        assert!(names.contains(&"find_files".to_string()));
+        assert!(names.contains(&"grep_search".to_string()));
+        assert!(names.contains(&"brain_read_story".to_string()));
+        assert!(!names.contains(&"write_to_file".to_string()));
         assert!(!names.contains(&"run_command".to_string()));
     }
 }

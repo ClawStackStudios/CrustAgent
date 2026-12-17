@@ -1,3 +1,4 @@
+pub mod agent_edits;
 pub mod artifacts;
 pub mod brain_tools;
 pub mod fs_read;
@@ -33,6 +34,7 @@ use crate::openrouter::LlmClient;
 use crate::security::boundary::{ResolvedPath, WorkspaceBoundary};
 use crate::security::redactor::Redactor;
 use crate::security::web_policy::{parse_and_validate_https_url, WebPermissionRuleRecord};
+use crate::tools::agent_edits::{read_text_snapshot, record_agent_edit};
 use crate::tools::artifacts::exec_write_artifact_with_options;
 use crate::tools::brain_tools::{
     exec_brain_forget, exec_brain_promote, exec_story_append, exec_story_reflect,
@@ -50,6 +52,7 @@ pub enum ToolSideEffect {
     ArtifactUpdated(ArtifactRecord),
     BrainUpdated { workspace_id: String, scope: &'static str },
     SessionModeUpdated { mode: SessionMode },
+    AgentFileEdited,
 }
 
 #[derive(Debug, Clone)]
@@ -261,6 +264,8 @@ where
     }
 
     let canonical = resolved.canonical;
+    let before_text = if is_write { read_text_snapshot(&canonical) } else { None };
+    let canonical_for_diff = canonical.clone();
     let a = args.clone();
     let tool = tool_name.to_string();
     let cancel = ctx.cancel.clone();
@@ -278,7 +283,23 @@ where
         _ => unreachable!(),
     }).await.map_err(|e| CoreError::Internal(e.to_string()))??;
 
-    Ok(ToolExecResult { output: redact_json(output, ctx.redactor), gate_decision_label: gate_label, status: "succeeded".into(), denied: false, side_effect: None })
+    let side_effect = if is_write {
+        let after_text = read_text_snapshot(&canonical_for_diff);
+        let _ = record_agent_edit(
+            ctx.paths,
+            ctx.conversation_id,
+            ctx.boundary.workspace_root(),
+            &canonical_for_diff,
+            before_text.as_deref(),
+            after_text.as_deref(),
+            ctx.redactor,
+        );
+        Some(ToolSideEffect::AgentFileEdited)
+    } else {
+        None
+    };
+
+    Ok(ToolExecResult { output: redact_json(output, ctx.redactor), gate_decision_label: gate_label, status: "succeeded".into(), denied: false, side_effect })
 }
 
 async fn dispatch_run_command<FG, FGR, FC>(
@@ -374,6 +395,11 @@ async fn dispatch_misc_tool(ctx: &ToolContext<'_>, tool_name: &str, args: &Value
             let kind = args.get("artifact_kind").and_then(Value::as_str);
             let push = args.get("push_to_user").and_then(Value::as_bool).unwrap_or(false);
             let (record, _created, out) = exec_write_artifact_with_options(ctx.db, ctx.paths, ctx.redactor, ctx.conversation_id, filename, title, args.get("summary").and_then(Value::as_str), req_str(args, "content")?, kind, push)?;
+            if record.artifact_kind == crate::brain::types::ArtifactKind::TaskList {
+                if let Ok(conv) = ctx.db.get_conversation(ctx.conversation_id) {
+                    let _ = ctx.db.set_nudge_last_fired(ctx.conversation_id, "builtin:task_progress", conv.tool_call_count);
+                }
+            }
             Ok(ok_auto(out, Some(ToolSideEffect::ArtifactUpdated(record))))
         }
         "story_append" => Ok(ok_auto(exec_story_append(ctx.brain, ctx.workspace_id, ctx.conversation_id, args).await?, Some(ToolSideEffect::BrainUpdated { workspace_id: ctx.workspace_id.to_string(), scope: "story" }))),

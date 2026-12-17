@@ -180,3 +180,30 @@ pub fn kill_terminal_command(
         .kill(&command_id)
         .map_err(|e| map_err(e, &state.redactor))
 }
+
+#[tauri::command]
+pub async fn run_user_terminal_command(
+    state: State<'_, AppState>,
+    workspace_id: String,
+    command: String,
+) -> IpcResult<serde_json::Value> {
+    let ws = state
+        .db
+        .get_workspace(&workspace_id)
+        .map_err(|e| map_err(e, &state.redactor))?;
+    let cwd = std::path::Path::new(&ws.root_path)
+        .canonicalize()
+        .map_err(|e| map_err(crustagent_core::error::CoreError::Io(e.to_string()), &state.redactor))?;
+    crustagent_core::tools::terminal::exec_run_command(
+        &command,
+        &cwd,
+        None,
+        state.shutdown_token.child_token(),
+        &state.terminals,
+        &state.redactor,
+        |_| {},
+    )
+    .await
+    .map_err(|e| map_err(e, &state.redactor))
+}
+

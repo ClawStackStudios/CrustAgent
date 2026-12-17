@@ -7,6 +7,7 @@ use crate::brain::types::{
     ArtifactRecord, CompactionCheckpointRecord, MessageRecord, PermissionMode, SessionMode,
     WorkspaceArtifactSummary, WorkspaceRecord,
 };
+use crate::loop_engine::task_evidence::TaskEvidenceSnapshot;
 use crate::openrouter::{ChatRequest, WireMessage, WireToolCall};
 use crate::security::boundary::WorkspaceBoundary;
 use crate::tools::schemas::{tool_schemas_for_mode, SchemaMode};
@@ -42,6 +43,7 @@ pub struct SessionContextExtras {
     pub customizations: CustomizationBundle,
     pub session_mode: Option<SessionMode>,
     pub session_intent: Option<String>,
+    pub plan_locked: bool,
     pub user_profile: Option<UserProfile>,
     pub session_story_md: String,
     pub active_artifacts: Vec<ArtifactRecord>,
@@ -52,6 +54,7 @@ pub struct SessionContextExtras {
     pub active_workflow: Option<(LoadedWorkflow, Option<String>)>,
     pub matched_glob_rules: Vec<LoadedRule>,
     pub manual_rules: Vec<LoadedRule>,
+    pub task_evidence: Option<TaskEvidenceSnapshot>,
 }
 
 /// Conservative token estimator for code/JSON (`ceil(utf8_bytes / 3.5) + 4 per message`).
@@ -310,6 +313,9 @@ pub fn assemble_chat_request_with_extras(
                 sk.summary.name, sk.summary.path, sk.body
             ));
         }
+        if let Some(task_block) = ex.task_evidence.as_ref().and_then(|e| e.format_context_tail()) {
+            tail_parts.push(task_block);
+        }
     }
     if let Some(nudge) = ephemeral_nudge {
         tail_parts.push(format!("<crustagent_nudge>\n{}\n</crustagent_nudge>", nudge.prompt.trim()));
@@ -332,6 +338,8 @@ pub fn assemble_chat_request_with_extras(
         .unwrap_or(false)
     {
         SchemaMode::ReconstructionLocked
+    } else if extras.map(|e| e.plan_locked).unwrap_or(false) {
+        SchemaMode::PlanLocked
     } else {
         SchemaMode::Normal
     };

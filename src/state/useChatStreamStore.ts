@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { formatIpcError, ipc } from '../lib/ipc';
 import { StreamDeltaBuffer, type BufferedDeltas } from '../lib/streamBuffer';
+import { useBrainPanelStore } from './useBrainPanelStore';
 import type {
   CompactionCheckpointRecord,
   ConversationDetail,
@@ -413,6 +414,10 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
 
       case 'brain_updated':
         onBrain(ev.workspace_id);
+        break;
+
+      case 'agent_edits_updated':
+        void useBrainPanelStore.getState().loadAgentEdits(ev.conversation_id);
         break;
 
       case 'turn_completed':

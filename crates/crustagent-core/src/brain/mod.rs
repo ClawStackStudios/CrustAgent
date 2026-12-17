@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 
 use crate::brain::default_templates::{
     DEFAULT_GLOBAL_CRUSTAGENT_MD, DEFAULT_SESSION_CLOSE_SKILL_MD, DEFAULT_SESSION_OPEN_SKILL_MD,
+    DEFAULT_STORY_SKILL_MD,
 };
 use crate::error::{CoreError, CoreResult};
 
@@ -145,6 +146,10 @@ impl BrainPaths {
         self.conversation_dir(conversation_id).join("artifacts")
     }
 
+    pub fn conversation_scratch_dir(&self, conversation_id: &str) -> PathBuf {
+        self.conversation_dir(conversation_id).join("scratch")
+    }
+
     pub fn conversation_transcript_full_path(&self, conversation_id: &str) -> PathBuf {
         self.conversation_dir(conversation_id).join("transcript_full.jsonl")
     }
@@ -206,6 +211,10 @@ impl BrainPaths {
         seed_skill_if_missing(
             &self.global_skills_dir().join("session-close"),
             DEFAULT_SESSION_CLOSE_SKILL_MD,
+        )?;
+        seed_skill_if_missing(
+            &self.global_skills_dir().join("story"),
+            DEFAULT_STORY_SKILL_MD,
         )?;
 
         sweep_stale_temps(&home);

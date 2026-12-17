@@ -22,6 +22,7 @@ pub fn ensure_session_story_initialized(
 ) -> CoreResult<String> {
     let dir = paths.conversation_dir(conv_id);
     ensure_real_dir(&dir)?;
+    ensure_real_dir(&paths.conversation_scratch_dir(conv_id))?;
     let path = paths.conversation_story_path(conv_id);
     if path.exists() {
         return Ok(fs::read_to_string(&path)?);

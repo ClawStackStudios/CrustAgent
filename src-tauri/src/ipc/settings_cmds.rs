@@ -6,6 +6,7 @@ use crustagent_core::brain::types::{
     AppSettings, ClassifierConditionRecord, ClassifierMode, CustomNudgeRecord, NudgeCadenceType,
     PermissionMode,
 };
+use crustagent_core::gate::classifier::{resolve_option4 as core_resolve_option4, Option4Resolution};
 use crustagent_core::loop_engine::nudges::{builtin_nudge_descriptors, BuiltinNudgeDescriptor};
 use crustagent_core::openrouter::models::ModelInfo;
 use crustagent_core::security::keyring::{ApiKey, ApiKeyStatus, VaultUnlockMode};
@@ -302,4 +303,27 @@ pub fn clear_session_whitelist(
         None => state.gate.clear_all_session_whitelists(),
     }
     Ok(())
+}
+
+#[tauri::command]
+pub async fn resolve_option4(
+    state: State<'_, AppState>,
+    tool_name: String,
+    target: String,
+    raw_input: String,
+) -> IpcResult<Option4Resolution> {
+    let settings = state
+        .db
+        .load_app_settings()
+        .map_err(|e| map_err(e, &state.redactor))?;
+    Ok(core_resolve_option4(
+        settings.classifier_mode,
+        settings.classifier_model_id.as_deref(),
+        Some(state.llm.as_ref()),
+        &tool_name,
+        &target,
+        &raw_input,
+        state.shutdown_token.child_token(),
+    )
+    .await)
 }

@@ -22,6 +22,10 @@ pub fn is_reconstruction_tool(name: &str) -> bool {
             | "read_artifact"
             | "brain_read_transcript"
             | "read_skill"
+            | "view_file"
+            | "list_dir"
+            | "find_files"
+            | "grep_search"
     )
 }
 
@@ -307,6 +311,40 @@ mod tests {
         ));
         assert_eq!(t12.decision, HookDecision::ForceAsk);
         assert_eq!(t12.gate_label.as_deref(), Some("protected_customization"));
+
+        // T19: ReconstructionLocked permits read-only FS inspection tools while still denying mutations
+        let recon_view = evaluate_system_pre_tool_use(&make_ctx(
+            "view_file",
+            None,
+            SessionMode::ReconstructionLocked,
+            false,
+            &boundary,
+            &args,
+            &cancel,
+        ));
+        assert_eq!(recon_view.decision, HookDecision::Allow);
+
+        let recon_write = evaluate_system_pre_tool_use(&make_ctx(
+            "write_to_file",
+            None,
+            SessionMode::ReconstructionLocked,
+            false,
+            &boundary,
+            &args,
+            &cancel,
+        ));
+        assert_eq!(recon_write.decision, HookDecision::Deny);
+
+        let recon_cmd = evaluate_system_pre_tool_use(&make_ctx(
+            "run_command",
+            None,
+            SessionMode::ReconstructionLocked,
+            false,
+            &boundary,
+            &args,
+            &cancel,
+        ));
+        assert_eq!(recon_cmd.decision, HookDecision::Deny);
     }
 
     #[test]

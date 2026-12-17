@@ -71,7 +71,7 @@ export function CustomizationsTab() {
   const handleTogglePlugin = async (plugin: PluginItem) => {
     setError(null);
     try {
-      await ipc.togglePlugin(plugin.name, !plugin.enabled);
+      await ipc.togglePlugin(activeWorkspaceId ?? null, plugin.name, !plugin.enabled);
       await loadOverview();
     } catch (e) {
       setError(String(e));

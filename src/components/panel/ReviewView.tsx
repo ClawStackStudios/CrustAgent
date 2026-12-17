@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { formatIpcError, ipc } from '../../lib/ipc';
 import type { GitDiffFile, WorkspaceGitDiff } from '../../lib/types';
+import { useBrainPanelStore } from '../../state/useBrainPanelStore';
 import { useWorkbenchStore } from '../../state/useWorkbenchStore';
 
 export type { GitDiffFile, WorkspaceGitDiff };
@@ -46,14 +47,27 @@ function DiffHunkLines({ diff }: { diff: string }) {
   );
 }
 
+const EMPTY_DIFF_FILES: GitDiffFile[] = [];
+
 export function ReviewView() {
   const activeWorkspaceId = useWorkbenchStore((s) => s.activeWorkspaceId);
+  const activeConvId = useWorkbenchStore((s) => s.activeConversationId);
+  const focusedDiffPath = useBrainPanelStore((s) => s.focusedDiffPath);
+  const diffSource = useBrainPanelStore((s) => s.diffSource);
+  const setDiffSource = useBrainPanelStore((s) => s.setDiffSource);
+  const agentEdits = useBrainPanelStore((s) => (activeConvId ? s.agentEditsByConv[activeConvId] : undefined)) ?? EMPTY_DIFF_FILES;
+  const loadAgentEdits = useBrainPanelStore((s) => s.loadAgentEdits);
+  const clearFocusedDiffPath = useBrainPanelStore((s) => s.clearFocusedDiffPath);
   const [data, setData] = useState<WorkspaceGitDiff | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const fileRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
   const refresh = useCallback(async () => {
+    if (activeConvId) {
+      void loadAgentEdits(activeConvId);
+    }
     if (!activeWorkspaceId) {
       setData(null);
       setError(null);
@@ -69,12 +83,32 @@ export function ReviewView() {
     } finally {
       setLoading(false);
     }
-  }, [activeWorkspaceId]);
+  }, [activeWorkspaceId, activeConvId, loadAgentEdits]);
 
   useEffect(() => {
     setCollapsed({});
     void refresh();
   }, [refresh]);
+
+  const displayedFiles = diffSource === 'uncommitted' ? (data?.files ?? []) : agentEdits;
+  const totalAdd =
+    diffSource === 'uncommitted'
+      ? data?.total_additions ?? 0
+      : agentEdits.reduce((sum, f) => sum + f.additions, 0);
+  const totalDel =
+    diffSource === 'uncommitted'
+      ? data?.total_deletions ?? 0
+      : agentEdits.reduce((sum, f) => sum + f.deletions, 0);
+
+  useEffect(() => {
+    if (!focusedDiffPath || !displayedFiles.length) return;
+    setCollapsed((prev) => ({ ...prev, [focusedDiffPath]: false }));
+    const el = fileRefs.current[focusedDiffPath];
+    if (el) {
+      el.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    }
+    clearFocusedDiffPath();
+  }, [focusedDiffPath, displayedFiles.length, clearFocusedDiffPath]);
 
   if (!activeWorkspaceId) {
     return (
@@ -89,23 +123,39 @@ export function ReviewView() {
     <div className="flex h-full flex-col">
       <div className="flex items-center justify-between gap-2 border-b border-[#262c36] bg-[#0b0f14] px-3.5 py-2">
         <div className="flex min-w-0 items-center gap-2">
-          <span className="inline-flex items-center gap-1 rounded bg-[#1b222d] px-2 py-0.5 font-mono text-[11px] text-slate-200">
-            <GitBranch className="h-3 w-3 text-emerald-400" />
-            <span className="truncate">{data?.branch ?? 'Git Review'}</span>
-          </span>
-          {data?.is_git_repo && (
-            <span className="flex items-center gap-1.5 font-mono text-[11px]">
-              <span className="text-slate-400">{data.files.length} files</span>
-              <span className="text-emerald-400">+{data.total_additions}</span>
-              <span className="text-rose-400">-{data.total_deletions}</span>
+          <div className="inline-flex rounded-md border border-[#262c36] bg-[#161b22] p-0.5 text-[11px]">
+            <button
+              type="button"
+              onClick={() => setDiffSource('uncommitted')}
+              className={`rounded px-2 py-0.5 transition ${diffSource === 'uncommitted' ? 'bg-[#212835] text-slate-100' : 'text-slate-400 hover:text-slate-200'}`}
+            >
+              Uncommitted
+            </button>
+            <button
+              type="button"
+              onClick={() => setDiffSource('agent_edits')}
+              className={`rounded px-2 py-0.5 transition ${diffSource === 'agent_edits' ? 'bg-[#212835] text-slate-100' : 'text-slate-400 hover:text-slate-200'}`}
+            >
+              Agent Edits
+            </button>
+          </div>
+          {diffSource === 'uncommitted' && data?.branch && (
+            <span className="inline-flex items-center gap-1 rounded bg-[#1b222d] px-2 py-0.5 font-mono text-[11px] text-slate-200">
+              <GitBranch className="h-3 w-3 text-emerald-400" />
+              <span className="truncate">{data.branch}</span>
             </span>
           )}
+          <span className="flex items-center gap-1.5 font-mono text-[11px]">
+            <span className="text-slate-400">{displayedFiles.length} files</span>
+            <span className="text-emerald-400">+{totalAdd}</span>
+            <span className="text-rose-400">-{totalDel}</span>
+          </span>
         </div>
         <button
           type="button"
           onClick={() => void refresh()}
           disabled={loading}
-          title="Refresh Git diff"
+          title="Refresh diff"
           className="inline-flex items-center gap-1 rounded-md border border-[#262c36] bg-[#161b22] px-2 py-1 text-[11px] text-slate-300 transition hover:bg-[#212835] hover:text-slate-100 disabled:opacity-50"
         >
           <RefreshCw className={`h-3 w-3 ${loading ? 'animate-spin' : ''}`} />
@@ -120,14 +170,14 @@ export function ReviewView() {
           </div>
         )}
 
-        {data?.truncated && (
+        {diffSource === 'uncommitted' && data?.truncated && (
           <div className="flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200">
             <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400" />
             <span>Diff output was capped at 256 KiB for safety.</span>
           </div>
         )}
 
-        {data && !data.is_git_repo && (
+        {diffSource === 'uncommitted' && data && !data.is_git_repo && (
           <div className="flex flex-col items-center justify-center py-12 text-center text-xs text-slate-500">
             <FileDiff className="mb-2 h-6 w-6 text-slate-600" />
             <p className="font-medium text-slate-400">Not a Git repository</p>
@@ -137,20 +187,28 @@ export function ReviewView() {
           </div>
         )}
 
-        {data && data.is_git_repo && data.files.length === 0 && (
+        {((diffSource === 'uncommitted' && data?.is_git_repo && displayedFiles.length === 0) ||
+          (diffSource === 'agent_edits' && displayedFiles.length === 0)) && (
           <div className="flex flex-col items-center justify-center py-12 text-center text-xs text-slate-500">
             <CheckCircle2 className="mb-2 h-6 w-6 text-emerald-500/70" />
-            <p className="font-medium text-slate-300">Working tree clean</p>
-            <p className="mt-1 text-[11px] text-slate-500">No modified or untracked files.</p>
+            <p className="font-medium text-slate-300">
+              {diffSource === 'uncommitted' ? 'Working tree clean' : 'No agent edits yet'}
+            </p>
+            <p className="mt-1 text-[11px] text-slate-500">
+              {diffSource === 'uncommitted'
+                ? 'No modified or untracked files.'
+                : 'Files written or edited by the agent in this conversation will appear here.'}
+            </p>
           </div>
         )}
 
-        {data?.files.map((file) => {
+        {displayedFiles.map((file) => {
           const isCollapsed = !!collapsed[file.path];
           const badgeCls = STATUS_BADGE[file.status] ?? STATUS_BADGE.M;
           return (
             <div
               key={file.path}
+              ref={(el) => { fileRefs.current[file.path] = el; }}
               className="overflow-hidden rounded-lg border border-[#262c36] bg-[#161b22]"
             >
               <button

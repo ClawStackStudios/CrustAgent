@@ -10,7 +10,7 @@ interface SlashCommandItem {
   name: string; category: SlashCategory; description: string; argument_hint?: string | null; scope?: string;
 }
 interface RawSlashItem {
-  name: string; category?: string; kind?: string; description?: string; argument_hint?: string | null; scope?: string;
+  name: string; tier?: string; category?: string; kind?: string; description?: string; argument_hint?: string | null; scope?: string;
 }
 
 const GROUPS: { key: SlashCategory; label: string; badge: string }[] = [
@@ -29,7 +29,7 @@ const BUILTINS: SlashCommandItem[] = [
 ];
 
 function normalizeCategory(raw: RawSlashItem): SlashCategory {
-  const c = (raw.category ?? raw.kind ?? '').toLowerCase();
+  const c = (raw.tier ?? raw.category ?? raw.kind ?? '').toLowerCase();
   if (c === 'builtin' || c === 'built-in') return 'builtin';
   if (c === 'workflow') return 'workflow';
   if (c === 'plugin' || raw.scope?.includes('plugin') || raw.name.includes(':')) return 'plugin';

@@ -21,6 +21,7 @@ use crate::security::boundary::WorkspaceBoundary;
 use crate::security::redactor::Redactor;
 use crate::tools::brain_tools::{
     exec_brain_forget, exec_brain_promote, exec_story_append, exec_story_reflect,
+    exec_story_update_sections,
 };
 
 const MAX_STORY_FLUSH_STEPS: usize = 3;
@@ -375,6 +376,22 @@ async fn run_ephemeral_story_flush(
                     r
                 }
                 "brain_forget" => exec_brain_forget(brain, &workspace.id, &parsed).await,
+                "story_update_sections" => {
+                    let r = exec_story_update_sections(
+                        brain.db(),
+                        brain.paths(),
+                        &workspace.id,
+                        conversation_id,
+                        &parsed,
+                    );
+                    if r.is_ok() {
+                        sink.emit(HarnessEvent::BrainUpdated {
+                            workspace_id: workspace.id.clone(),
+                            scope: "story".into(),
+                        });
+                    }
+                    r
+                }
                 other => Err(CoreError::Validation(format!(
                     "tool '{other}' is unavailable during Story Flush"
                 ))),

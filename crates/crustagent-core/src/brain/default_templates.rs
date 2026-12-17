@@ -99,3 +99,71 @@ disable-model-invocation: false
    - **Open Threads:** Explicit unresolved questions, uncommitted changes, or next steps.
 4. Emit a concise closing summary linking the updated `story.md` and session artifacts.
 "#;
+
+pub const DEFAULT_STORY_SKILL_MD: &str = r#"---
+name: story
+description: "Write a causal, first-person autobiographical narrative and decision record for the current session (or specified period), with consolidation and reconsolidation passes."
+argument-hint: "[--consolidate | --reconsolidate | period]"
+disable-model-invocation: false
+---
+
+<story>
+Write the agent's causal autobiographical narrative (`myStory.md`) and structured decision record (`decisionsMade.md`), proposed as a `story_report` artifact (`request_feedback = true`) before any write.
+
+**Core Frame:** Not a log. Not a summary. A linear, first-person causal account of *what happened, where I hesitated, what tipped each choice, and how it fits or breaks my patterns*.
+
+**Prerequisites:** `brain/` exists and the session has >=1 meaningful decision or course correction. Otherwise exit: `"Nothing worth narrating. The story needs at least one choice."`
+
+### Phase 1: Ingest
+Read: active session `story.md` (and `transcript.jsonl` if needed), `projects/<id>/myStory.md` (voice & continuity), `global/promoted.md` (established scripts), and `decisionsMade.md` (if present).
+
+### Phase 1.5: Segment (Encode Before Prose)
+Carve the session chronologically into **3-7 causal beats** (`>8` = listing, not segmenting). A boundary occurs at a consequence-forced choice, prediction error, or frame shift:
+`[id] trigger -> action -> consequence`
+
+- **Salience (`1-3`):** `3` = prediction error, failure, course correction, or pattern violation; `2` = real choice with viable alternative; `1` = routine confirmation.
+- **Script Match (`global/promoted.md`):** Tag each beat `Instantiates` | `Extends` | `Violates` (auto-salience `3`) | `Novel` (auto-salience `3`).
+- **Skeleton:** Output 1 sentence per beat in causal order. Phase 2a must follow this chain and never drop salience `2-3` beats.
+
+### Phase 2a: Draft (Hippocampal Trace)
+Write **200-600 words** in first-person past tense, grounded journal voice (honest, unperformative, never a PR doc):
+- **Weight by salience:** `3` -> 2-4 sentences; `2` -> 1-2 sentences; `1` -> <=1 clause or folded.
+- **Explicitly flag** `Violates` (*"This went against my usual pattern..."*) and `Novel` (*"No existing pattern for this yet..."*) beats.
+- **Mandatory:** Name alternatives, chosen path, and **decision driver** (what actually tipped the balance); include all failures/course corrections; state uncertainties; link prior entries/scripts; end with 1-2 reflective sentences (not a moral).
+- Mark entry `## [YYYY-MM-DD] — DRAFT` with `> *Status: draft. Awaiting consolidation.*`.
+
+### Phase 2b: Consolidate (Cortical Transfer — `/story --consolidate` or Story Flush)
+Convert unconsolidated `DRAFT` entries into **150-400 word** `## [YYYY-MM-DD]` entries:
+- Strip task-specific noise (file/line/tool-call minutiae) unless thematically load-bearing.
+- Preserve causal chain, decision drivers, script links (note 2nd/3rd-instance strengthening), closing reflection, and **over-represent negative/mixed-valence beats**.
+- Update confidence/interpretation against later evidence; clean up superseded draft noise via `brain_forget`.
+
+### Phase 3: Decision Record (`decisionsMade.md`, salience >= 2 only)
+```markdown
+## [short label] — [YYYY-MM-DD HH:MM]
+- **Context**: [1 sentence trigger]
+- **Options considered**: [Option A — why viable] | [Option B — why viable]
+- **Chosen**: [Option X]
+- **Decision driver**: [What actually tipped the choice — e.g. blast-radius limit, uncertainty about X, avoiding migration]
+- **Valence**: [positive | negative | mixed | neutral]
+- **Confidence**: [high | medium | low] — [what would shift this]
+- **Pattern reference**: [promoted.md § label | Extends label | New pattern — first instance]
+- **Outcome**: [Filled later if known; else blank]
+```
+
+### Phase 4: Story Report Artifact (`request_feedback = true`)
+Write timestamped `story_report_YYYY_MM_DD_HHmm.md` (and `story_report.md` if needed) with heading `# Story Report - MM/DD/YYYY - H:MM am/pm` and sections: `Period`, `Segmentation`, `The Story (Draft)`, `Decisions Made`, `Continuity Notes`, `Stats`.
+
+### Phase 5: Execute (After Approval Only)
+Append draft to `myStory.md` (via `story_append`) and decisions to `decisionsMade.md`. Flag any 3rd-instance pattern as eligible for `brain_promote`. Report word count and stats.
+
+### Phase 6: Reconsolidate (`/story --reconsolidate`, when >=3 consolidated entries exist)
+Re-read `myStory.md` in full. Where later evidence confirmed, contradicted, or reframed an entry, **append** a 1-3 sentence annotation at the end of that entry without editing or deleting original text:
+`> [reconsolidated YYYY-MM-DD] Looking back, ...`
+
+### Constraints
+- Read-only outside `myStory.md`, `decisionsMade.md`, and `story_report_*.md`.
+- Entries are strictly append-only; reconsolidation annotates, never rewrites.
+- High-salience, negative-valence, `Violates`, and `Novel` beats must never be smoothed over.
+</story>
+"#;

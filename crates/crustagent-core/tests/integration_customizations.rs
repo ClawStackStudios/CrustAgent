@@ -153,3 +153,105 @@ fn four_tier_slash_router_workflows_rules_globs_and_plugins() {
     let plugins_after = discover_plugins(&paths, &ws_root);
     assert!(!plugins_after[0].enabled);
 }
+
+#[tokio::test]
+async fn task_list_evidence_self_check_and_conditional_walkthrough_gate() {
+    use std::sync::Arc;
+    use tokio_util::sync::CancellationToken;
+    use crustagent_core::brain::types::ToolRunRecord;
+    use crustagent_core::loop_engine::goal_loop::{evaluate_stop_precedence, StopDecision};
+    use crustagent_core::loop_engine::task_evidence::{inspect_task_evidence, EvidenceStatus};
+    use crustagent_core::security::boundary::WorkspaceBoundary;
+    use crustagent_core::security::redactor::Redactor;
+    use crustagent_core::tools::artifacts::exec_write_artifact_with_options;
+
+    let tmp = TempDir::new().unwrap();
+    let home = tmp.path().join(".crustagent");
+    let paths = BrainPaths::from_root(home.join("brain"));
+    let db = BrainDb::open_paths(&paths).unwrap();
+    let sink = RecordingEventSink::default();
+    let ws_root = tmp.path().join("repo");
+    fs::create_dir_all(&ws_root).unwrap();
+    let ws = db.add_or_get_workspace("repo", &ws_root.to_string_lossy(), None, false).unwrap();
+    let conv = db.create_conversation(&ws.id, "Evidence Gate", None).unwrap();
+    let boundary = WorkspaceBoundary::new(&ws_root, &[], paths.root()).unwrap();
+    let redactor = Arc::new(Redactor::new());
+    let cancel = CancellationToken::new();
+
+    // 1. Small task (no task_list.md): zero extra context, finishes immediately
+    let small_ev = inspect_task_evidence(&db, &paths, &conv.id).unwrap();
+    assert!(!small_ev.has_task_list);
+    assert!(small_ev.format_context_tail().is_none());
+    let (mut r_s, mut v_s, mut w_s) = (0, 0, 0);
+    let small_stop = evaluate_stop_precedence(
+        &db, &paths, &sink, &ws, &boundary, &conv, "All set.", &[], false, 25,
+        &mut r_s, &mut v_s, &mut w_s, &cancel,
+    ).await.unwrap();
+    assert!(matches!(small_stop, StopDecision::Finish("completed")));
+
+    // 2. Complex task: agent creates task_list.md and writes code without running tests
+    exec_write_artifact_with_options(
+        &db, &paths, &redactor, &conv.id, "task_list.md", "Tasks", None,
+        "- [/] Write code\n- [ ] Run tests\n", Some("task_list"), true,
+    ).unwrap();
+    let msg = db.append_message(&conv.id, "assistant", "editing", None, None, None, None, None, None, "complete").unwrap();
+    db.insert_tool_run(&ToolRunRecord {
+        id: "tr-edit".into(), conversation_id: conv.id.clone(), message_id: msg.id.clone(),
+        provider_call_id: "c1".into(), call_index: 0, tool_name: "write_to_file".into(),
+        tool_summary: "write main.rs".into(), args_json: r#"{"path":"src/main.rs"}"#.into(),
+        result_json: Some(r#"{"ok":true}"#.into()), gate_decision: "auto_allow".into(),
+        status: "succeeded".into(), duration_ms: Some(5), created_at: "2026-12-16T00:00:01Z".into(),
+    }).unwrap();
+
+    let unverified = inspect_task_evidence(&db, &paths, &conv.id).unwrap();
+    assert!(unverified.has_task_list);
+    assert!(unverified.needs_post_edit_verification());
+    assert!(unverified.format_context_tail().unwrap().contains("<VERIFICATION_EVIDENCE"));
+
+    let stop1 = evaluate_stop_precedence(
+        &db, &paths, &sink, &ws, &boundary, &conv, "Done!", &[], false, 25,
+        &mut r_s, &mut v_s, &mut w_s, &cancel,
+    ).await.unwrap();
+    assert!(matches!(stop1, StopDecision::Continue(n) if n.kind == "task_verification_gate"));
+
+    // 3. Agent runs passing cargo test after the edit -> Stage 1 clears, Stage 2 asks for walkthrough.md
+    db.insert_tool_run(&ToolRunRecord {
+        id: "tr-test".into(), conversation_id: conv.id.clone(), message_id: msg.id.clone(),
+        provider_call_id: "c2".into(), call_index: 1, tool_name: "run_command".into(),
+        tool_summary: "run tests".into(), args_json: r#"{"command":"cargo test"}"#.into(),
+        result_json: Some(r#"{"exit_code":0}"#.into()), gate_decision: "allow_once".into(),
+        status: "succeeded".into(), duration_ms: Some(120), created_at: "2026-12-16T00:00:02Z".into(),
+    }).unwrap();
+
+    let verified = inspect_task_evidence(&db, &paths, &conv.id).unwrap();
+    assert_eq!(verified.post_edit_test, EvidenceStatus::Passed);
+    assert!(!verified.needs_post_edit_verification());
+
+    let stop2 = evaluate_stop_precedence(
+        &db, &paths, &sink, &ws, &boundary, &conv, "Tests pass!", &[], false, 25,
+        &mut r_s, &mut v_s, &mut w_s, &cancel,
+    ).await.unwrap();
+    assert!(matches!(stop2, StopDecision::Continue(n) if n.kind == "task_walkthrough_gate"));
+
+    // 4. Agent writes walkthrough.md after the edit -> finishes cleanly
+    exec_write_artifact_with_options(
+        &db, &paths, &redactor, &conv.id, "walkthrough.md", "Walkthrough", None,
+        "Verified via cargo test (exit 0).", Some("walkthrough"), true,
+    ).unwrap();
+    db.insert_tool_run(&ToolRunRecord {
+        id: "tr-walk".into(), conversation_id: conv.id.clone(), message_id: msg.id,
+        provider_call_id: "c3".into(), call_index: 2, tool_name: "write_artifact".into(),
+        tool_summary: "write walkthrough".into(),
+        args_json: r#"{"filename":"walkthrough.md","artifact_kind":"walkthrough"}"#.into(),
+        result_json: Some(r#"{"artifact_kind":"walkthrough"}"#.into()),
+        gate_decision: "auto_allow".into(), status: "succeeded".into(),
+        duration_ms: Some(4), created_at: "2026-12-16T00:00:03Z".into(),
+    }).unwrap();
+
+    let stop3 = evaluate_stop_precedence(
+        &db, &paths, &sink, &ws, &boundary, &conv, "Complete.", &[], false, 25,
+        &mut r_s, &mut v_s, &mut w_s, &cancel,
+    ).await.unwrap();
+    assert!(matches!(stop3, StopDecision::Finish("completed")));
+}
+

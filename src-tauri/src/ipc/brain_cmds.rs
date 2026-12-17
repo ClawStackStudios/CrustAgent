@@ -16,6 +16,8 @@ use crustagent_core::brain::types::{
     ArtifactRecord, BrainEntryRecord, BrainTier, WorkspaceArtifactSummary,
 };
 use crustagent_core::events::{EventSink, HarnessEvent};
+use crustagent_core::hooks::types::{HookLayer, HookSpec};
+use crustagent_core::hooks::user_loader::load_user_hooks;
 use crustagent_core::tools::artifacts::read_artifact_content;
 
 use crate::ipc::{map_err, AppState, IpcResult};
@@ -27,12 +29,27 @@ pub struct ArtifactContentPayload {
 }
 
 #[derive(Debug, Serialize)]
-pub struct CustomizationsOverview {
+pub struct HookOverviewItem {
+    pub name: String,
+    pub scope: String,
+    pub event: String,
+    pub hook_type: String,
+    pub matcher: Option<String>,
+    pub decision: Option<String>,
+    pub path: Option<String>,
+}
 
+#[derive(Debug, Serialize)]
+pub struct CustomizationsOverview {
     pub rules: Vec<LoadedRule>,
+    pub rules_total_tokens: usize,
+    pub rules_token_cap: usize,
+    pub rules_file_byte_cap: usize,
     pub workflows: Vec<WorkflowSummary>,
     pub skills: Vec<SkillSummary>,
     pub plugins: Vec<DiscoveredPlugin>,
+    pub hooks: Vec<HookOverviewItem>,
+    pub hooks_trusted: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -188,28 +205,74 @@ pub async fn forget_brain_entry(
 #[tauri::command]
 pub fn list_customizations_overview(
     state: State<'_, AppState>,
-    workspace_id: String,
+    workspace_id: Option<String>,
 ) -> IpcResult<CustomizationsOverview> {
-    let ws = state
-        .db
-        .get_workspace(&workspace_id)
-        .map_err(|e| map_err(e, &state.redactor))?;
-    let ws_root = Path::new(&ws.root_path);
-    let bundle = load_customizations(&state.paths, ws_root);
-    let workflows = discover_workflows(&state.paths, ws_root);
-    let plugins = discover_plugins(&state.paths, ws_root);
+    let ws = match workspace_id.as_deref().filter(|s| !s.is_empty()) {
+        Some(id) => Some(
+            state
+                .db
+                .get_workspace(id)
+                .map_err(|e| map_err(e, &state.redactor))?,
+        ),
+        None => None,
+    };
+    let ws_root = ws
+        .as_ref()
+        .map(|w| Path::new(&w.root_path).to_path_buf())
+        .unwrap_or_else(|| state.paths.crustagent_home());
+    let bundle = load_customizations(&state.paths, &ws_root);
+    let workflows = discover_workflows(&state.paths, &ws_root);
+    let plugins = discover_plugins(&state.paths, &ws_root);
+    let rules_total_tokens: usize = bundle
+        .rules
+        .iter()
+        .filter(|r| !r.demoted_to_pointer)
+        .map(|r| (r.content.len() + 3) / 4)
+        .sum();
+    let hooks = load_user_hooks(&state.paths.crustagent_home(), &ws_root)
+        .into_iter()
+        .map(|h| {
+            let scope = match h.layer {
+                HookLayer::Global => "global",
+                HookLayer::Workspace => "workspace",
+                HookLayer::System => "system",
+            }
+            .to_string();
+            let (hook_type, decision) = match &h.spec {
+                HookSpec::Rule(r) => (
+                    "rule".to_string(),
+                    Some(format!("{:?}", r.action).to_lowercase()),
+                ),
+                HookSpec::Command(_) => ("command".to_string(), None),
+            };
+            HookOverviewItem {
+                name: h.spec.name().to_string(),
+                scope,
+                event: h.spec.event().as_str().to_string(),
+                hook_type,
+                matcher: h.spec.matcher().map(str::to_string),
+                decision,
+                path: Some(h.source_path.display().to_string()),
+            }
+        })
+        .collect();
     Ok(CustomizationsOverview {
         rules: bundle.rules,
+        rules_total_tokens,
+        rules_token_cap: 16_000,
+        rules_file_byte_cap: 24_000,
         workflows,
         skills: bundle.skills,
         plugins,
+        hooks,
+        hooks_trusted: ws.as_ref().map(|w| w.hooks_trusted).unwrap_or(false),
     })
 }
 
 #[tauri::command]
 pub fn toggle_plugin(
     state: State<'_, AppState>,
-    workspace_id: String,
+    workspace_id: Option<String>,
     plugin_name: String,
     enabled: bool,
 ) -> IpcResult<CustomizationsOverview> {
@@ -221,11 +284,27 @@ pub fn toggle_plugin(
 #[tauri::command]
 pub fn list_slash_commands(
     state: State<'_, AppState>,
-    workspace_id: String,
+    workspace_id: Option<String>,
 ) -> IpcResult<Vec<SlashCommandEntry>> {
-    let ws = state
-        .db
-        .get_workspace(&workspace_id)
-        .map_err(|e| map_err(e, &state.redactor))?;
-    Ok(core_list_slash_commands(&state.paths, Path::new(&ws.root_path)))
+    let ws_root = match workspace_id.as_deref().filter(|s| !s.is_empty()) {
+        Some(id) => {
+            let ws = state
+                .db
+                .get_workspace(id)
+                .map_err(|e| map_err(e, &state.redactor))?;
+            Path::new(&ws.root_path).to_path_buf()
+        }
+        None => state.paths.crustagent_home(),
+    };
+    Ok(core_list_slash_commands(&state.paths, &ws_root))
 }
+
+#[tauri::command]
+pub fn list_agent_edits(
+    state: State<'_, AppState>,
+    conversation_id: String,
+) -> IpcResult<Vec<crustagent_core::tools::git_diff::GitDiffFile>> {
+    crustagent_core::tools::agent_edits::list_agent_edits(&state.paths, &conversation_id)
+        .map_err(|e| map_err(e, &state.redactor))
+}
+

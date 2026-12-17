@@ -174,11 +174,13 @@ pub fn build_session_context_extras(
     SessionContextExtras {
         customizations, workflows,
         session_mode: Some(conv.session_mode), session_intent: conv.session_intent.clone(),
+        plan_locked: conv.plan_mode.is_locked(),
         user_profile: resolve_effective_user_profile(paths, &conv.id), session_story_md,
         active_artifacts: db.list_artifacts(&conv.id).unwrap_or_default(),
         recent_sessions: read_history_filtered(paths, Some(&ws.id), None, 8).unwrap_or_default(),
         recent_workspace_artifacts: db.list_workspace_artifacts(&ws.id, 10).unwrap_or_default(),
         active_skill, active_workflow, matched_glob_rules, manual_rules,
+        task_evidence: crate::loop_engine::task_evidence::inspect_task_evidence(db, paths, &conv.id).ok(),
     }
 }
 

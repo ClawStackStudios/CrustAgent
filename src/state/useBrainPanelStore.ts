@@ -1,10 +1,17 @@
 import { create } from 'zustand';
 import { formatIpcError, ipc } from '../lib/ipc';
-import type { ArtifactRecord, BrainSnapshot, BrainTier, WorkspaceArtifactSummary } from '../lib/types';
+import type {
+  ArtifactRecord,
+  BrainSnapshot,
+  BrainTier,
+  GitDiffFile,
+  WorkspaceArtifactSummary,
+} from '../lib/types';
 
 export type RightPanelMode = 'artifact' | 'overview' | 'review' | 'terminal' | 'brain';
 export type RightPanelTab = 'artifacts' | 'brain';
 export type PanelSide = 'right' | 'left';
+export type DiffSource = 'uncommitted' | 'agent_edits';
 
 const PANEL_SIDE_KEY = 'crustagent.panelSide';
 
@@ -27,6 +34,7 @@ interface BrainPanelState {
   artifactsByConv: Record<string, ArtifactRecord[]>;
   activeArtifactByConv: Record<string, string | null>;
   artifactContentByConv: Record<string, string>;
+  agentEditsByConv: Record<string, GitDiffFile[]>;
   artifacts: ArtifactRecord[];
   workspaceArtifacts: WorkspaceArtifactSummary[];
   selectedArtifactId: string | null;
@@ -35,6 +43,9 @@ interface BrainPanelState {
   brain: BrainSnapshot | null;
   busyEntryId: string | null;
   error: string | null;
+  focusedDiffPath: string | null;
+  diffSource: DiffSource;
+  sectionOpen: Record<string, boolean>;
 
   setMode: (mode: RightPanelMode) => void;
   setActiveTab: (tab: RightPanelTab) => void;
@@ -42,6 +53,11 @@ interface BrainPanelState {
   togglePanelSide: () => void;
   setPanelExpanded: (expanded: boolean) => void;
   togglePanelExpanded: () => void;
+  setDiffSource: (source: DiffSource) => void;
+  openDiffFile: (path: string, source?: DiffSource) => void;
+  clearFocusedDiffPath: () => void;
+  toggleSection: (id: string, defaultOpen?: boolean) => void;
+  loadAgentEdits: (conversationId: string) => Promise<void>;
   setCurrentConversation: (conversationId: string | null) => void;
   loadArtifacts: (conversationId: string, autoSelectLatest?: boolean) => Promise<void>;
   loadWorkspaceArtifacts: (workspaceId: string) => Promise<void>;
@@ -61,6 +77,7 @@ export const useBrainPanelStore = create<BrainPanelState>((set, get) => ({
   artifactsByConv: {},
   activeArtifactByConv: {},
   artifactContentByConv: {},
+  agentEditsByConv: {},
   artifacts: [],
   workspaceArtifacts: [],
   selectedArtifactId: null,
@@ -69,6 +86,9 @@ export const useBrainPanelStore = create<BrainPanelState>((set, get) => ({
   brain: null,
   busyEntryId: null,
   error: null,
+  focusedDiffPath: null,
+  diffSource: 'uncommitted',
+  sectionOpen: {},
 
   setMode: (mode) => set({ mode, activeTab: mode === 'brain' ? 'brain' : 'artifacts' }),
   setActiveTab: (tab) => set({ activeTab: tab, mode: tab === 'brain' ? 'brain' : 'artifact' }),
@@ -83,6 +103,29 @@ export const useBrainPanelStore = create<BrainPanelState>((set, get) => ({
   },
   setPanelExpanded: (expanded) => set({ panelExpanded: expanded }),
   togglePanelExpanded: () => set((s) => ({ panelExpanded: !s.panelExpanded })),
+  setDiffSource: (diffSource) => set({ diffSource }),
+  openDiffFile: (path, source) =>
+    set((s) => ({
+      focusedDiffPath: path,
+      diffSource: source ?? s.diffSource,
+      mode: 'review',
+      activeTab: 'artifacts',
+    })),
+  clearFocusedDiffPath: () => set({ focusedDiffPath: null }),
+  toggleSection: (id, defaultOpen = true) =>
+    set((s) => ({
+      sectionOpen: { ...s.sectionOpen, [id]: !(s.sectionOpen[id] ?? defaultOpen) },
+    })),
+  loadAgentEdits: async (conversationId) => {
+    try {
+      const files = await ipc.listAgentEdits(conversationId);
+      set((s) => ({
+        agentEditsByConv: { ...s.agentEditsByConv, [conversationId]: files },
+      }));
+    } catch {
+      /* non-fatal */
+    }
+  },
 
   setCurrentConversation: (conversationId) =>
     set((s) =>

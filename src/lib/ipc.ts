@@ -192,7 +192,17 @@ export const ipc = {
     pattern: string;
     action: string;
     description: string;
-  }) => invoke<ClassifierConditionRecord>('add_classifier_condition', params),
+  }) =>
+    invoke<ClassifierConditionRecord>('add_classifier_condition', {
+      input: {
+        workspace_id: params.workspaceId,
+        tool_matcher: params.toolMatcher,
+        condition_kind: params.conditionKind,
+        pattern: params.pattern,
+        action: params.action,
+        description: params.description,
+      },
+    }),
   deleteClassifierCondition: (id: string) =>
     invoke<void>('delete_classifier_condition', { id }),
   clearSessionWhitelist: (conversationId?: string | null) =>
@@ -205,18 +215,47 @@ export const ipc = {
     }),
   getWorkspaceGitDiff: (workspaceId: string) =>
     invoke<WorkspaceGitDiff>('get_workspace_git_diff', { workspaceId }),
+  listAgentEdits: (conversationId: string) =>
+    invoke<import('./types').GitDiffFile[]>('list_agent_edits', { conversationId }),
   killTerminalCommand: (commandId: string) =>
     invoke<boolean>('kill_terminal_command', { commandId }),
+  runUserTerminalCommand: (workspaceId: string, command: string) =>
+    invoke<{
+      command_id: string;
+      exit_code: number | null;
+      output: string;
+      timed_out: boolean;
+      cancelled: boolean;
+      truncated: boolean;
+      duration_ms: number;
+    }>('run_user_terminal_command', { workspaceId, command }),
   listCustomizationsOverview: (workspaceId?: string | null) =>
     invoke<CustomizationsOverview>('list_customizations_overview', {
       workspaceId: workspaceId ?? null,
     }),
-  togglePlugin: (pluginName: string, enabled: boolean) =>
-    invoke<void>('toggle_plugin', { pluginName, enabled }),
+  togglePlugin: (workspaceId: string | null, pluginName: string, enabled: boolean) =>
+    invoke<CustomizationsOverview>('toggle_plugin', {
+      workspaceId: workspaceId ?? null,
+      pluginName,
+      enabled,
+    }),
   listSlashCommands: (workspaceId?: string | null) =>
     invoke<SlashCommandItem[]>('list_slash_commands', {
       workspaceId: workspaceId ?? null,
     }),
+  resolveOption4: (toolName: string, target: string, rawInput: string) =>
+    invoke<
+      | {
+          kind: 'save_condition';
+          tool_matcher: string;
+          condition_kind: string;
+          pattern: string;
+          action: string;
+          description: string;
+          matches_current: boolean;
+        }
+      | { kind: 'deny_with_guidance'; guidance: string }
+    >('resolve_option4', { toolName, target, rawInput }),
 };
 
 export function formatIpcError(err: unknown): string {

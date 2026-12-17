@@ -3,6 +3,7 @@ pub mod context;
 pub mod goal_loop;
 pub mod nudges;
 pub mod session_lock;
+pub mod task_evidence;
 pub mod tool_batch;
 
 use std::collections::HashMap;
@@ -34,7 +35,7 @@ use crate::loop_engine::goal_loop::{
     prepare_goal_and_plan_turn, record_identical_error_strike, resume_goal_state, stream_llm_step,
     StopDecision, TurnCommand,
 };
-use crate::loop_engine::nudges::select_due_nudges;
+use crate::loop_engine::nudges::{select_due_nudges, select_task_progress_nudge};
 use crate::loop_engine::session_lock::{
     build_session_context_extras, prepare_turn_session, sync_history_after_user_msg,
 };
@@ -262,6 +263,8 @@ impl LoopEngine {
     ) -> CoreResult<(String, Option<String>, Option<TokenUsage>)> {
         let mut invalid_arg_strikes = 0usize;
         let mut reconstruction_stop_strikes = 0usize;
+        let mut verification_strikes = 0usize;
+        let mut walkthrough_strikes = 0usize;
         let mut pending_stop_nudge: Option<EphemeralNudge> = None;
         let (mut last_error_sig, mut error_strikes) = (None, 0usize);
         let mut last_usage: Option<TokenUsage> = None;
@@ -295,8 +298,10 @@ impl LoopEngine {
                 } else if step == 0 {
                     build_goal_plan_nudge(&conv, settings.max_goal_continuations)
                         .or(select_due_nudges(&self.db, &conv, step, supports_tools)?)
+                        .or(select_task_progress_nudge(&self.db, &self.paths, &conv, supports_tools)?)
                 } else {
                     select_due_nudges(&self.db, &conv, step, supports_tools)?
+                        .or(select_task_progress_nudge(&self.db, &self.paths, &conv, supports_tools)?)
                 };
 
                 if step == 0 {
@@ -379,7 +384,8 @@ impl LoopEngine {
                     let decision = evaluate_stop_precedence(
                         &self.db, &self.paths, &*self.sink, &ws, &boundary, &conv,
                         &text_acc, &tool_calls, is_wrap_up, settings.max_goal_continuations,
-                        &mut reconstruction_stop_strikes, &state.cancel,
+                        &mut reconstruction_stop_strikes, &mut verification_strikes,
+                        &mut walkthrough_strikes, &state.cancel,
                     ).await?;
 
                     if should_compact {

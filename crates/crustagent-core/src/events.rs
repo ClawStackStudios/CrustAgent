@@ -126,6 +126,9 @@ pub enum HarnessEvent {
         workspace_id: String,
         scope: String,
     },
+    AgentEditsUpdated {
+        conversation_id: String,
+    },
     CompactionStarted {
         conversation_id: String,
         trigger: String,

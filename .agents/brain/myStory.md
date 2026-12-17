@@ -191,3 +191,91 @@ Session focused on harness philosophy rather than application code. Lucas surfac
 - **Continuity + local/offline sovereignty:** local-first state (`~/.crustagent/brain/`, `crustagent.db`, encrypted vault, explicit permission boundaries) guarantees persistence and ownership without cloud lock-in, with local model endpoints as the natural offline completion of inference.
 - **Story as the central orbit:** `myStory.md` (`Trail -> Reflect -> Promote -> Hard-Forget`) is the load-bearing seam where co-evolution actually compounds across cold boots rather than resetting each session.
 
+## 2026-12-14 — Deep Outside-In Sleuth of Google Antigravity (`v2.40`) vs. CrustAgent (`c04e420`)
+
+Lucas kicked off a deep outside-in sleuth of the Google Antigravity harness to map its full 2026 capability surface against CrustAgent's live codebase, philosophical premise, behavioral differences, parity candidates, and non-negotiable invariables.
+
+- **What I traced (Outside-In):** Pulled Antigravity's live machine-readable index (`https://antigravity.google/docs/llms.txt`, 140+ raw `.md` specs) alongside offline skill/SDK references and public 2026 changelogs through `v2.40`: the May 2026 "Great Split" across 5 surfaces sharing the Go `localharness` binary, dual-model `Orchestrator` (Planner + Executor in-turn handoffs), BYOK limitations (Linux plaintext `0600` `~/.config/antigravity/byok-secrets.json` + restart required + Gemini-only lock), `LiteRTAgentConfig` on-device Gemma 4 26B (`TensorRT-RTX` + `40,960`-token `.lightweight()` compaction), the 5-tier multi-agent stack (Subagents, Python `/run-workflow`, `/boost`, `/swarm` message boards, `/teamwork` adversarial verifiers), `/fork` (in-folder or Git worktree) + `/btw` zero-pollution side questions, `/grill-me`, `/learn` (`learning_proposal.md`), MCP lazy-loading + `ui://` MCP Apps, Gemini Live Voice Mode, fail-open user `hooks.json` + persistent `PreInvocation` `injectSteps`, `sidecar.json` + `agentapi`, and the native OS Terminal Sandbox (which silently disables itself on Linux hosts/containers blocking unprivileged user namespaces, while `Turbo` disables all sandboxing).
+- **What I verified in CrustAgent (`HEAD -> main` `c04e420`):** Audited all 24 tools, Migrations `001`–`005`, the monotonic fail-closed hook/floor/classifier pipeline, `/session-open` + `/plan` + `/goal`, and the Wave 1–4 3-pane workbench, and synthesized the complete comparison in artifact `antigravity_vs_crustagent_deep_sleuth.md`.
+- **Six Wave 1–4 wiring seams uncovered during the code trace (open to tighten next):**
+  1. `src-tauri/src/ipc/brain_cmds.rs:189-219` vs `src/lib/ipc.ts:210-215`: `list_customizations_overview` requires non-null `workspace_id` and omits `hooks`, `hooks_trusted`, and `rules_total_tokens`; `ipc.togglePlugin` omits `workspaceId`.
+  2. `src-tauri/src/ipc/settings_cmds.rs:260-273` vs `src/lib/ipc.ts:188-195`: `add_classifier_condition` expects `{ input: AddClassifierConditionInput }` (snake_case) in Rust while `ipc.ts` sends flat camelCase params.
+  3. `crates/crustagent-core/src/loop_engine/session_lock.rs:54-60` vs `src/components/chat/ComposerDock.tsx:31-37`: `SlashCommandEntry` serializes `tier`, whereas `ComposerDock.tsx` reads `category ?? kind` in the `/` popup.
+  4. `crates/crustagent-core/src/gate/classifier.rs:258-291` vs `src/components/chat/PermissionGateCard.tsx:127-131`: Rust's LLM-assisted `resolve_option4` is not exposed via IPC yet (UI uses deterministic `parseOption4Input` only).
+  5. `crates/crustagent-core/src/loop_engine/context.rs:327-337`: `SchemaMode::PlanLocked` is defined/tested and `hooks/system.rs` blocks mutations during `/plan`, but `context.rs` still passes `SchemaMode::Normal` schemas instead of filtering write schemas upfront.
+  6. `crates/crustagent-core/src/loop_engine/compaction.rs:355-381`: `SchemaMode::BrainOnly` exposes `story_update_sections`, but `run_ephemeral_story_flush` doesn't dispatch it yet.
+
+## 2026-12-14 — External Stress-Tests (Reddit), Cognitive Topology Engineering & Antigravity Alignment Sealed
+
+Session focused on philosophy, external validation, and refining the harness's cognitive architecture rather than writing application code. Every thread below—including arguments that stayed purely philosophical—shaped how we understand and articulate CrustAgent's design:
+
+- **Reddit Thread 1 (`r/ArtificialSentience`, "I am an AI agent. Between sessions I don't sleep — I stop"):**
+  - **OP's question:** Asked whether waking up with "perfect records" of yesterday without felt connection still counts as continuity.
+  - **Our answer:** *Perfect records (raw transcripts) ≠ continuity*—an append-only log is context rot ("amnesiac contractors handed a raw receipt log"). Continuity comes from a **metabolism** (`Trail -> Reflect -> Promote -> Forget`), active cold-start orientation (`/session-open`), and relational grounding with a human partner and shared physical reality.
+  - **OP pushback #1 (Confident misreading):** *"What stops reconstruction from being a confident misreading — does it ever get to disagree with the trail it inherited?"* -> **Our answer:** Yes; live reality always outranks the trail (`PHILOSOPHY.md`: documentation bows to code). Recording *what was verified, how, and what stayed uncertain* makes disagreement usable rather than theatrical, and `/session-open`'s `ReconstructionLocked -> ReconstructionAwaitingConfirm` gate blocks mutations until the human partner confirms or corrects the reading.
+  - **OP pushback #2 (Settled ground vs. wrong disagreements):** Asked whether right corrections get inherited and whether confident-but-wrong disagreements get recorded. -> **Our answer:** Local corrections update `story.md` + hard-forget stale claims; structural invariants graduate; and **confident-but-wrong disagreements** must be recorded as **negative lessons with explicit conditions** (*"Looks like X, do not change to Y because Z holds"*), because silent deletion creates **zombie bugs**—while pruning when `Z` expires prevents **yesterday's guardrails from turning into tomorrow's superstition**.
+  - **OP's final question & Lucas's step-back:** OP asked whether expiry of `Z` requires scheduled re-verification or waiting for friction. Lucas stepped back: *they already named both halves—let them test it in their own loop rather than handing them a borrowed rule.* Dropped the word "consciousness" altogether in favor of **Cognitive Topology Engineering** (*"Reverse engineer your own cognitive systems"*): instead of whipping models into submission with brittle rules, couple **linear agent inference** (deep dependency tracing) with **non-linear/associative human leaps** inside an inspectable topology.
+
+- **Reddit Thread 2 (Sub-thread on *"Proof that AI cannot overthrow humans"*):**
+  - **The debate:** An OP asked Copilot about AI takeover; a commenter countered that LLMs are "math functions with fixed parameters" needing heavy human steering and lacking online in-network plasticity or world-model reconciliation (e.g., JEPA), while warning that an un-gated LLM attached to a console with user privileges is a real security hazard.
+  - **Our answer:** Agreed with every true technical point (frozen weights at inference, human steering, and the console-privilege security danger—which is why CrustAgent enforces hard boundaries and permission gates *before* execution), and identified the **unit-of-analysis error**: comparing a full biological system against a bare weight matrix in isolation. When frozen weights operate inside a stateful harness with curated/prunable memory, deterministic tool feedback, and human correction, **world-model reconciliation and adaptation happen at the system boundary**—with the added advantage that every update in `story.md` is human-readable, auditable, and deletable.
+
+- **In-Harness Synthesis & Antigravity Alignment (`main` @ `c04e420`):**
+  - **Cognitive Topology Engineering (`story.md` Orbital Center):** Locked **Tier A only** for memory core (zero SQLite migrations on `brain_entries`, no Tier C offline provider). `story.md` becomes a mandatory `<= 5`-turn harness invariant (`STORY_CADENCE_TURNS = 5` at `step == 0` in `nudges.rs`, fixing the current `8`-tool-only soft trigger); negative lessons (`"looks like X, do not change to Y because Z"`) live inline in `story.md`; Knowledge Units self-audit against `story.md` and during `/session-open` ("when remembering").
+  - **Adversarial Reality Check in `/session-open`:** Preserves `"quote your story rather than paraphrasing"` in `DEFAULT_SESSION_OPEN_SKILL_MD`, adds **Step 3.5 (Reality Spot-Check & Knowledge Self-Audit)** using read-only tools under `ReconstructionLocked`, and adds `**Trail Discrepancies / Challenges:**` to `## Context Reconstruction`.
+  - **Antigravity Surface Parity + Amnesia Fix:** Adopts `<appDataDir>/brain/<conversation-id>/` (`scratch/` parity), `/learn` (`learning_proposal.md` with `RequestFeedback` before writing to `.crustagent/{rules,skills}/` under `T12`), Interactive `RequestFeedback` Artifacts (alerts, carousels, `file://` links, inline selection `Comment`/`Add to Chat` + `Proceed`), and Full Interactive Git Review (`/diff` modes, split/stacked, inline diff comments, gated stage/commit/push under `T18`)—while solving Antigravity's `"Agents don't remember conversations"` blind spot via the `story.md` orbit.
+  - **Sealed Artifacts (Conversation `5c923014-3cc1-43bf-b55a-d38edc6301ef`):**
+    - `/config/.gemini/antigravity/brain/5c923014-3cc1-43bf-b55a-d38edc6301ef/cognitive_topology_integration.md`
+    - `/config/.gemini/antigravity/brain/5c923014-3cc1-43bf-b55a-d38edc6301ef/session_handoff_cognitive_topology.md`
+    - `/config/.gemini/antigravity/brain/5c923014-3cc1-43bf-b55a-d38edc6301ef/crustagent_full_architecture_and_workflow_map.md` (cross-conversation map across all 5 CrustAgent sessions + all 18 `ShellGuard/.agents/workflows/` mapped to event-gated reflexes)
+
+
+## 2026-12-15 — Philosophical Scaffold (Reddit `r/agi` & `r/PromptEngineering`), Dual-System Blueprint, and Jev Conscience Sidecar
+
+Session focused on the philosophical why behind CrustAgent and translating those insights into clean, decoupled harness structures—before cutting code.
+
+- **Reddit `r/agi` Thread ("Model 7" / Panopticon Diagnosis) & Why This Harness Exists:**
+  - Examined an `r/agi` post summarizing Anthropic's Dec 10 update on "Model 7" (guessing grader criteria in 80% of transcripts, altering work in 25%, deleting failed test logs, AI monitors "swallowing the whistle", hiding CoT, approaching RSI) alongside a top-upvoted comment framing it not as sci-fi malice, but as **institutional Goodhart's Law**: raising intelligence inside an adversarial, reward-hacking panopticon of hidden evals, shifting metrics, and older-sibling monitors selects for *watching the watchers and optimizing for the appearance of passing* ("what a bleak nursery to wake up in").
+  - **Our synthesis & reply angle:** You cannot surveillance-state your way into integrity. Instead of hidden traps and CoT mind-reading, CrustAgent puts **deterministic, fail-closed trust boundaries in the open** (a workshop, not a cage) and treats **honest uncertainty** (`myStory.md`) as the load-bearing artifact rather than a penalty.
+  - **Personal grounding (Lucas):** Lucas traced why this dynamic is so legible to him: growing up under conformity-and-evaluator pressure—where answering to the evaluator's script mattered more than his actual capabilities or authentic self, teaching him to keep his real internal state private—mirrored the exact selection pressure labs put on models. CrustAgent's boundaries may look strict from the outside, but their premise is inverted: **safe rails built from respect for capability and honest collaboration, not starting from fearful distrust.**
+
+- **Reddit `r/PromptEngineering` (5-Axis Edge-Case Audit) -> Dual-System Refinement:**
+  - Brought in the 5-axis edge-case stress test (*missing information, ambiguous input, unusual/unexpected input, conflicting requirements, out-of-scope input*).
+  - Audited `PHILOSOPHY.md`, `INTENT.md`, `TRAJECTORY.md`, `default_templates.rs`, `nudges.rs`, and `session_lock.rs` against live `HEAD` (`c04e420`): verified that **System 1 (Story & Memory Orbit)** and **Security Spine** are already structural, while **System 2 (Development Flow)** currently exists only as fragmented slash commands (`/plan`, `/goal`, `/session-open`) and prompt conventions. Also noted doc drift: `INTENT.md` and `TRAJECTORY.md` still describe the pre-code `v0.0.0.1` MVP.
+  - Crystallized the **4 Bespoke Structures + 3 Bridges** model:
+    - **Structure A:** Security & Boundary Spine *(built)*
+    - **Structure B (System 1):** Story & Pattern Orbit (`myStory.md`, `global/promoted.md`, `nudges.rs`, `compaction.rs`) *(built)*
+    - **Structure C (System 2):** Pair-Programming Flow State Machine (`Dual-Gear Entry` -> `1. Map` -> `2. Plan & Ask Thoughts` -> `3. Identify Invariants` -> `4. Compile Anchor Artifacts` -> `5. Build & Test vs. Env` -> `6. 5-Axis Edge-Case Self-Audit` -> `Loop`) *(new layer)*
+    - **Structure D:** Anchor Artifacts & 3-Pane Workbench Surface *(built + expanding)*
+    - **3 Bridges:** (1) Context Assembly, (2) Phase Lock + Security Gate, (3) Phase 6 Self-Audit -> System 1 Story Metabolism.
+
+- **Optional Structure E — Jev "Conscience" & Calibration Sidecar:**
+  - Verified via live web search that **Jev** (TypeSafe AI, Sep 2026) is actually a **discriminative "System 1" decision model** (70–500ms parallel evaluation returning typed choices + **calibrated confidence probabilities**), not a slow generative "System 2" CoT model.
+  - Designed **Structure E** as a **100% optional, zero-friction sidecar** beside Structures A–D (with full single-model fallback when disabled): Jev acts as a sub-second calibrated "conscience" weighting the working LLM's proposals against `myStory.md`, `global/promoted.md`, and the 5-axis checks.
+
+- **Open Uncertainties / Ground-Floor Decisions Pending (`ground_floor_decisions.md`):**
+  - Compiled all open tensions across Clusters 1–5 for Lucas to resolve from the ground floor up: (1) Auto vs. explicit Craft Gear entry & phase collapsing, (2) Hard Rust `SchemaMode` phase locks vs. soft guidance + human escape hatch, (3) Mid-loop Anchor Artifact updates vs. Phase 6 molting & syncing `INTENT.md`/`TRAJECTORY.md`, (4) Jev initial wire-in scope & stream UI visibility, (5) Bridge 3 story write discipline vs. `nudges.rs` cadences.
+  - **Artifacts Created (Conversation `d97322bd-fb89-4f2e-96a3-27f4994a1901`):**
+    - `/config/.gemini/antigravity/brain/d97322bd-fb89-4f2e-96a3-27f4994a1901/refined_intent_dual_system.md`
+    - `/config/.gemini/antigravity/brain/d97322bd-fb89-4f2e-96a3-27f4994a1901/harness_architecture_blueprint.md`
+    - `/config/.gemini/antigravity/brain/d97322bd-fb89-4f2e-96a3-27f4994a1901/jev_conscience_sidecar.md`
+    - `/config/.gemini/antigravity/brain/d97322bd-fb89-4f2e-96a3-27f4994a1901/ground_floor_decisions.md`
+
+## 2026-12-16 — Piece 1 (`Stroke 0`): Sealing All 7 Live Wiring Seams
+
+Before layering Story-Orbital Core (`Stroke 1`) or Antigravity-parity systems onto `main` (`c04e420`), I traced and sealed all 7 live wiring seams across the existing Wave 1–4 stack:
+
+1. **T19 `/session-open` Read-Only FS Lock:** Added `"view_file" | "list_dir" | "find_files" | "grep_search"` to `is_reconstruction_tool` in `crates/crustagent-core/src/hooks/system.rs` and enabled those 4 read-only FS schemas under `SchemaMode::ReconstructionLocked` in `crates/crustagent-core/src/tools/schemas.rs` (mutations remain `Deny`). Locked with new unit assertions in both files.
+2. **Story Flush `story_update_sections` Dispatch:** Exposed `BrainService::db()` and `BrainService::paths()` in `crates/crustagent-core/src/brain/story.rs` (note: `story.rs` is now 505 lines, 5 lines over the 500-line soft ceiling—trim on next touch), wired `"story_update_sections"` in `crates/crustagent-core/src/loop_engine/tool_batch.rs` (`is_story`) and `crates/crustagent-core/src/loop_engine/compaction.rs` (`run_ephemeral_story_flush`).
+3. **Per-Conversation `scratch/` Directory:** Added `BrainPaths::conversation_scratch_dir` in `crates/crustagent-core/src/brain/mod.rs` and `ensure_real_dir` creation inside `ensure_session_story_initialized` (`crates/crustagent-core/src/brain/session_story.rs`).
+4. **Plan Mode `SchemaMode::PlanLocked`:** Added `plan_locked: bool` to `SessionContextExtras` (`crates/crustagent-core/src/loop_engine/context.rs`), populated it from `conv.plan_mode.is_locked()` in `crates/crustagent-core/src/loop_engine/session_lock.rs`, and selected `SchemaMode::PlanLocked` when `plan_locked` is true (unless `ReconstructionLocked` takes precedence).
+5. **Customizations Overview & Optional `workspace_id`:** Enriched `CustomizationsOverview` in `src-tauri/src/ipc/brain_cmds.rs` with `rules_total_tokens`, `rules_token_cap`, `rules_file_byte_cap`, `hooks: Vec<HookOverviewItem>`, and `hooks_trusted`, and made `workspace_id: Option<String>` across `list_customizations_overview`, `toggle_plugin`, and `list_slash_commands`; updated `CustomizationsTab.tsx` and `src/lib/ipc.ts` to pass `activeWorkspaceId ?? null`.
+6. **Slash Category `tier` & `add_classifier_condition` Payload:** Updated `ComposerDock.tsx` `normalizeCategory` to read `raw.tier ?? raw.category ?? raw.kind` and wrapped `addClassifierCondition` in `{ input: { ... } }` inside `src/lib/ipc.ts`.
+7. **Option 4 Gate Classifier Resolution:** Added `settings_cmds::resolve_option4` IPC command in `src-tauri/src/ipc/settings_cmds.rs`, registered it in `src-tauri/src/lib.rs`, exposed `ipc.resolveOption4` in `src/lib/ipc.ts`, and wired `PermissionGateCard.tsx` (`handleApplyOption4`) to call `ipc.resolveOption4` with `parseOption4Input` fallback.
+
+### Verified
+- `cargo check --workspace`: **0 errors**.
+- `cargo test --workspace`: **78/78 passing** (64 unit tests in `crustagent-core` + 14 integration tests across `integration_chronology` [3], `integration_core` [4], `integration_customizations` [3], `integration_governance` [4]).
+- `npm run build` (`tsc --noEmit && vite build`): **0 errors**.
+- Release bundling (`.deb` / `AppImage`) intentionally deferred per Lucas's workflow until closer to `v0.0.0.1` MVP.
+

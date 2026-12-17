@@ -67,6 +67,7 @@ pub fn run() {
             chat_cmds::resume_goal,
             chat_cmds::exit_plan_mode,
             chat_cmds::kill_terminal_command,
+            chat_cmds::run_user_terminal_command,
             brain_cmds::list_artifacts,
             brain_cmds::list_workspace_artifacts,
             brain_cmds::list_workspace_skills,
@@ -78,6 +79,8 @@ pub fn run() {
             brain_cmds::get_brain_state,
             brain_cmds::promote_brain_entry,
             brain_cmds::forget_brain_entry,
+            brain_cmds::list_agent_edits,
+            settings_cmds::resolve_option4,
         ])
         .build(tauri::generate_context!())
         .expect("error building CrustAgent Tauri desktop shell");

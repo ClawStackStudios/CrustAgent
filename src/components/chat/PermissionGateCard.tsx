@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ChevronDown, Globe, ShieldAlert, Sparkles } from 'lucide-react';
+import { ipc } from '../../lib/ipc';
 import type { GateDecision, PendingGateSnapshot } from '../../lib/types';
 import { useSettingsStore } from '../../state/useSettingsStore';
 
@@ -124,10 +125,31 @@ export function PermissionGateCard({ gate, onResolve }: PermissionGateCardProps)
     }
   };
 
-  const handleApplyOption4 = (e: React.FormEvent) => {
+  const handleApplyOption4 = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!customInput.trim()) return;
-    void submit(parseOption4Input(gate.spec.tool_name, customInput));
+    try {
+      const res = await ipc.resolveOption4(
+        gate.spec.tool_name,
+        gate.spec.target_display,
+        customInput,
+      );
+      if (res.kind === 'save_condition') {
+        await submit({
+          kind: 'save_condition',
+          tool_matcher: res.tool_matcher,
+          condition_kind: res.condition_kind,
+          pattern: res.pattern,
+          action: res.action,
+          description: res.description,
+          session_only: false,
+        });
+      } else {
+        await submit({ kind: 'deny_with_guidance', guidance: res.guidance });
+      }
+    } catch {
+      await submit(parseOption4Input(gate.spec.tool_name, customInput));
+    }
   };
 
   return (

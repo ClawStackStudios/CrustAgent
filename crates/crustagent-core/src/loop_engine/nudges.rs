@@ -17,6 +17,8 @@ pub struct BuiltinNudgeDescriptor {
     pub description: &'static str,
 }
 
+pub const TASK_PROGRESS_CADENCE_TOOLS: i64 = 4;
+
 pub fn builtin_nudge_descriptors() -> Vec<BuiltinNudgeDescriptor> {
     vec![
         BuiltinNudgeDescriptor {
@@ -37,7 +39,48 @@ pub fn builtin_nudge_descriptors() -> Vec<BuiltinNudgeDescriptor> {
             cadence_description: "Before every auto or manual compaction",
             description: "Ensures load-bearing state is flushed into the Brain before older turns are summarized.",
         },
+        BuiltinNudgeDescriptor {
+            key: "builtin:task_progress",
+            name: "Proactive Task List Update",
+            cadence_description: "Every 4 tool calls while task_list.md has open items",
+            description: "Prompts the agent to tick [x]/[/] checkboxes and record verification outcomes in task_list.md.",
+        },
     ]
+}
+
+pub fn select_task_progress_nudge(
+    db: &BrainDb,
+    paths: &crate::brain::BrainPaths,
+    conv: &ConversationRecord,
+    supports_tools: bool,
+) -> CoreResult<Option<EphemeralNudge>> {
+    if !supports_tools {
+        return Ok(None);
+    }
+    let ev = crate::loop_engine::task_evidence::inspect_task_evidence(db, paths, &conv.id)?;
+    if !ev.has_task_list {
+        return Ok(None);
+    }
+    let last = db.get_nudge_last_fired(&conv.id, "builtin:task_progress")?;
+    let due_by_tools = (conv.tool_call_count - last) >= TASK_PROGRESS_CADENCE_TOOLS && ev.done < ev.total;
+    let due_by_failure = ev.last_terminal_failed && (conv.tool_call_count - last) >= 1;
+    if !due_by_tools && !due_by_failure {
+        return Ok(None);
+    }
+    db.set_nudge_last_fired(&conv.id, "builtin:task_progress", conv.tool_call_count)?;
+    let extra = if ev.last_terminal_failed {
+        " Your last terminal command failed—note the failure and next fix in `task_list.md`."
+    } else {
+        ""
+    };
+    Ok(Some(EphemeralNudge {
+        names: vec!["Task List Progress".to_string()],
+        kind: "builtin".to_string(),
+        prompt: format!(
+            "Proactive task check: `task_list.md` is at {}/{} complete. Update checkboxes (`[x]` / `[/]`) and any newly discovered sub-steps via `write_artifact(filename='task_list.md', artifact_kind='task_list', push_to_user=true)` as you work.{extra}",
+            ev.done, ev.total
+        ),
+    }))
 }
 
 pub fn pre_compaction_nudge() -> EphemeralNudge {

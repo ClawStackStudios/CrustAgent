@@ -196,7 +196,7 @@ pub fn build_goal_plan_nudge(
 }
 
 /// Evaluates Stop-hook precedence when `tool_calls.is_empty()` or `is_wrap_up`:
-/// 1. ReconstructionLocked -> 2. PlanLocked -> 3. User Stop Hooks -> 4. /goal Stop-Hook.
+/// 1. ReconstructionLocked -> 2. PlanLocked -> 3. User Stop Hooks -> 4a. Evidence Self-Check -> 4b. Conditional Walkthrough -> 5. /goal Stop-Hook.
 #[allow(clippy::too_many_arguments)]
 pub async fn evaluate_stop_precedence(
     db: &BrainDb,
@@ -210,6 +210,8 @@ pub async fn evaluate_stop_precedence(
     is_wrap_up: bool,
     max_continuations: u32,
     reconstruction_strikes: &mut usize,
+    verification_strikes: &mut usize,
+    walkthrough_strikes: &mut usize,
     cancel: &tokio_util::sync::CancellationToken,
 ) -> CoreResult<StopDecision> {
     if !is_wrap_up {
@@ -265,6 +267,38 @@ pub async fn evaluate_stop_precedence(
                     kind: "user_stop_hook".into(),
                     prompt: msg,
                 }));
+            }
+        }
+    }
+
+    if !is_wrap_up && tool_calls.is_empty() && !text_acc.contains(GOAL_CANCELLED_SENTINEL) {
+        if let Ok(ev) = crate::loop_engine::task_evidence::inspect_task_evidence(db, paths, &conv.id) {
+            if ev.has_task_list {
+                if *verification_strikes < 1 && ev.needs_post_edit_verification() {
+                    *verification_strikes += 1;
+                    let detail = ev
+                        .last_terminal_summary
+                        .as_deref()
+                        .map(|s| format!(" Latest terminal result: `{s}`."))
+                        .unwrap_or_default();
+                    return Ok(StopDecision::Continue(EphemeralNudge {
+                        names: vec!["Verification Self-Check".into()],
+                        kind: "task_verification_gate".into(),
+                        prompt: format!(
+                            "STOP INTERCEPTED (Verification Self-Check): You created `task_list.md` and modified workspace files, but there is no passing post-edit test or build run in your terminal history yet (or your last command failed).{detail} Run the relevant tests, build, or live check to verify your changes actually work before marking tasks `[x]` and writing `walkthrough.md`."
+                        ),
+                    }));
+                }
+                if *walkthrough_strikes < 1
+                    && (!ev.has_walkthrough || (ev.has_code_edits && !ev.walkthrough_after_last_edit))
+                {
+                    *walkthrough_strikes += 1;
+                    return Ok(StopDecision::Continue(EphemeralNudge {
+                        names: vec!["Paired Walkthrough Gate".into()],
+                        kind: "task_walkthrough_gate".into(),
+                        prompt: "STOP INTERCEPTED (Paired Walkthrough): You created `task_list.md` for this task, but have not written a post-edit `walkthrough.md` yet. Finalize completed items (`[x]`) in `task_list.md` and write `walkthrough.md` (`artifact_kind='walkthrough'`, `push_to_user=true`) summarizing what changed and citing exact verification commands and outputs.".into(),
+                    }));
+                }
             }
         }
     }
