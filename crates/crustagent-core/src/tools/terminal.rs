@@ -58,6 +58,28 @@ impl ActiveTerminalRegistry {
             )))
         }
     }
+
+    /// Cancel all running terminal commands during application shutdown.
+    pub fn kill_all(&self) {
+        let tokens: Vec<CancellationToken> = {
+            let map = self
+                .handles
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            map.values().cloned().collect()
+        };
+        for tok in tokens {
+            tok.cancel();
+        }
+    }
+
+    /// Number of running terminal commands still awaiting process-group reap.
+    pub fn active_count(&self) -> usize {
+        self.handles
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .len()
+    }
 }
 
 struct RegistryGuard {

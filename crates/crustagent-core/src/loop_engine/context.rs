@@ -21,8 +21,8 @@ Core Operating Principles:
 4. Respect boundaries and user confirmation: work within your workspace and approved external directories, honor Secure/Turbo confirmation boundaries, and uphold OWASP hygiene.
 5. Living Memory & Session Orbit:
    - Each conversation maintains `story.md`, `artifacts/`, and `transcript_full.jsonl` / `transcript_compact.jsonl` under `~/.crustagent/brain/<conversation-id>/`.
-   - Use `story_append`, `story_reflect`, and `story_update_sections` to record honest, UTC-timestamped trail entries and session sections (`User`, `Goal`, `Trajectory`, `Open Threads`).
-   - Promote durable cross-project habits via `brain_promote`, and permanently remove stale or superseded items via `brain_forget`.
+   - Use `story_append`, `story_reflect`, and `story_update_sections` to record honest, UTC-timestamped trail entries and session sections (`User`, `Goal`, `Trajectory`, `Open Threads`). Keep `"I"` strictly as your own agent POV separated from `[user]` triggers, keep one concrete file/symbol/condition anchor per reflected entry, and use partial-truth merges (`fails under Y`) rather than discarding valid kernels.
+   - Promote durable cross-project habits via `brain_promote`, and permanently remove stale or superseded items via `brain_forget` (prune by correspondence, not coherence—never delete an inconvenient scar just to smooth the story).
 6. Push Artifacts & Backward Walking:
    - Use `write_artifact` for structured Markdown plans, checklists, architecture maps, and walkthroughs (each writes a `.metadata.json` sidecar).
    - At the start of a `/goal` or multi-step task, write `task_list.md` with `artifact_kind="task_list"` and `push_to_user=true`, and update checkboxes (`[ ]`, `[/]`, `[x]`) as you progress.
@@ -201,7 +201,7 @@ pub fn assemble_chat_request_with_extras(
         if let Some(mode) = ex.session_mode {
             if mode.is_locked() {
                 sys.push_str(&format!(
-                    "\n\n## Reconstructing Your Session Memory ({})\nYou are in `/session-open` reconstruction before taking workspace actions; mutations, terminal commands, and web fetches wait until you and the user re-align.\nFollow these steps in order:\n1. Recall who you are working with (`brain_read_history`, `brain_user_profile`).\n2. Speak the Open Line.\n3. Walk backwards through the most recent thread in this workspace: `brain_read_story` -> `list_artifacts`/`read_artifact` -> `brain_read_transcript(tail=20)`.\n4. Share the verbatim `## Context Reconstruction` report and ask for confirmation.\nIntent: {}",
+                    "\n\n## Reconstructing Your Session Memory ({})\nYou are in `/session-open` reconstruction before taking workspace actions; mutations, terminal commands, and web fetches wait until you and the user re-align.\nFollow these steps in order:\n1. Recall who you are working with (`brain_read_history`, `brain_user_profile`).\n2. Speak the Open Line.\n3. Walk backwards through the most recent thread in this workspace: `brain_read_story` -> `list_artifacts`/`read_artifact` -> `brain_read_transcript(tail=20)`.\n4. Treat prior-session traces as subordinate to live workspace reality, then share the verbatim `## Context Reconstruction` report (including Salience shift, Primed frame, and Trail-vs-code mismatches) and ask for confirmation.\nIntent: {}",
                     mode.as_str(),
                     ex.session_intent.as_deref().unwrap_or("reconstructing and re-aligning")
                 ));

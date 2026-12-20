@@ -1,4 +1,6 @@
-export type PermissionMode = 'secure' | 'turbo';
+export type PermissionMode = 'request_review' | 'secure' | 'turbo';
+export type ClassifierAutoBehavior = 'advisory_only' | 'active_guard';
+export type PlanReviewPolicy = 'always_ask' | 'auto_proceed';
 export type SessionMode =
   | 'normal'
   | 'reconstruction_locked'
@@ -70,14 +72,87 @@ export type ArtifactKind = 'general' | 'task_list' | 'walkthrough' | 'plan';
 export type GoalStatus = 'inactive' | 'active' | 'paused' | 'completed' | 'cancelled';
 export type PlanMode = 'inactive' | 'locked' | 'awaiting_proceed';
 
+export type DreamTriggerMode = 'manual' | 'on_idle' | 'on_session_close';
+
+export interface DreamerConfig {
+  trigger_mode: DreamTriggerMode;
+  idle_minutes: number;
+  cooldown_minutes: number;
+  dreamer_model_id: string | null;
+  include_all_workspaces: boolean;
+  max_sessions_per_dream: number;
+  include_tool_telemetry: boolean;
+  propose_promotions: boolean;
+  propose_merges: boolean;
+  propose_forgets: boolean;
+  propose_whitelist_rules: boolean;
+  custom_focus_prompt: string | null;
+}
+
+export type DreamProposalStatus = 'pending' | 'applied' | 'dismissed';
+
+export type DreamProposal = {
+  id: string;
+  status: DreamProposalStatus;
+  confidence: string;
+  evidence: string[];
+} & (
+  | {
+      kind: 'promote_habit';
+      workspace_id: string;
+      workspace_name: string;
+      source_entry_id: string | null;
+      summary: string;
+      content: string;
+      evidence_count: number;
+    }
+  | {
+      kind: 'merge_or_update_story';
+      workspace_id: string;
+      entry_id: string;
+      new_summary: string;
+      new_content: string;
+      reason: string;
+    }
+  | {
+      kind: 'forget_stale';
+      tier: BrainTier;
+      workspace_id: string | null;
+      entry_id: string;
+      reason: string;
+    }
+  | {
+      kind: 'suggest_whitelist_rule';
+      workspace_id: string;
+      tool_matcher: string;
+      condition_kind: string;
+      pattern: string;
+      description: string;
+    }
+);
+
+export interface DreamReport {
+  id: string;
+  created_at: string;
+  model_id: string;
+  workspaces_scanned: number;
+  sessions_scanned: number;
+  dream_log: string;
+  proposals: DreamProposal[];
+}
+
 export interface AppSettings {
   default_model_id: string | null;
   global_permission_mode: PermissionMode;
   compaction_threshold_pct: number;
   favorite_model_ids: string[];
   classifier_mode?: ClassifierMode;
+  classifier_auto_behavior?: ClassifierAutoBehavior;
   classifier_model_id?: string | null;
+  classifier_policy_prompt?: string | null;
+  plan_review_policy?: PlanReviewPolicy;
   max_goal_continuations?: number;
+  dreamer?: DreamerConfig;
 }
 
 export interface BuiltinNudgeDescriptor {
@@ -291,20 +366,34 @@ export interface CustomizationsOverview {
     description: string;
     scope: string;
     enabled: boolean;
+    allow_hooks?: boolean;
     suggested_prompts: string[];
     ignored_hook_paths: string[];
     root_path: string;
   }>;
   hooks: Array<{
-    layer: string;
     name: string;
+    scope: string;
+    layer?: string;
     event: string;
     hook_type: string;
-    matcher: string;
+    matcher: string | null;
+    decision?: string | null;
+    path: string | null;
+    source_path?: string;
     enabled: boolean;
-    source_path: string;
+    can_toggle: boolean;
   }>;
   hooks_trusted: boolean;
+}
+
+export interface ArtifactLineComment {
+  id: string;
+  artifactId: string;
+  filename: string;
+  lineNumber: number;
+  lineText: string;
+  comment: string;
 }
 
 export interface GitDiffFile {

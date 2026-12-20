@@ -4,11 +4,12 @@ import type { BrainEntryRecord, BrainTier } from '../../lib/types';
 import { useBrainPanelStore } from '../../state/useBrainPanelStore';
 import { useWorkbenchStore } from '../../state/useWorkbenchStore';
 import { StatusPill } from '../shared/StatusPill';
+import { DreamTabView } from './DreamTabView';
 
 export function BrainInspector() {
   const activeWsId = useWorkbenchStore((s) => s.activeWorkspaceId);
   const { brain, busyEntryId, promoteEntry, forgetEntry } = useBrainPanelStore();
-  const [subTab, setSubTab] = useState<'story' | 'promoted'>('story');
+  const [subTab, setSubTab] = useState<'story' | 'promoted' | 'dream'>('story');
   const [confirmForgetId, setConfirmForgetId] = useState<string | null>(null);
 
   if (!activeWsId) {
@@ -27,34 +28,47 @@ export function BrainInspector() {
   return (
     <div className="flex h-full flex-col">
       {/* Sub-toggle */}
-      <div className="grid grid-cols-2 gap-1.5 border-b border-[#262c36] p-2.5">
+      <div className="grid grid-cols-3 gap-1 border-b border-[#262c36] p-2">
         <button
           type="button"
           onClick={() => setSubTab('story')}
-          className={`rounded-md px-2.5 py-1.5 text-[11px] font-medium transition ${
+          className={`rounded-md px-2 py-1.5 text-[11px] font-medium transition ${
             subTab === 'story'
               ? 'bg-[#212835] text-slate-100'
               : 'text-slate-400 hover:bg-[#191f2a] hover:text-slate-200'
           }`}
         >
-          Project Story (myStory.md)
+          Story
         </button>
         <button
           type="button"
           onClick={() => setSubTab('promoted')}
-          className={`rounded-md px-2.5 py-1.5 text-[11px] font-medium transition ${
+          className={`rounded-md px-2 py-1.5 text-[11px] font-medium transition ${
             subTab === 'promoted'
               ? 'bg-[#212835] text-slate-100'
               : 'text-slate-400 hover:bg-[#191f2a] hover:text-slate-200'
           }`}
         >
-          Global Promoted (promoted.md)
+          Promoted
+        </button>
+        <button
+          type="button"
+          onClick={() => setSubTab('dream')}
+          className={`rounded-md px-2 py-1.5 text-[11px] font-medium transition ${
+            subTab === 'dream'
+              ? 'bg-[#212835] text-violet-200'
+              : 'text-slate-400 hover:bg-[#191f2a] hover:text-slate-200'
+          }`}
+        >
+          Dream
         </button>
       </div>
 
-      {/* Entry timeline */}
+      {/* Entry timeline or Dreamer */}
       <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto p-3.5">
-        {entries.length === 0 ? (
+        {subTab === 'dream' ? (
+          <DreamTabView />
+        ) : entries.length === 0 ? (
           <div className="rounded-lg border border-dashed border-[#262c36] p-5 text-center text-xs text-slate-500">
             {subTab === 'story'
               ? 'No working trail entries yet. CrustAgent appends here as it traces and verifies your codebase.'

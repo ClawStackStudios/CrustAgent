@@ -1,8 +1,52 @@
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex as StdMutex};
+
 use sha2::{Digest, Sha256};
+use tokio::sync::Mutex as AsyncMutex;
 
 use crate::brain::types::{BrainEntryRecord, BrainEntryStatus, BrainTier};
 
 pub const ENTRY_END_MARKER: &str = "<!-- /crustagent:entry -->";
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum BrainTarget {
+    GlobalPromoted,
+    ProjectStory(String),
+}
+
+impl BrainTarget {
+    pub fn key(&self) -> String {
+        match self {
+            Self::GlobalPromoted => "global:promoted".to_string(),
+            Self::ProjectStory(ws) => format!("project:{ws}"),
+        }
+    }
+}
+
+#[derive(Clone, Default)]
+pub struct BrainLockRegistry {
+    locks: Arc<StdMutex<HashMap<BrainTarget, Arc<AsyncMutex<()>>>>>,
+}
+
+impl BrainLockRegistry {
+    pub fn lock_for(&self, target: &BrainTarget) -> Arc<AsyncMutex<()>> {
+        let mut map = self
+            .locks
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        map.entry(target.clone())
+            .or_insert_with(|| Arc::new(AsyncMutex::new(())))
+            .clone()
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct ReflectUpdate {
+    pub id: String,
+    pub summary: Option<String>,
+    pub content: Option<String>,
+    pub status: Option<BrainEntryStatus>,
+}
 
 pub fn sanitize_entry_text(s: &str) -> String {
     s.replace(ENTRY_END_MARKER, "<!-- /entry -->")

@@ -4,7 +4,7 @@ use tauri::{Manager, RunEvent};
 
 use crustagent_core::security::redactor::Redactor;
 
-use crate::ipc::{brain_cmds, chat_cmds, settings_cmds, workspace_cmds, AppState};
+use crate::ipc::{brain_cmds, chat_cmds, dream_cmds, settings_cmds, workspace_cmds, AppState};
 
 pub fn run() {
     // Install global secret redactor, redacted tracing subscriber, and redacted panic hook FIRST
@@ -73,6 +73,8 @@ pub fn run() {
             brain_cmds::list_workspace_skills,
             brain_cmds::list_customizations_overview,
             brain_cmds::toggle_plugin,
+            brain_cmds::toggle_plugin_hooks,
+            brain_cmds::toggle_user_hook,
             brain_cmds::list_slash_commands,
             brain_cmds::get_session_story,
             brain_cmds::read_artifact,
@@ -80,6 +82,10 @@ pub fn run() {
             brain_cmds::promote_brain_entry,
             brain_cmds::forget_brain_entry,
             brain_cmds::list_agent_edits,
+            dream_cmds::run_corpus_dream,
+            dream_cmds::get_latest_dream_report,
+            dream_cmds::apply_dream_proposal,
+            dream_cmds::dismiss_dream_proposal,
             settings_cmds::resolve_option4,
         ])
         .build(tauri::generate_context!())
@@ -88,8 +94,7 @@ pub fn run() {
     app.run(|app_handle, event| {
         if matches!(event, RunEvent::ExitRequested { .. } | RunEvent::Exit) {
             if let Some(state) = app_handle.try_state::<AppState>() {
-                state.loop_engine.cancel_all();
-                state.db.checkpoint_truncate();
+                state.graceful_shutdown();
             }
         }
     });

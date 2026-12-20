@@ -193,6 +193,17 @@ pub fn decide_run_command(
 
     // Stage 2: Mode Policy & Injection-Aware Prefix Matching
     match mode {
+        PermissionMode::RequestReview => GateVerdict::Prompt(GatePromptSpec {
+            tool_name: "run_command".to_string(),
+            tool_summary: tool_summary.to_string(),
+            reason: GateReason::SecureCommand,
+            reason_detail: "Request Review preset requires approval for every terminal command".into(),
+            target_display: sanitize_display(command),
+            allow_prefix_option: false,
+            suggested_prefix: None,
+            allow_site_options: false,
+            suggested_site: None,
+        }),
         PermissionMode::Turbo => GateVerdict::AutoAllow,
         PermissionMode::Secure => {
             if matches_prefix_rules(command, saved_prefixes) {
@@ -203,7 +214,7 @@ pub fn decide_run_command(
                     tool_name: "run_command".to_string(),
                     tool_summary: tool_summary.to_string(),
                     reason: GateReason::SecureCommand,
-                    reason_detail: "Secure mode requires approval before executing terminal commands".into(),
+                    reason_detail: "Default mode requires approval before executing novel terminal commands".into(),
                     target_display: sanitize_display(command),
                     allow_prefix_option: suggested.is_some(),
                     suggested_prefix: suggested,
@@ -254,8 +265,12 @@ mod tests {
             GateVerdict::Prompt(GatePromptSpec { reason: GateReason::OutsideBoundary, .. })
         ));
 
-        // Secure vs Turbo `run_command`
+        // Secure vs RequestReview vs Turbo `run_command`
         let rules = vec!["cargo test".to_string()];
+        assert!(matches!(
+            decide_run_command("test", "cargo test --lib", b.workspace_root(), PermissionMode::RequestReview, &rules, &b),
+            GateVerdict::Prompt(GatePromptSpec { allow_prefix_option: false, .. })
+        ));
         assert!(matches!(
             decide_run_command("test", "cargo test --lib", b.workspace_root(), PermissionMode::Secure, &rules, &b),
             GateVerdict::AutoAllow

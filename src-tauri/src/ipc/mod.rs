@@ -1,8 +1,10 @@
 pub mod brain_cmds;
 pub mod chat_cmds;
+pub mod dream_cmds;
 pub mod settings_cmds;
 pub mod workspace_cmds;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
@@ -109,6 +111,12 @@ impl TauriChannelSink {
             .unwrap_or_else(|p| p.into_inner());
         *guard = Some(channel);
     }
+
+    pub fn unbind_channel(&self) {
+        if let Ok(mut guard) = self.channel_slot.write() {
+            *guard = None;
+        }
+    }
 }
 
 fn send_to_channel(slot: &RwLock<Option<Channel<HarnessEvent>>>, ev: HarnessEvent) {
@@ -138,6 +146,8 @@ pub struct AppState {
     pub event_sink: Arc<TauriChannelSink>,
     pub models_cache: RwLock<Vec<ModelInfo>>,
     pub shutdown_token: CancellationToken,
+    shutdown_started: AtomicBool,
+    pub dream_running: AtomicBool,
 }
 
 impl AppState {
@@ -188,7 +198,40 @@ impl AppState {
             event_sink,
             models_cache: RwLock::new(cached_models),
             shutdown_token,
+            shutdown_started: AtomicBool::new(false),
+            dream_running: AtomicBool::new(false),
         })
+    }
+
+    /// Idempotent graceful shutdown:
+    /// 1. Unbind UI event channel so no writes hit a closing WebView.
+    /// 2. Cancel all active turns, unblock pending permission gates, and signal child terminal groups.
+    /// 3. Drain up to 1.5s so terminal process groups (`SIGTERM` -> `SIGKILL` -> `wait`) and active turns unwind.
+    /// 4. Pause any active `/goal`s / mark remaining `running` tool runs cancelled, then WAL-truncate SQLite.
+    /// 5. Lock vault / wipe active secret from RAM.
+    pub fn graceful_shutdown(&self) {
+        if self.shutdown_started.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        self.event_sink.unbind_channel();
+        self.loop_engine.cancel_all();
+        self.gate.cancel_all();
+        self.terminals.kill_all();
+
+        let deadline = std::time::Instant::now() + Duration::from_millis(1500);
+        while (self.loop_engine.active_turn_count() > 0 || self.terminals.active_count() > 0)
+            && std::time::Instant::now() < deadline
+        {
+            std::thread::sleep(Duration::from_millis(25));
+        }
+
+        let _ = self.db.recover_interrupted_runs();
+        self.db.checkpoint_truncate();
+        let _ = tauri::async_runtime::block_on(tokio::time::timeout(
+            Duration::from_millis(200),
+            self.secrets.lock_vault(),
+        ));
+        self.redactor.set_active_secret(None);
     }
 
     pub fn lookup_model(&self, model_id: &str) -> (u64, bool) {

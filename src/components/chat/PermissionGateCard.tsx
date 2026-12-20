@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, Globe, ShieldAlert, Sparkles } from 'lucide-react';
 import { ipc } from '../../lib/ipc';
 import type { GateDecision, PendingGateSnapshot } from '../../lib/types';
@@ -9,67 +9,13 @@ interface PermissionGateCardProps {
   onResolve: (gateId: string, decision: GateDecision) => Promise<void>;
 }
 
-const REASON_LABELS: Record<string, string> = {
-  secure_command: 'Classifier Pause: Novel Terminal Command',
-  outside_boundary: 'Classifier Pause: Outside Workspace Boundary',
-  safety_floor: 'Hard Safety Floor Gate Triggered',
-  protected_git_internal: 'Classifier Pause: Protected .git Internal Write',
-  protected_customization: 'Classifier Pause: Protected .crustagent Customization',
-  web_fetch: 'Classifier Pause: Outbound Web Request',
-};
-
-function parseOption4Input(
-  toolName: string,
-  raw: string,
-): Record<string, unknown> {
-  const trimmed = raw.trim();
-  const lower = trimmed.toLowerCase();
-  for (const pfx of [
-    'approve if path is under ',
-    'allow if path is under ',
-    'approve if path under ',
-    'allow if path under ',
-    'allow path ',
-    'approve path ',
-  ]) {
-    if (lower.startsWith(pfx)) {
-      const pattern = trimmed.slice(pfx.length).trim().replace(/^['"]|['"]$/g, '');
-      if (pattern && !pattern.includes('*')) {
-        return {
-          kind: 'save_condition',
-          tool_matcher: toolName,
-          condition_kind: 'path_prefix',
-          pattern,
-          action: 'allow',
-          description: `Allow ${toolName} under ${pattern}`,
-          session_only: false,
-        };
-      }
-    }
-  }
-  for (const pfx of ['allow command ', 'approve command ', 'allow ', 'approve ']) {
-    if (lower.startsWith(pfx) && toolName === 'run_command') {
-      const pattern = trimmed.slice(pfx.length).trim().replace(/^['"]|['"]$/g, '');
-      if (pattern && pattern !== '*') {
-        return {
-          kind: 'save_condition',
-          tool_matcher: toolName,
-          condition_kind: 'command_prefix',
-          pattern,
-          action: 'allow',
-          description: `Allow command prefix '${pattern}'`,
-          session_only: false,
-        };
-      }
-    }
-  }
-  return { kind: 'deny_with_guidance', guidance: trimmed };
-}
+import { parseOption4Input, REASON_LABELS } from './permissionGateHelpers';
 
 export function PermissionGateCard({ gate, onResolve }: PermissionGateCardProps) {
   const [customInput, setCustomInput] = useState('');
   const [whitelistMenuOpen, setWhitelistMenuOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const option4InputRef = useRef<HTMLInputElement | null>(null);
 
   const submit = async (decision: GateDecision | Record<string, unknown>) => {
     if (busy) return;
@@ -124,6 +70,57 @@ export function PermissionGateCard({ gate, onResolve }: PermissionGateCardProps)
       }
     }
   };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (busy || e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        if (e.key === 'Escape' && target === option4InputRef.current) {
+          target.blur();
+        }
+        return;
+      }
+
+      if (e.key === 'Escape' && whitelistMenuOpen) {
+        e.preventDefault();
+        setWhitelistMenuOpen(false);
+        return;
+      }
+      if (whitelistMenuOpen) {
+        if (e.key === '1') {
+          e.preventDefault();
+          handleSaveWhitelist(true);
+        } else if (e.key === '2') {
+          e.preventDefault();
+          handleSaveWhitelist(false);
+        }
+        return;
+      }
+
+      if (e.key === '1') {
+        e.preventDefault();
+        void submit({ kind: 'allow_once' });
+      } else if (e.key === '2') {
+        e.preventDefault();
+        void submit({ kind: 'deny', reason: null });
+      } else if (e.key === '3' && hasWhitelistRule) {
+        e.preventDefault();
+        setWhitelistMenuOpen(true);
+      } else if (e.key === '4') {
+        e.preventDefault();
+        option4InputRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
 
   const handleApplyOption4 = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -211,14 +208,14 @@ export function PermissionGateCard({ gate, onResolve }: PermissionGateCardProps)
                   onClick={() => handleSaveWhitelist(true)}
                   className="block w-full rounded-md px-2.5 py-1.5 text-left text-xs text-slate-200 hover:bg-sky-500/15 hover:text-sky-200"
                 >
-                  This session only
+                  1. This session only
                 </button>
                 <button
                   type="button"
                   onClick={() => handleSaveWhitelist(false)}
                   className="block w-full rounded-md px-2.5 py-1.5 text-left text-xs text-slate-200 hover:bg-emerald-500/15 hover:text-emerald-200"
                 >
-                  Permanently
+                  2. Permanently
                 </button>
               </div>
             )}
@@ -247,6 +244,7 @@ export function PermissionGateCard({ gate, onResolve }: PermissionGateCardProps)
         </label>
         <div className="flex gap-2">
           <input
+            ref={option4InputRef}
             type="text"
             value={customInput}
             onChange={(e) => setCustomInput(e.target.value)}

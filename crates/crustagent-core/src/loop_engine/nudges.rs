@@ -48,6 +48,31 @@ pub fn builtin_nudge_descriptors() -> Vec<BuiltinNudgeDescriptor> {
     ]
 }
 
+fn consecutive_recent_failures(db: &BrainDb, conv_id: &str) -> usize {
+    let Ok(runs) = db.list_tool_runs(conv_id) else {
+        return 0;
+    };
+    let mut streak = 0usize;
+    for r in runs.iter().rev() {
+        let failed = if r.tool_name == "run_command" {
+            let exit_code = r
+                .result_json
+                .as_deref()
+                .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok())
+                .and_then(|v| v.get("exit_code").and_then(|e| e.as_i64()));
+            r.status != "succeeded" || exit_code != Some(0)
+        } else {
+            r.status == "failed"
+        };
+        if failed {
+            streak += 1;
+        } else {
+            break;
+        }
+    }
+    streak
+}
+
 pub fn select_task_progress_nudge(
     db: &BrainDb,
     paths: &crate::brain::BrainPaths,
@@ -56,6 +81,21 @@ pub fn select_task_progress_nudge(
 ) -> CoreResult<Option<EphemeralNudge>> {
     if !supports_tools {
         return Ok(None);
+    }
+    let fail_streak = consecutive_recent_failures(db, &conv.id);
+    if fail_streak >= 2 {
+        let last_friction = db.get_nudge_last_fired(&conv.id, "builtin:friction")?;
+        if (conv.tool_call_count - last_friction) >= 2 {
+            db.set_nudge_last_fired(&conv.id, "builtin:friction", conv.tool_call_count)?;
+            return Ok(Some(EphemeralNudge {
+                names: vec!["Friction Reflection".to_string()],
+                kind: "builtin".to_string(),
+                prompt: format!(
+                    "Friction alert ({fail_streak} consecutive failures): stop symptom-patching. Restate Expected vs. Actual, trace the root gap in the code or environment, and verify your assumption before retry #{}.",
+                    fail_streak + 1
+                ),
+            }));
+        }
     }
     let ev = crate::loop_engine::task_evidence::inspect_task_evidence(db, paths, &conv.id)?;
     if !ev.has_task_list {
@@ -87,7 +127,7 @@ pub fn pre_compaction_nudge() -> EphemeralNudge {
     EphemeralNudge {
         names: vec!["Pre-Compaction Story Flush".to_string()],
         kind: "builtin".to_string(),
-        prompt: "Context compaction is about to run. Before older turns are summarized, review your active work using Brain tools ONLY: update `myStory.md` (`story_append` / `story_reflect`) with verified state and open threads, promote any durable cross-project preference (`brain_promote`), and hard-delete stale entries (`brain_forget`). Keep this brief.".to_string(),
+        prompt: "Context compaction is about to run. Before older turns are summarized, review your active work using Brain tools ONLY: update `myStory.md` (`story_append` / `story_reflect`) with verified state, causal turning points, and open uncertainties, promote any durable cross-project preference (`brain_promote`), and hard-delete stale entries (`brain_forget`). Keep this brief.".to_string(),
     }
 }
 
@@ -114,13 +154,26 @@ pub fn select_due_nudges(
 
         let last_trail_fired = db.get_nudge_last_fired(&conv.id, "builtin:trail")?;
         let effective_trail_base = conv.last_story_write_tool_count.max(last_trail_fired);
-        let trail_due = (conv.tool_call_count - effective_trail_base) >= TRAIL_CADENCE_TOOLS;
+        let trail_delta = conv.tool_call_count - effective_trail_base;
+        let trail_threshold = match db.list_tool_runs(&conv.id) {
+            Ok(runs) if !runs.is_empty() => {
+                let has_mutation = runs.iter().rev().take(TRAIL_CADENCE_TOOLS as usize).any(|r| {
+                    matches!(
+                        r.tool_name.as_str(),
+                        "write_to_file" | "replace_file_content" | "run_command" | "write_artifact"
+                    )
+                });
+                if has_mutation { TRAIL_CADENCE_TOOLS } else { TRAIL_CADENCE_TOOLS * 2 }
+            }
+            _ => TRAIL_CADENCE_TOOLS,
+        };
+        let trail_due = trail_delta >= trail_threshold;
 
         if reflect_due_tools || reflect_due_turns {
             kind = "builtin".to_string();
             names.push("Periodic Reflection".to_string());
             parts.push(
-                "Periodic reflection check: call `story_reflect` to reconcile your project `myStory.md` against verified reality, graduate any durable cross-project habits with `brain_promote`, and hard-delete stale or superseded entries with `brain_forget`.".to_string(),
+                "Periodic reflection check: call `story_reflect` to reconcile `myStory.md` against verified reality (strip defensive framing, scope rules to conditions like `fails under Y` via partial-truth merge rather than deleting valid kernels, and only revise rules on a concrete prediction mismatch), promote durable habits with `brain_promote`, and hard-delete stale noise with `brain_forget` (prune by correspondence, not coherence).".to_string(),
             );
             db.set_nudge_last_fired(&conv.id, "builtin:reflect:turns", conv.turn_count)?;
             db.set_nudge_last_fired(&conv.id, "builtin:trail", conv.tool_call_count)?;
@@ -129,7 +182,7 @@ pub fn select_due_nudges(
             kind = "builtin".to_string();
             names.push("Working Trail Update".to_string());
             parts.push(
-                "Trail check: consider recording a brief present-tense note via `story_append` covering what you have traced, verified, corrected, or left uncertain so a fresh session can pick up cold.".to_string(),
+                "Trail check: record a brief causal turning point via `story_append` (`trigger -> action -> consequence`), any prediction error, and explicit `self` vs. `[user]` attribution so a fresh session can pick up cold.".to_string(),
             );
             db.set_nudge_last_fired(&conv.id, "builtin:trail", conv.tool_call_count)?;
         }

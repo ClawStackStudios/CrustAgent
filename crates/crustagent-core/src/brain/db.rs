@@ -7,7 +7,11 @@ use rusqlite::{params, Connection};
 use crate::brain::{set_file_0600, BrainPaths};
 use crate::error::{CoreError, CoreResult};
 
-const LATEST_MIGRATION_VERSION: i64 = 5;
+const LATEST_MIGRATION_VERSION: i64 = 6;
+
+const MIGRATION_006_PERMISSION_PRESETS: &str = r#"
+ALTER TABLE workspaces ADD COLUMN permission_mode_override TEXT NULL CHECK(permission_mode_override IS NULL OR permission_mode_override IN ('request_review', 'secure', 'default', 'turbo'));
+"#;
 
 const MIGRATION_005_GOALS_AND_CUSTOMIZATIONS: &str = r#"
 ALTER TABLE conversations ADD COLUMN goal_status TEXT NOT NULL DEFAULT 'inactive' CHECK(goal_status IN ('inactive', 'active', 'paused', 'completed', 'cancelled'));
@@ -362,6 +366,7 @@ fn run_migrations(conn: &Connection) -> CoreResult<()> {
         (3, "003_chronology_and_artifacts", MIGRATION_003_CHRONOLOGY_AND_ARTIFACTS),
         (4, "004_governance_and_artifacts", MIGRATION_004_GOVERNANCE_AND_ARTIFACTS),
         (5, "005_goals_and_customizations", MIGRATION_005_GOALS_AND_CUSTOMIZATIONS),
+        (6, "006_permission_presets", MIGRATION_006_PERMISSION_PRESETS),
     ];
 
     for &(version, name, sql) in migrations {

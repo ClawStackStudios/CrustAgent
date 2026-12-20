@@ -239,6 +239,24 @@ export const ipc = {
       pluginName,
       enabled,
     }),
+  togglePluginHooks: (workspaceId: string | null, pluginName: string, allowHooks: boolean) =>
+    invoke<CustomizationsOverview>('toggle_plugin_hooks', {
+      workspaceId: workspaceId ?? null,
+      pluginName,
+      allowHooks,
+    }),
+  toggleUserHook: (
+    workspaceId: string | null,
+    sourcePath: string,
+    hookName: string,
+    enabled: boolean,
+  ) =>
+    invoke<CustomizationsOverview>('toggle_user_hook', {
+      workspaceId: workspaceId ?? null,
+      sourcePath,
+      hookName,
+      enabled,
+    }),
   listSlashCommands: (workspaceId?: string | null) =>
     invoke<SlashCommandItem[]>('list_slash_commands', {
       workspaceId: workspaceId ?? null,
@@ -256,6 +274,16 @@ export const ipc = {
         }
       | { kind: 'deny_with_guidance'; guidance: string }
     >('resolve_option4', { toolName, target, rawInput }),
+  runCorpusDream: (workspaceId?: string | null) =>
+    invoke<import('./types').DreamReport>('run_corpus_dream', {
+      workspaceId: workspaceId ?? null,
+    }),
+  getLatestDreamReport: () =>
+    invoke<import('./types').DreamReport | null>('get_latest_dream_report'),
+  applyDreamProposal: (proposalId: string) =>
+    invoke<import('./types').DreamReport>('apply_dream_proposal', { proposalId }),
+  dismissDreamProposal: (proposalId: string) =>
+    invoke<import('./types').DreamReport>('dismiss_dream_proposal', { proposalId }),
 };
 
 export function formatIpcError(err: unknown): string {

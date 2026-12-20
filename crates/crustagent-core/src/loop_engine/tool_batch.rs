@@ -12,7 +12,7 @@ use crate::brain::BrainPaths;
 use crate::error::{CoreError, CoreResult};
 use crate::events::{EventSink, HarnessEvent};
 use crate::gate::GateCoordinator;
-use crate::hooks::user_loader::load_user_hooks;
+use crate::hooks::user_loader::load_all_runtime_hooks;
 use crate::loop_engine::ActiveTurnState;
 use crate::openrouter::sse::CompletedToolCall;
 use crate::openrouter::LlmClient;
@@ -48,7 +48,7 @@ pub async fn execute_tool_batch(
     state: &Arc<ActiveTurnState>,
     invalid_arg_strikes: &mut usize,
 ) -> CoreResult<()> {
-    let user_hooks = load_user_hooks(&deps.paths.crustagent_home(), boundary.workspace_root());
+    let user_hooks = load_all_runtime_hooks(deps.paths, boundary.workspace_root());
     let app_settings = deps.db.load_app_settings()?;
     let mut batch_halted_reason: Option<(&'static str, &'static str)> = None;
 
@@ -180,7 +180,9 @@ pub async fn execute_tool_batch(
             hooks_trusted: ws.hooks_trusted,
             user_hooks: &user_hooks,
             classifier_mode: app_settings.classifier_mode,
+            classifier_auto_behavior: app_settings.classifier_auto_behavior,
             classifier_model_id: app_settings.classifier_model_id.as_deref(),
+            classifier_policy_prompt: app_settings.classifier_policy_prompt.as_deref(),
             llm: deps.llm,
             saved_prefixes: &saved_prefixes,
             web_rules: &web_rules,

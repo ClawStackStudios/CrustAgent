@@ -206,12 +206,12 @@ pub async fn run_compaction(
             WireMessage {
                 role: "system".to_string(),
                 content: Some(
-                    "You are compacting an active software pair-programming session. Produce a concise, factual Markdown checkpoint preserving:\n\
-                     1. Goal & Constraints\n\
-                     2. Verified File Paths, Symbols & Commands Run\n\
-                     3. Key Architectural Decisions & Friction Resolved\n\
-                     4. Current State & Immediate Next Steps\n\
-                     5. Note pointing to project myStory.md for long-term trail.\n\
+                    "You are compacting an active software pair-programming session. Produce a concise, factual Markdown checkpoint using event segmentation and source monitoring:\n\
+                     1. User Constraints & Corrections (strictly external directives, never merged into agent intent)\n\
+                     2. Causal Turning Points & Tag-and-Capture (segment by prediction errors or goal shifts; keep one concrete file/symbol/command anchor + its immediate precondition per turning point)\n\
+                     3. Verified File Paths, Symbols & Commands Run\n\
+                     4. Negative/Failed Attempts & Open Uncertainties (preserve failures verbatim; never reframe failures as wins without downstream verification)\n\
+                     5. Immediate Next Steps & pointer to project myStory.md.\n\
                      Do not invent details or flatter."
                         .to_string(),
                 ),

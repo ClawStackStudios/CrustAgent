@@ -163,6 +163,9 @@ pub enum HarnessEvent {
         seq: u64,
         error: RedactedError,
     },
+    DreamReportReady {
+        proposal_count: usize,
+    },
 }
 
 pub trait EventSink: Send + Sync {

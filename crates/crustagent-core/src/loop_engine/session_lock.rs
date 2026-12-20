@@ -28,6 +28,8 @@ const BUILTIN_SLASH_CMDS: &[(&str, &str, Option<&str>)] = &[
     ("plan", "Enter read-only planning mode until plan artifact is ready", Some("[objective]")),
     ("session-open", "Reconstruct prior session context before acting", Some("[intent]")),
     ("compact", "Compact conversation history into a rolling checkpoint", Some("[focus-note]")),
+    ("dream", "Run cross-conversation Dreamer to surface habits and cleanup proposals", None),
+    ("distill", "Reverse-engineer session or corpus into a skill or plugin", Some("[skill|plugin] [session|corpus]")),
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -63,7 +63,7 @@ If no prior conversation exists for this workspace, state `"No prior history fou
 
 ### Step 4 — Reconstruction Report
 
-Output this block verbatim (filling in observed values; quote your story rather than paraphrasing):
+Treat prior-session traces as **subordinate to live workspace reality**—never treat an old trail claim as true over current files. Output this block verbatim (filling in observed values; quote your story rather than paraphrasing):
 
 ```markdown
 ## Context Reconstruction
@@ -72,6 +72,9 @@ Output this block verbatim (filling in observed values; quote your story rather 
 **Last session goal:** [from story, or "N/A"]
 **Current state:** [from artifacts, or "N/A"]
 **Last actions:** [from transcript tail, 1–2 sentences, or "N/A"]
+**Salience shift:** [what to inspect or watch first in live code]
+**Primed frame:** [active hypothesis or constraint]
+**Trail-vs-code mismatches:** [conflicts between trail and live files, or "None observed"]
 **Alignment:** [one sentence: is context coherent, or is there a gap?]
 ```
 

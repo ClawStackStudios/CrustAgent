@@ -5,7 +5,9 @@ use tauri::State;
 use crustagent_core::brain::customizations::{
     discover_skills, load_customizations, LoadedRule, SkillSummary,
 };
-use crustagent_core::brain::plugins::{discover_plugins, set_plugin_enabled, DiscoveredPlugin};
+use crustagent_core::brain::plugins::{
+    discover_plugins, set_plugin_enabled, set_plugin_hooks_allowed, DiscoveredPlugin,
+};
 use crustagent_core::brain::workflows::{discover_workflows, WorkflowSummary};
 use crustagent_core::loop_engine::session_lock::{
     list_slash_commands as core_list_slash_commands, SlashCommandEntry,
@@ -17,7 +19,7 @@ use crustagent_core::brain::types::{
 };
 use crustagent_core::events::{EventSink, HarnessEvent};
 use crustagent_core::hooks::types::{HookLayer, HookSpec};
-use crustagent_core::hooks::user_loader::load_user_hooks;
+use crustagent_core::hooks::user_loader::{load_all_runtime_hooks, set_user_hook_enabled};
 use crustagent_core::tools::artifacts::read_artifact_content;
 
 use crate::ipc::{map_err, AppState, IpcResult};
@@ -37,6 +39,8 @@ pub struct HookOverviewItem {
     pub matcher: Option<String>,
     pub decision: Option<String>,
     pub path: Option<String>,
+    pub enabled: bool,
+    pub can_toggle: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -229,33 +233,75 @@ pub fn list_customizations_overview(
         .filter(|r| !r.demoted_to_pointer)
         .map(|r| (r.content.len() + 3) / 4)
         .sum();
-    let hooks = load_user_hooks(&state.paths.crustagent_home(), &ws_root)
-        .into_iter()
-        .map(|h| {
-            let scope = match h.layer {
+    let mut hooks: Vec<HookOverviewItem> = vec![
+        HookOverviewItem {
+            name: "PlanMode Read-Only Lock".into(),
+            scope: "system".into(),
+            event: "PreToolUse".into(),
+            hook_type: "system".into(),
+            matcher: Some("write_to_file|replace_file_content|run_command".into()),
+            decision: Some("deny".into()),
+            path: None,
+            enabled: true,
+            can_toggle: false,
+        },
+        HookOverviewItem {
+            name: "Reconstruction Lock".into(),
+            scope: "system".into(),
+            event: "PreToolUse".into(),
+            hook_type: "system".into(),
+            matcher: Some("mutating_tools".into()),
+            decision: Some("deny".into()),
+            path: None,
+            enabled: true,
+            can_toggle: false,
+        },
+        HookOverviewItem {
+            name: "Vault & Secret Guard".into(),
+            scope: "system".into(),
+            event: "PreToolUse".into(),
+            hook_type: "system".into(),
+            matcher: Some("vault_files".into()),
+            decision: Some("deny".into()),
+            path: None,
+            enabled: true,
+            can_toggle: false,
+        },
+    ];
+    for h in load_all_runtime_hooks(&state.paths, &ws_root) {
+        let is_plugin = h
+            .source_path
+            .components()
+            .any(|c| c.as_os_str() == "plugins");
+        let scope = if is_plugin {
+            "plugin".to_string()
+        } else {
+            match h.layer {
                 HookLayer::Global => "global",
                 HookLayer::Workspace => "workspace",
                 HookLayer::System => "system",
             }
-            .to_string();
-            let (hook_type, decision) = match &h.spec {
-                HookSpec::Rule(r) => (
-                    "rule".to_string(),
-                    Some(format!("{:?}", r.action).to_lowercase()),
-                ),
-                HookSpec::Command(_) => ("command".to_string(), None),
-            };
-            HookOverviewItem {
-                name: h.spec.name().to_string(),
-                scope,
-                event: h.spec.event().as_str().to_string(),
-                hook_type,
-                matcher: h.spec.matcher().map(str::to_string),
-                decision,
-                path: Some(h.source_path.display().to_string()),
-            }
-        })
-        .collect();
+            .to_string()
+        };
+        let (hook_type, decision) = match &h.spec {
+            HookSpec::Rule(r) => (
+                "rule".to_string(),
+                Some(format!("{:?}", r.action).to_lowercase()),
+            ),
+            HookSpec::Command(_) => ("command".to_string(), None),
+        };
+        hooks.push(HookOverviewItem {
+            name: h.spec.name().to_string(),
+            scope,
+            event: h.spec.event().as_str().to_string(),
+            hook_type,
+            matcher: h.spec.matcher().map(str::to_string),
+            decision,
+            path: Some(h.source_path.display().to_string()),
+            enabled: h.spec.enabled(),
+            can_toggle: h.layer != HookLayer::System,
+        });
+    }
     Ok(CustomizationsOverview {
         rules: bundle.rules,
         rules_total_tokens,
@@ -278,6 +324,47 @@ pub fn toggle_plugin(
 ) -> IpcResult<CustomizationsOverview> {
     set_plugin_enabled(&state.paths, &plugin_name, enabled)
         .map_err(|e| map_err(e, &state.redactor))?;
+    list_customizations_overview(state, workspace_id)
+}
+
+#[tauri::command]
+pub fn toggle_plugin_hooks(
+    state: State<'_, AppState>,
+    workspace_id: Option<String>,
+    plugin_name: String,
+    allow_hooks: bool,
+) -> IpcResult<CustomizationsOverview> {
+    set_plugin_hooks_allowed(&state.paths, &plugin_name, allow_hooks)
+        .map_err(|e| map_err(e, &state.redactor))?;
+    list_customizations_overview(state, workspace_id)
+}
+
+#[tauri::command]
+pub fn toggle_user_hook(
+    state: State<'_, AppState>,
+    workspace_id: Option<String>,
+    source_path: String,
+    hook_name: String,
+    enabled: bool,
+) -> IpcResult<CustomizationsOverview> {
+    let ws_root = match workspace_id.as_deref().filter(|s| !s.is_empty()) {
+        Some(id) => {
+            let ws = state
+                .db
+                .get_workspace(id)
+                .map_err(|e| map_err(e, &state.redactor))?;
+            Path::new(&ws.root_path).to_path_buf()
+        }
+        None => state.paths.crustagent_home(),
+    };
+    set_user_hook_enabled(
+        &state.paths,
+        &ws_root,
+        Path::new(&source_path),
+        &hook_name,
+        enabled,
+    )
+    .map_err(|e| map_err(e, &state.redactor))?;
     list_customizations_overview(state, workspace_id)
 }
 

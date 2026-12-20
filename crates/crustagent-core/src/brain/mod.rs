@@ -1,6 +1,8 @@
 pub mod customizations;
 pub mod db;
 pub mod default_templates;
+pub mod distiller;
+pub mod dreamer;
 pub mod history;
 pub mod plugins;
 pub mod repo;

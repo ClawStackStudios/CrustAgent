@@ -85,14 +85,19 @@ export function LeftSidebar() {
         <div className="flex min-w-0 items-center gap-1.5">
           <button
             type="button"
-            onClick={() => openModal('permissions')}
+            onClick={() => openModal('general')}
             className="transition hover:opacity-90"
-            title="Configure Secure / Turbo permission mode"
+            title="Configure Request Review / Default / Turbo permission preset"
           >
-            {effectiveMode === 'secure' ? (
+            {effectiveMode === 'request_review' ? (
+              <StatusPill tone="cyan">
+                <ShieldCheck className="h-3 w-3" />
+                Review
+              </StatusPill>
+            ) : effectiveMode === 'secure' ? (
               <StatusPill tone="emerald">
                 <ShieldCheck className="h-3 w-3" />
-                Secure
+                Default
               </StatusPill>
             ) : (
               <StatusPill tone="amber">

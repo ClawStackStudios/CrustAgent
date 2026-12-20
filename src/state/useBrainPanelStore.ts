@@ -33,6 +33,7 @@ interface BrainPanelState {
   currentConversationId: string | null;
   artifactsByConv: Record<string, ArtifactRecord[]>;
   activeArtifactByConv: Record<string, string | null>;
+  closedArtifactTabsByConv: Record<string, string[]>;
   artifactContentByConv: Record<string, string>;
   agentEditsByConv: Record<string, GitDiffFile[]>;
   artifacts: ArtifactRecord[];
@@ -62,6 +63,7 @@ interface BrainPanelState {
   loadArtifacts: (conversationId: string, autoSelectLatest?: boolean) => Promise<void>;
   loadWorkspaceArtifacts: (workspaceId: string) => Promise<void>;
   selectArtifact: (conversationId: string, artifactId: string) => Promise<void>;
+  closeArtifactTab: (conversationId: string, artifactId: string) => void;
   loadBrain: (workspaceId: string) => Promise<void>;
   loadSessionStory: (conversationId: string) => Promise<void>;
   promoteEntry: (workspaceId: string, sourceEntryId: string | null, summary: string, content: string) => Promise<void>;
@@ -76,6 +78,7 @@ export const useBrainPanelStore = create<BrainPanelState>((set, get) => ({
   currentConversationId: null,
   artifactsByConv: {},
   activeArtifactByConv: {},
+  closedArtifactTabsByConv: {},
   artifactContentByConv: {},
   agentEditsByConv: {},
   artifacts: [],
@@ -143,10 +146,12 @@ export const useBrainPanelStore = create<BrainPanelState>((set, get) => ({
     try {
       const artifacts = await ipc.listArtifacts(conversationId);
       const state = get();
+      const closed = state.closedArtifactTabsByConv[conversationId] ?? [];
+      const openArtifacts = artifacts.filter((a) => !closed.includes(a.id));
       const current = state.activeArtifactByConv[conversationId] ?? null;
       const targetId = autoSelectLatest
         ? artifacts[0]?.id ?? null
-        : artifacts.find((a) => a.id === current)?.id ?? artifacts[0]?.id ?? null;
+        : openArtifacts.find((a) => a.id === current)?.id ?? openArtifacts[0]?.id ?? null;
       const isCurrent = state.currentConversationId === null || state.currentConversationId === conversationId;
 
       set((s) => ({
@@ -184,7 +189,13 @@ export const useBrainPanelStore = create<BrainPanelState>((set, get) => ({
       const payload = await ipc.readArtifact(conversationId, artifactId);
       set((s) => {
         const isCurrent = s.currentConversationId === null || s.currentConversationId === conversationId;
+        const prevClosed = s.closedArtifactTabsByConv[conversationId] ?? [];
+        const nextClosed = prevClosed.filter((id) => id !== payload.record.id);
         return {
+          closedArtifactTabsByConv:
+            nextClosed.length === prevClosed.length
+              ? s.closedArtifactTabsByConv
+              : { ...s.closedArtifactTabsByConv, [conversationId]: nextClosed },
           ...(isCurrent
             ? {
                 activeArtifactByConv: { ...s.activeArtifactByConv, [conversationId]: payload.record.id },
@@ -199,6 +210,50 @@ export const useBrainPanelStore = create<BrainPanelState>((set, get) => ({
     } catch (e) {
       set({ error: formatIpcError(e) });
     }
+  },
+
+  closeArtifactTab: (conversationId, artifactId) => {
+    const state = get();
+    const prevClosed = state.closedArtifactTabsByConv[conversationId] ?? [];
+    const nextClosed = prevClosed.includes(artifactId) ? prevClosed : [...prevClosed, artifactId];
+    const allArtifacts = state.artifactsByConv[conversationId] ?? state.artifacts;
+    const prevOpen = allArtifacts.filter((a) => !prevClosed.includes(a.id));
+    const remainingOpen = allArtifacts.filter((a) => !nextClosed.includes(a.id));
+    const activeId = state.activeArtifactByConv[conversationId] ?? state.selectedArtifactId;
+    const isCurrent = state.currentConversationId === null || state.currentConversationId === conversationId;
+
+    if (remainingOpen.length === 0) {
+      set((s) => ({
+        closedArtifactTabsByConv: { ...s.closedArtifactTabsByConv, [conversationId]: nextClosed },
+        activeArtifactByConv: { ...s.activeArtifactByConv, [conversationId]: null },
+        artifactContentByConv: { ...s.artifactContentByConv, [conversationId]: '' },
+        ...(isCurrent
+          ? {
+              selectedArtifactId: null,
+              artifactContent: '',
+              mode: 'overview',
+              activeTab: 'artifacts',
+            }
+          : {}),
+      }));
+      return;
+    }
+
+    if (activeId === artifactId) {
+      const closedIdx = prevOpen.findIndex((a) => a.id === artifactId);
+      const nextArtifact =
+        (closedIdx >= 0 ? prevOpen[closedIdx + 1] ?? prevOpen[closedIdx - 1] : undefined) ??
+        remainingOpen[0];
+      set((s) => ({
+        closedArtifactTabsByConv: { ...s.closedArtifactTabsByConv, [conversationId]: nextClosed },
+      }));
+      void get().selectArtifact(conversationId, nextArtifact.id);
+      return;
+    }
+
+    set((s) => ({
+      closedArtifactTabsByConv: { ...s.closedArtifactTabsByConv, [conversationId]: nextClosed },
+    }));
   },
 
   loadBrain: async (workspaceId) => {

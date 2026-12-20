@@ -82,7 +82,24 @@ export function PermissionsTab() {
             In-workspace reads/writes auto-run; outside-boundary and <code className="font-mono">.git/**</code> writes always gate.
           </p>
         </div>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <button
+            type="button"
+            onClick={() => setMode('request_review')}
+            className={`flex flex-col items-start rounded-xl border p-3.5 text-left transition ${
+              settings.global_permission_mode === 'request_review'
+                ? 'border-sky-400/50 bg-sky-500/10'
+                : 'border-[#262c36] bg-[#0d1117] hover:border-slate-600'
+            }`}
+          >
+            <div className="flex items-center gap-2 text-xs font-semibold text-sky-300">
+              <ShieldCheck className="h-4 w-4" />
+              <span>Request Review</span>
+            </div>
+            <p className="mt-1.5 text-[11px] leading-relaxed text-slate-400">
+              Every terminal command requires approval (even saved prefix rules).
+            </p>
+          </button>
           <button
             type="button"
             onClick={() => setMode('secure')}
@@ -94,10 +111,10 @@ export function PermissionsTab() {
           >
             <div className="flex items-center gap-2 text-xs font-semibold text-emerald-300">
               <ShieldCheck className="h-4 w-4" />
-              <span>Secure Mode (Recommended)</span>
+              <span>Default</span>
             </div>
             <p className="mt-1.5 text-[11px] leading-relaxed text-slate-400">
-              Every terminal command prompts unless matched by a saved prefix rule or classifier condition.
+              Ask for sensitive or novel commands; saved prefix &amp; condition rules auto-run.
             </p>
           </button>
           <button
@@ -111,10 +128,10 @@ export function PermissionsTab() {
           >
             <div className="flex items-center gap-2 text-xs font-semibold text-amber-300">
               <Zap className="h-4 w-4" />
-              <span>Turbo Mode (Hard Safety Floor Active)</span>
+              <span>Turbo</span>
             </div>
             <p className="mt-1.5 text-[11px] leading-relaxed text-slate-400">
-              Auto-runs in-boundary commands. Hard Safety Floor blocks catastrophic commands and keyring probes.
+              Auto-runs in-boundary commands under Hard Safety Floor (+ Active Guard if enabled).
             </p>
           </button>
         </div>

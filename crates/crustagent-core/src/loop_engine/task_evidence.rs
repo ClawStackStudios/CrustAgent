@@ -1,4 +1,5 @@
 use std::fs;
+use std::path::Path;
 
 use serde_json::Value;
 
@@ -35,6 +36,8 @@ pub struct TaskEvidenceSnapshot {
     pub has_walkthrough: bool,
     pub walkthrough_after_last_edit: bool,
     pub has_code_edits: bool,
+    pub workspace_has_executables: bool,
+    pub workspace_has_test_suite: bool,
     pub post_edit_test: EvidenceStatus,
     pub post_edit_build: EvidenceStatus,
     pub post_edit_live_run: EvidenceStatus,
@@ -44,12 +47,20 @@ pub struct TaskEvidenceSnapshot {
 
 impl TaskEvidenceSnapshot {
     pub fn needs_post_edit_verification(&self) -> bool {
-        if !self.has_task_list || !self.has_code_edits {
+        if !self.has_code_edits || !self.workspace_has_executables {
             return false;
         }
-        self.last_terminal_failed
-            || (self.post_edit_test != EvidenceStatus::Passed
-                && self.post_edit_build != EvidenceStatus::Passed)
+        if self.last_terminal_failed {
+            return true;
+        }
+        if self.workspace_has_test_suite {
+            self.post_edit_test != EvidenceStatus::Passed
+                && self.post_edit_build != EvidenceStatus::Passed
+        } else {
+            self.post_edit_test != EvidenceStatus::Passed
+                && self.post_edit_build != EvidenceStatus::Passed
+                && self.post_edit_live_run != EvidenceStatus::Passed
+        }
     }
 
     pub fn format_context_tail(&self) -> Option<String> {
@@ -71,11 +82,14 @@ impl TaskEvidenceSnapshot {
         }
         out.push_str("</ACTIVE_TASK_LIST>\n<VERIFICATION_EVIDENCE ");
         out.push_str(&format!(
-            "code_edited=\"{}\" post_edit_tests=\"{}\" post_edit_build=\"{}\" post_edit_live_run=\"{}\"",
+            "has_executables=\"{}\" has_test_suite=\"{}\" code_edited=\"{}\" post_edit_tests=\"{}\" post_edit_build=\"{}\" post_edit_live_run=\"{}\" prediction_mismatch=\"{}\"",
+            self.workspace_has_executables,
+            self.workspace_has_test_suite,
             self.has_code_edits,
             self.post_edit_test.as_str(),
             self.post_edit_build.as_str(),
             self.post_edit_live_run.as_str(),
+            self.last_terminal_failed,
         ));
         if let Some(ref last) = self.last_terminal_summary {
             out.push_str(&format!(" last_terminal=\"{last}\""));
@@ -91,43 +105,57 @@ pub fn inspect_task_evidence(
     conv_id: &str,
 ) -> CoreResult<TaskEvidenceSnapshot> {
     let artifacts = db.list_artifacts(conv_id)?;
-    let Some(task_rec) = artifacts.iter().find(|a| a.artifact_kind == ArtifactKind::TaskList) else {
-        return Ok(TaskEvidenceSnapshot::default());
-    };
+    let task_rec = artifacts.iter().find(|a| a.artifact_kind == ArtifactKind::TaskList);
     let has_walkthrough = artifacts.iter().any(|a| a.artifact_kind == ArtifactKind::Walkthrough);
 
+    let runs = db.list_tool_runs(conv_id)?;
+    let last_edit_idx = runs.iter().rposition(|r| {
+        r.status == "succeeded"
+            && matches!(r.tool_name.as_str(), "write_to_file" | "replace_file_content")
+            && !is_prose_only_edit(&r.args_json)
+    });
+    if task_rec.is_none() && last_edit_idx.is_none() {
+        return Ok(TaskEvidenceSnapshot::default());
+    }
+
+    let (ws_exec, ws_tests) = db
+        .get_conversation(conv_id)
+        .ok()
+        .and_then(|c| db.get_workspace(&c.workspace_id).ok())
+        .map(|w| scan_workspace_capabilities(Path::new(&w.root_path)))
+        .unwrap_or((false, false));
+
     let mut snap = TaskEvidenceSnapshot {
-        has_task_list: true,
+        has_task_list: task_rec.is_some(),
         has_walkthrough,
+        has_code_edits: last_edit_idx.is_some(),
+        workspace_has_executables: ws_exec,
+        workspace_has_test_suite: ws_tests,
         ..Default::default()
     };
 
-    let task_path = paths.conversation_artifacts_dir(conv_id).join(&task_rec.filename);
-    if let Ok(md) = fs::read_to_string(task_path) {
-        for line in md.lines() {
-            let trimmed = line.trim();
-            if let Some(rest) = trimmed.strip_prefix("- [x] ").or_else(|| trimmed.strip_prefix("- [X] ")) {
-                if !rest.trim().is_empty() {
+    if let Some(task_rec) = task_rec {
+        let task_path = paths.conversation_artifacts_dir(conv_id).join(&task_rec.filename);
+        if let Ok(md) = fs::read_to_string(task_path) {
+            for line in md.lines() {
+                let trimmed = line.trim();
+                if let Some(rest) = trimmed.strip_prefix("- [x] ").or_else(|| trimmed.strip_prefix("- [X] ")) {
+                    if !rest.trim().is_empty() {
+                        snap.total += 1;
+                        snap.done += 1;
+                    }
+                } else if let Some(rest) = trimmed.strip_prefix("- [/] ") {
                     snap.total += 1;
-                    snap.done += 1;
+                    if snap.in_progress.is_none() {
+                        snap.in_progress = Some(rest.trim().to_string());
+                    }
+                } else if let Some(rest) = trimmed.strip_prefix("- [ ] ") {
+                    snap.total += 1;
+                    snap.remaining.push(rest.trim().to_string());
                 }
-            } else if let Some(rest) = trimmed.strip_prefix("- [/] ") {
-                snap.total += 1;
-                if snap.in_progress.is_none() {
-                    snap.in_progress = Some(rest.trim().to_string());
-                }
-            } else if let Some(rest) = trimmed.strip_prefix("- [ ] ") {
-                snap.total += 1;
-                snap.remaining.push(rest.trim().to_string());
             }
         }
     }
-
-    let runs = db.list_tool_runs(conv_id)?;
-    let last_edit_idx = runs
-        .iter()
-        .rposition(|r| r.status == "succeeded" && matches!(r.tool_name.as_str(), "write_to_file" | "replace_file_content"));
-    snap.has_code_edits = last_edit_idx.is_some();
 
     let last_walkthrough_idx = runs.iter().rposition(|r| {
         r.status == "succeeded"
@@ -186,13 +214,98 @@ fn is_test_cmd(lower: &str) -> bool {
 }
 
 fn is_build_cmd(lower: &str) -> bool {
-    ["cargo check", "cargo build", "npm run build", "tsc", "vite build", "go build", "make"]
-        .iter()
-        .any(|p| lower.contains(p))
+    [
+        "cargo check",
+        "cargo clippy",
+        "cargo build",
+        "npm run build",
+        "pnpm build",
+        "yarn build",
+        "pnpm check",
+        "yarn check",
+        "tsc",
+        "vite build",
+        "eslint",
+        "ruff",
+        "mypy",
+        "go build",
+        "go vet",
+        "make",
+    ]
+    .iter()
+    .any(|p| lower.contains(p))
 }
 
 fn is_live_cmd(lower: &str) -> bool {
     ["tauri dev", "npm run dev", "cargo run", "uvicorn", "flask run", "node ", "python "]
         .iter()
         .any(|p| lower.contains(p))
+}
+
+fn is_prose_only_edit(args_json: &str) -> bool {
+    let Ok(v) = serde_json::from_str::<Value>(args_json) else {
+        return false;
+    };
+    let path = ["path", "TargetFile", "AbsolutePath", "file_path"]
+        .iter()
+        .find_map(|k| v.get(*k).and_then(Value::as_str))
+        .unwrap_or("");
+    let ext = Path::new(path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    matches!(ext.as_str(), "md" | "markdown" | "txt" | "rst" | "adoc")
+}
+
+/// Bounded workspace scan (max 400 entries) detecting whether executable/code files
+/// and any test suite/runner exist so markdown-only workspaces skip terminal verification.
+fn scan_workspace_capabilities(root: &Path) -> (bool, bool) {
+    let mut has_exec = false;
+    let mut has_tests = false;
+    let mut stack = vec![root.to_path_buf()];
+    let mut visited = 0usize;
+
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = fs::read_dir(&dir) else { continue };
+        for entry in entries.flatten() {
+            visited += 1;
+            if visited > 400 || (has_exec && has_tests) {
+                return (has_exec, has_tests);
+            }
+            let path = entry.path();
+            let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+            if path.is_dir() {
+                if matches!(name.as_str(), ".git" | "node_modules" | "target" | ".crustagent" | "dist" | "build") {
+                    continue;
+                }
+                if matches!(name.as_str(), "tests" | "test" | "__tests__" | "spec") {
+                    has_tests = true;
+                }
+                stack.push(path);
+                continue;
+            }
+            let ext = path.extension().and_then(|e| e.to_str()).map(|s| s.to_ascii_lowercase()).unwrap_or_default();
+            if matches!(
+                ext.as_str(),
+                "rs" | "ts" | "tsx" | "js" | "jsx" | "mjs" | "cjs" | "py" | "go" | "sh" | "bash" | "rb" | "java" | "c" | "cpp"
+            ) || matches!(name.as_str(), "cargo.toml" | "package.json" | "pyproject.toml" | "go.mod" | "makefile")
+            {
+                has_exec = true;
+            }
+            if name.contains(".test.") || name.contains(".spec.") || name.ends_with("_test.go") || name.ends_with("_test.rs") || (name.starts_with("test_") && ext == "py") || name == "pytest.ini" || name == "vitest.config.ts" {
+                has_tests = true;
+            }
+            #[cfg(unix)]
+            if !has_exec {
+                use std::os::unix::fs::PermissionsExt;
+                if let Ok(meta) = entry.metadata() {
+                    if meta.permissions().mode() & 0o111 != 0 {
+                        has_exec = true;
+                    }
+                }
+            }
+        }
+    }
+    (has_exec, has_tests)
 }

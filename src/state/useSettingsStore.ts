@@ -12,11 +12,20 @@ import type {
   WebRuleAction,
 } from '../lib/types';
 
-export type SettingsTab = 'openrouter' | 'permissions' | 'external' | 'nudges';
+export type SettingsTab =
+  | 'general'
+  | 'openrouter'
+  | 'permissions'
+  | 'external'
+  | 'nudges'
+  | 'customizations'
+  | 'background'
+  | 'project';
 
 interface SettingsState {
   modalOpen: boolean;
   activeTab: SettingsTab;
+  selectedProjectId: string | null;
   apiKeyStatus: ApiKeyStatus | null;
   models: ModelInfo[];
   syncingModels: boolean;
@@ -26,6 +35,7 @@ interface SettingsState {
   error: string | null;
 
   openModal: (tab?: SettingsTab) => void;
+  openProjectSettings: (workspaceId: string) => void;
   closeModal: () => void;
   setActiveTab: (tab: SettingsTab) => void;
   hydrate: (workspaceId?: string | null) => Promise<void>;
@@ -59,7 +69,8 @@ interface SettingsState {
 
 export const useSettingsStore = create<SettingsState>((set, get) => ({
   modalOpen: false,
-  activeTab: 'openrouter',
+  activeTab: 'general',
+  selectedProjectId: null,
   apiKeyStatus: null,
   models: [],
   syncingModels: false,
@@ -75,6 +86,8 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
 
   openModal: (tab) =>
     set((s) => ({ modalOpen: true, activeTab: tab ?? s.activeTab, error: null })),
+  openProjectSettings: (workspaceId) =>
+    set({ modalOpen: true, activeTab: 'project', selectedProjectId: workspaceId, error: null }),
   closeModal: () => set({ modalOpen: false, error: null }),
   setActiveTab: (tab) => set({ activeTab: tab, error: null }),
 

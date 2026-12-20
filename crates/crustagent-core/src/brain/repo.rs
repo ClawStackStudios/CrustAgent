@@ -24,7 +24,7 @@ impl BrainDb {
         self.with_conn(|conn| {
             let existing: Option<WorkspaceRecord> = conn
                 .query_row(
-                    "SELECT id, name, root_path, git_common_dir, is_worktree, permission_mode, hooks_trusted, created_at
+                    "SELECT id, name, root_path, git_common_dir, is_worktree, COALESCE(permission_mode_override, permission_mode), hooks_trusted, created_at
                      FROM workspaces WHERE root_path = ?1",
                     params![canonical_root],
                     map_workspace,
@@ -57,7 +57,7 @@ impl BrainDb {
     pub fn list_workspaces(&self) -> CoreResult<Vec<WorkspaceRecord>> {
         self.with_conn(|conn| {
             let mut stmt = conn.prepare(
-                "SELECT id, name, root_path, git_common_dir, is_worktree, permission_mode, hooks_trusted, created_at
+                "SELECT id, name, root_path, git_common_dir, is_worktree, COALESCE(permission_mode_override, permission_mode), hooks_trusted, created_at
                  FROM workspaces ORDER BY created_at DESC",
             )?;
             let rows = stmt.query_map([], map_workspace)?;
@@ -68,7 +68,7 @@ impl BrainDb {
     pub fn get_workspace(&self, workspace_id: &str) -> CoreResult<WorkspaceRecord> {
         self.with_conn(|conn| {
             conn.query_row(
-                "SELECT id, name, root_path, git_common_dir, is_worktree, permission_mode, hooks_trusted, created_at
+                "SELECT id, name, root_path, git_common_dir, is_worktree, COALESCE(permission_mode_override, permission_mode), hooks_trusted, created_at
                  FROM workspaces WHERE id = ?1",
                 params![workspace_id],
                 map_workspace,
@@ -84,9 +84,15 @@ impl BrainDb {
         mode: Option<PermissionMode>,
     ) -> CoreResult<WorkspaceRecord> {
         self.with_conn(|conn| {
+            let override_str = mode.map(|m| m.as_str());
+            let legacy_str = match mode {
+                Some(PermissionMode::Secure) => Some("secure"),
+                Some(PermissionMode::Turbo) => Some("turbo"),
+                _ => None,
+            };
             let affected = conn.execute(
-                "UPDATE workspaces SET permission_mode = ?2 WHERE id = ?1",
-                params![workspace_id, mode.map(|m| m.as_str())],
+                "UPDATE workspaces SET permission_mode = ?2, permission_mode_override = ?3 WHERE id = ?1",
+                params![workspace_id, legacy_str, override_str],
             )?;
             if affected == 0 {
                 return Err(CoreError::NotFound(format!("workspace {workspace_id}")));

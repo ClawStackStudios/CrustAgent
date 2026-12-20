@@ -1,9 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle, FolderPlus, KeyRound, Lock, Sparkles, Unlock, X,
+  AlertTriangle, ArrowDown, FolderPlus, KeyRound, Lock, Sparkles, Unlock, X,
 } from 'lucide-react';
 import { formatIpcError, ipc } from '../../lib/ipc';
 import type { SkillSummary } from '../../lib/types';
+import {
+  formatArtifactCommentsPrefix,
+  useArtifactCommentsStore,
+} from '../../state/useArtifactCommentsStore';
 import { useBrainPanelStore } from '../../state/useBrainPanelStore';
 import { useChatStreamStore } from '../../state/useChatStreamStore';
 import { useSettingsStore } from '../../state/useSettingsStore';
@@ -94,11 +98,29 @@ export function CenterPane() {
     if (target) await store.selectArtifact(activeConversationId, target.id);
   };
 
+  const scrollToBottom = (smooth = true) => {
+    const el = scrollRef.current;
+    if (!el) return;
+    setPinnedToBottom(true);
+    el.scrollTo({ top: el.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
+  };
+
+  useEffect(() => {
+    setPinnedToBottom(true);
+    const id = requestAnimationFrame(() => {
+      const el = scrollRef.current;
+      if (el) el.scrollTop = el.scrollHeight;
+    });
+    return () => cancelAnimationFrame(id);
+  }, [activeConversationId, detail?.conversation.id]);
+
   useEffect(() => {
     const el = scrollRef.current;
     if (!el || !pinnedToBottom) return;
     el.scrollTop = el.scrollHeight;
   }, [detail?.messages.length, liveTurn?.text, liveTurn?.reasoning, liveTurn?.tools.length, gates.length, pinnedToBottom]);
+
+  const showScrollDown = !pinnedToBottom && Boolean(detail?.messages.length || liveTurn);
 
   const handleSend = async (text: string) => {
     const trimmed = text.trim().toLowerCase();
@@ -111,11 +133,32 @@ export function CenterPane() {
       convId = await createNewChat(selectedModelId || null);
       if (!convId) return;
     }
+    const pending = useArtifactCommentsStore.getState().commentsByConv[convId] ?? [];
+    const payload = pending.length > 0 ? `${formatArtifactCommentsPrefix(pending)}${text}` : text;
+    if (pending.length > 0) {
+      useArtifactCommentsStore.getState().clearComments(convId);
+    }
     try {
-      await ipc.sendMessage(convId, text, selectedModelId || null);
+      await ipc.sendMessage(convId, payload, selectedModelId || null);
     } catch (e) {
       useChatStreamStore.setState((s) => ({
         errorByConv: { ...s.errorByConv, [convId!]: { code: 'SEND_ERROR', message: formatIpcError(e), retryable: false } },
+      }));
+    }
+  };
+
+  const handleProceedPlan = async () => {
+    if (!activeConversationId) return;
+    try {
+      const updated = await ipc.exitPlanMode(activeConversationId);
+      updateConversationRecord(updated);
+      await handleSend('Proceed with the approved plan.');
+    } catch (e) {
+      useChatStreamStore.setState((s) => ({
+        errorByConv: {
+          ...s.errorByConv,
+          [activeConversationId]: { code: 'PLAN_ERROR', message: formatIpcError(e), retryable: false },
+        },
       }));
     }
   };
@@ -164,14 +207,15 @@ export function CenterPane() {
       />
 
       {/* Scrollable conversation / onboarding area */}
-      <div
-        ref={scrollRef}
-        onScroll={(e) => {
-          const el = e.currentTarget;
-          setPinnedToBottom(el.scrollHeight - el.scrollTop - el.clientHeight < 48);
-        }}
-        className="min-h-0 flex-1 overflow-y-auto px-4 py-5"
-      >
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <div
+          ref={scrollRef}
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            setPinnedToBottom(el.scrollHeight - el.scrollTop - el.clientHeight < 48);
+          }}
+          className="min-h-0 flex-1 overflow-y-auto px-4 py-5"
+        >
         <div className="mx-auto max-w-3xl space-y-5">
           {/* Deterministic zero-context onboarding & vault unlock states */}
           {vaultLocked ? (
@@ -273,7 +317,13 @@ export function CenterPane() {
                     isCompactionBoundary={detail.latest_checkpoint?.up_to_message_id === m.id}
                   />
                   {(pushArtifactsByMsg.get(m.id) ?? []).map((pa) => (
-                    <ArtifactPushCard key={pa.key} entry={pa} onOpenInPanel={(e) => void openPushArtifactInPanel(e)} />
+                    <ArtifactPushCard
+                      key={pa.key}
+                      entry={pa}
+                      isPlanAwaitingProceed={detail.conversation.plan_mode === 'awaiting_proceed'}
+                      onOpenInPanel={(e) => void openPushArtifactInPanel(e)}
+                      onProceed={() => void handleProceedPlan()}
+                    />
                   ))}
                 </div>
               ))}
@@ -362,6 +412,18 @@ export function CenterPane() {
             </>
           )}
         </div>
+        </div>
+        {showScrollDown && (
+          <button
+            type="button"
+            onClick={() => scrollToBottom(true)}
+            title="Scroll to bottom"
+            aria-label="Scroll to bottom"
+            className="absolute bottom-4 right-5 z-20 flex h-8 w-8 items-center justify-center rounded-full border border-[#303846] bg-[#161c26]/95 text-slate-200 shadow-lg backdrop-blur transition hover:border-sky-400/50 hover:bg-[#1e2633] hover:text-sky-300"
+          >
+            <ArrowDown className="h-4 w-4" />
+          </button>
+        )}
       </div>
 
       {detail && activeConversationId && (
@@ -383,7 +445,7 @@ export function CenterPane() {
               void ipc.cancelGoal(activeConversationId).then(updateConversationRecord);
             }}
             onProceedPlan={() => {
-              void ipc.exitPlanMode(activeConversationId).then(updateConversationRecord);
+              void handleProceedPlan();
             }}
             onCancelPlan={() => {
               void ipc.exitPlanMode(activeConversationId).then(updateConversationRecord);

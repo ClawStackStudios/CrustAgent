@@ -1,8 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Copy, FileText, History, Info, MoreVertical } from 'lucide-react';
+import { Check, Copy, FileText, History, Info, MessageSquarePlus, MoreVertical } from 'lucide-react';
+import {
+  EMPTY_ARTIFACT_COMMENTS,
+  useArtifactCommentsStore,
+} from '../../state/useArtifactCommentsStore';
 import { useBrainPanelStore } from '../../state/useBrainPanelStore';
 import { useWorkbenchStore } from '../../state/useWorkbenchStore';
 import { MarkdownView } from '../shared/MarkdownView';
+import { ArtifactLineReview } from './ArtifactLineReview';
 
 function formatUtc(iso: string | undefined): string | null {
   return iso ? `${iso.replace('T', ' ').slice(0, 19)}Z` : null;
@@ -19,8 +24,12 @@ export function ArtifactViewer() {
     selectArtifact,
     loadWorkspaceArtifacts,
   } = useBrainPanelStore();
+  const pendingComments =
+    useArtifactCommentsStore((s) => (activeConvId ? s.commentsByConv[activeConvId] : undefined)) ??
+    EMPTY_ARTIFACT_COMMENTS;
 
   const [scope, setScope] = useState<'session' | 'workspace'>('session');
+  const [reviewMode, setReviewMode] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [showMeta, setShowMeta] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -42,6 +51,10 @@ export function ArtifactViewer() {
   const active = artifacts.find((a) => a.id === selectedArtifactId) ?? artifacts[0];
   const activeWsItem =
     workspaceArtifacts.find((a) => a.artifact_id === selectedArtifactId) ?? workspaceArtifacts[0];
+  const activeId = scope === 'session' ? active?.id : activeWsItem?.artifact_id;
+  const activeFilename =
+    (scope === 'session' ? active?.filename : activeWsItem?.filename) ?? 'artifact.md';
+  const commentCountForActive = pendingComments.filter((c) => c.artifactId === activeId).length;
   const title = scope === 'session'
     ? active?.title || active?.filename || 'Artifacts'
     : activeWsItem?.title || activeWsItem?.filename || 'Workspace History';
@@ -62,7 +75,7 @@ export function ArtifactViewer() {
 
   return (
     <div className="flex h-full flex-col">
-      {/* Sub-header: title + UTC updated_at + ⋮ actions */}
+      {/* Sub-header: title + UTC updated_at + Line Review + ⋮ actions */}
       <div className="flex items-center justify-between gap-2 border-b border-[#262c36] bg-[#0b0f14] px-3.5 py-2">
         <div className="flex min-w-0 items-center gap-2">
           <h2 className="truncate text-xs font-semibold text-slate-100" title={title}>
@@ -78,6 +91,26 @@ export function ArtifactViewer() {
 
         <div ref={menuRef} className="relative flex shrink-0 items-center gap-1">
           {copied && <span className="text-[10px] font-medium text-emerald-400">Copied</span>}
+          {activeConvId && activeId && artifactContent && (
+            <button
+              type="button"
+              onClick={() => setReviewMode((r) => !r)}
+              title="Toggle line-by-line comment mode"
+              className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-medium transition ${
+                reviewMode
+                  ? 'border-sky-400/50 bg-sky-500/20 text-sky-200'
+                  : 'border-[#262c36] bg-[#161b22] text-slate-300 hover:border-sky-400/40 hover:text-sky-200'
+              }`}
+            >
+              <MessageSquarePlus className="h-3 w-3" />
+              {reviewMode ? 'Rendered' : 'Comment'}
+              {commentCountForActive > 0 && (
+                <span className="rounded-full bg-sky-500 px-1.5 text-[9px] font-semibold text-white">
+                  {commentCountForActive}
+                </span>
+              )}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setMenuOpen((o) => !o)}
@@ -172,10 +205,19 @@ export function ArtifactViewer() {
         </div>
       )}
 
-      {/* Full-bleed Markdown body */}
+      {/* Full-bleed Markdown body or Line Review */}
       <div className="min-h-0 flex-1 overflow-y-auto p-4">
         {artifactContent ? (
-          <MarkdownView content={artifactContent} />
+          reviewMode && activeConvId && activeId ? (
+            <ArtifactLineReview
+              conversationId={activeConvId}
+              artifactId={activeId}
+              filename={activeFilename}
+              content={artifactContent}
+            />
+          ) : (
+            <MarkdownView content={artifactContent} />
+          )
         ) : (
           <div className="flex h-full flex-col items-center justify-center text-center text-xs text-slate-500">
             <FileText className="mb-2 h-6 w-6 text-slate-600" />

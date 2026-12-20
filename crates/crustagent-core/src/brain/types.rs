@@ -3,6 +3,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PermissionMode {
+    RequestReview,
+    #[serde(alias = "default")]
     Secure,
     Turbo,
 }
@@ -10,6 +12,7 @@ pub enum PermissionMode {
 impl PermissionMode {
     pub fn as_str(&self) -> &'static str {
         match self {
+            Self::RequestReview => "request_review",
             Self::Secure => "secure",
             Self::Turbo => "turbo",
         }
@@ -17,7 +20,8 @@ impl PermissionMode {
 
     pub fn parse(s: &str) -> Option<Self> {
         match s {
-            "secure" => Some(Self::Secure),
+            "request_review" => Some(Self::RequestReview),
+            "secure" | "default" => Some(Self::Secure),
             "turbo" => Some(Self::Turbo),
             _ => None,
         }
@@ -414,6 +418,9 @@ fn default_goal_cap() -> u32 {
     25
 }
 
+pub use crate::brain::dreamer::{DreamTriggerMode, DreamerConfig};
+pub use crate::gate::classifier::{ClassifierAutoBehavior, PlanReviewPolicy};
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppSettings {
     pub default_model_id: Option<String>,
@@ -423,9 +430,17 @@ pub struct AppSettings {
     #[serde(default)]
     pub classifier_mode: ClassifierMode,
     #[serde(default)]
+    pub classifier_auto_behavior: ClassifierAutoBehavior,
+    #[serde(default)]
     pub classifier_model_id: Option<String>,
+    #[serde(default)]
+    pub classifier_policy_prompt: Option<String>,
+    #[serde(default)]
+    pub plan_review_policy: PlanReviewPolicy,
     #[serde(default = "default_goal_cap")]
     pub max_goal_continuations: u32,
+    #[serde(default)]
+    pub dreamer: DreamerConfig,
 }
 
 impl Default for AppSettings {
@@ -436,8 +451,12 @@ impl Default for AppSettings {
             compaction_threshold_pct: 78,
             favorite_model_ids: Vec::new(),
             classifier_mode: ClassifierMode::Manual,
+            classifier_auto_behavior: ClassifierAutoBehavior::AdvisoryOnly,
             classifier_model_id: None,
+            classifier_policy_prompt: None,
+            plan_review_policy: PlanReviewPolicy::AlwaysAsk,
             max_goal_continuations: default_goal_cap(),
+            dreamer: DreamerConfig::default(),
         }
     }
 }

@@ -18,6 +18,7 @@ import { useSettingsStore } from '../../state/useSettingsStore';
 import { useWorkbenchStore } from '../../state/useWorkbenchStore';
 import { StatusPill } from '../shared/StatusPill';
 import { CollapsibleSection } from './CollapsibleSection';
+import { SessionHooksSection } from './SessionHooksSection';
 import { SessionTerminalsAndSkills } from './SessionTerminalsAndSkills';
 
 const EMPTY_ARTIFACTS: ArtifactRecord[] = [];
@@ -467,6 +468,9 @@ export function OverviewView() {
         liveTools={liveTools}
         messages={detail?.messages ?? []}
       />
+
+      {/* 9. Loaded Hooks & Custom Hook Toggles */}
+      <SessionHooksSection workspaceId={activeWorkspaceId} />
     </div>
   );
 }

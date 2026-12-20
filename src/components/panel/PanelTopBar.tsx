@@ -1,3 +1,4 @@
+import { useEffect, useMemo, useRef } from 'react';
 import {
   ArrowLeftRight,
   Brain,
@@ -11,6 +12,8 @@ import {
 } from 'lucide-react';
 import { type RightPanelMode, useBrainPanelStore } from '../../state/useBrainPanelStore';
 import { useWorkbenchStore } from '../../state/useWorkbenchStore';
+
+const EMPTY_CLOSED: string[] = [];
 
 const MODE_BUTTONS: Array<{
   mode: Exclude<RightPanelMode, 'artifact'>;
@@ -33,17 +36,39 @@ export function PanelTopBar() {
   const panelExpanded = useBrainPanelStore((s) => s.panelExpanded);
   const artifactsByConv = useBrainPanelStore((s) => s.artifactsByConv);
   const activeArtifactByConv = useBrainPanelStore((s) => s.activeArtifactByConv);
+  const closedArtifactTabsByConv = useBrainPanelStore((s) => s.closedArtifactTabsByConv);
   const fallbackArtifacts = useBrainPanelStore((s) => s.artifacts);
   const fallbackSelectedId = useBrainPanelStore((s) => s.selectedArtifactId);
   const setMode = useBrainPanelStore((s) => s.setMode);
   const selectArtifact = useBrainPanelStore((s) => s.selectArtifact);
+  const closeArtifactTab = useBrainPanelStore((s) => s.closeArtifactTab);
   const togglePanelSide = useBrainPanelStore((s) => s.togglePanelSide);
   const togglePanelExpanded = useBrainPanelStore((s) => s.togglePanelExpanded);
 
   const artifacts = activeConvId ? artifactsByConv[activeConvId] ?? fallbackArtifacts : fallbackArtifacts;
+  const closedIds = (activeConvId ? closedArtifactTabsByConv[activeConvId] : undefined) ?? EMPTY_CLOSED;
+  const openArtifacts = useMemo(
+    () => artifacts.filter((a) => !closedIds.includes(a.id)),
+    [artifacts, closedIds],
+  );
   const activeArtifactId = activeConvId
     ? activeArtifactByConv[activeConvId] ?? fallbackSelectedId
     : fallbackSelectedId;
+
+  const tabsRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const el = tabsRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      const delta = Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+      if (delta !== 0 && el.scrollWidth > el.clientWidth) {
+        e.preventDefault();
+        el.scrollLeft += delta;
+      }
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, []);
 
   return (
     <div className="flex items-center gap-1.5 border-b border-[#262c36] bg-[#131820] px-2 py-1.5 select-none">
@@ -72,29 +97,46 @@ export function PanelTopBar() {
       <div className="h-4 w-px shrink-0 bg-[#262c36]" />
 
       {/* Horizontal scrollable artifact tab bar */}
-      <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
-        {artifacts.length > 0 ? (
-          artifacts.map((a) => {
+      <div ref={tabsRef} className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+        {openArtifacts.length > 0 ? (
+          openArtifacts.map((a) => {
             const isActive = mode === 'artifact' && a.id === activeArtifactId;
             const tabTitle = a.title || a.filename;
             return (
-              <button
+              <div
                 key={a.id}
-                type="button"
-                onClick={() => {
-                  setMode('artifact');
-                  if (activeConvId) void selectArtifact(activeConvId, a.id);
-                }}
-                title={`${tabTitle} (${a.filename})`}
-                className={`inline-flex max-w-[148px] shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-[11px] font-medium transition ${
+                className={`group inline-flex max-w-[168px] shrink-0 items-center rounded-md text-[11px] font-medium transition ${
                   isActive
                     ? 'bg-[#212835] text-slate-100 ring-1 ring-[#303846]'
                     : 'text-slate-400 hover:bg-[#191f2a] hover:text-slate-200'
                 }`}
               >
-                <FileText className="h-3 w-3 shrink-0 text-sky-400/80" />
-                <span className="truncate">{tabTitle}</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('artifact');
+                    if (activeConvId) void selectArtifact(activeConvId, a.id);
+                  }}
+                  title={`${tabTitle} (${a.filename})`}
+                  className="inline-flex min-w-0 flex-1 items-center gap-1.5 py-1 pl-2 pr-1 text-left"
+                >
+                  <FileText className="h-3 w-3 shrink-0 text-sky-400/80" />
+                  <span className="truncate">{tabTitle}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (activeConvId) closeArtifactTab(activeConvId, a.id);
+                  }}
+                  title={`Close ${tabTitle}`}
+                  aria-label={`Close ${tabTitle}`}
+                  className={`mr-1 rounded p-0.5 text-slate-500 transition hover:bg-[#2a3342] hover:text-slate-100 ${
+                    isActive ? 'opacity-80' : 'opacity-0 group-hover:opacity-100 focus:opacity-100'
+                  }`}
+                >
+                  <X className="h-2.5 w-2.5" />
+                </button>
+              </div>
             );
           })
         ) : (

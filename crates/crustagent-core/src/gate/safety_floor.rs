@@ -109,7 +109,12 @@ fn contains_keyring_or_secret_probe(cmd: &str) -> bool {
         "freedesktop.secrets",
         "com.crustagent.desktop",
         "openrouter_api_key",
-        ".crustagent",
+        "~/.crustagent",
+        "$home/.crustagent",
+        "${home}/.crustagent",
+        "/.crustagent/vault",
+        "/.crustagent/brain",
+        "crustagent.db",
         "vault.enc",
         ".vault.key",
     ];
@@ -324,6 +329,14 @@ mod tests {
         assert!(matches!(
             evaluate_command("cat /etc/passwd", b.workspace_root(), &b),
             SafetyFloorVerdict::ForceGate { .. }
+        ));
+        assert_eq!(
+            evaluate_command("ls .crustagent/skills", b.workspace_root(), &b),
+            SafetyFloorVerdict::Clean
+        );
+        assert!(matches!(
+            evaluate_command("cat ~/.crustagent/vault.enc", b.workspace_root(), &b),
+            SafetyFloorVerdict::HardBlock { .. }
         ));
         assert!(matches!(
             evaluate_command("ls ~/.ssh", b.workspace_root(), &b),

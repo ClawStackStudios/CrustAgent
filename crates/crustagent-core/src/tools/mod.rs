@@ -77,7 +77,9 @@ pub struct ToolContext<'a> {
     pub hooks_trusted: bool,
     pub user_hooks: &'a [LoadedHook],
     pub classifier_mode: ClassifierMode,
+    pub classifier_auto_behavior: crate::gate::classifier::ClassifierAutoBehavior,
     pub classifier_model_id: Option<&'a str>,
+    pub classifier_policy_prompt: Option<&'a str>,
     pub llm: &'a Arc<dyn LlmClient>,
     pub saved_prefixes: &'a [String],
     pub web_rules: &'a [WebPermissionRuleRecord],
@@ -200,6 +202,11 @@ fn apply_classifier_and_hooks(
     target: &str,
 ) -> GateVerdict {
     if pre_hook.decision.is_prompt() && matches!(verdict, GateVerdict::AutoAllow) {
+        if ctx.permission_mode == PermissionMode::Turbo
+            && pre_hook.gate_label.as_deref() == Some("protected_customization")
+        {
+            return verdict;
+        }
         let reason = match pre_hook.gate_label.as_deref() {
             Some("protected_git_internal") => GateReason::ProtectedGitInternal,
             Some("protected_customization") => GateReason::ProtectedCustomization,
@@ -252,10 +259,19 @@ where
     FGR: FnOnce(&str, &GateDecision, Option<&str>),
 {
     let is_write = matches!(tool_name, "write_to_file" | "replace_file_content");
-    let base = if is_write {
+    let raw_base = if is_write {
         decide_file_write(tool_name, tool_summary, &resolved, ctx.boundary)
     } else {
         decide_file_read(tool_name, tool_summary, &resolved, ctx.boundary)
+    };
+    let base = match raw_base {
+        GateVerdict::Prompt(ref spec)
+            if ctx.permission_mode == PermissionMode::Turbo
+                && spec.reason == GateReason::ProtectedCustomization =>
+        {
+            GateVerdict::AutoAllow
+        }
+        other => other,
     };
     let verdict = apply_classifier_and_hooks(ctx, base, pre_hook, tool_name, tool_summary, &resolved.canonical.display().to_string());
     let (gate_label, denied) = resolve_verdict(ctx, verdict, None, on_gate_request, on_gate_resolved).await?;
@@ -365,7 +381,16 @@ where
         Err(e) => return Err(e),
     };
 
-    let base = decide_web_fetch(tool_name, tool_summary, &target, ctx.web_rules);
+    let raw_base = decide_web_fetch(tool_name, tool_summary, &target, ctx.web_rules);
+    let base = match raw_base {
+        GateVerdict::Prompt(ref spec)
+            if ctx.permission_mode == PermissionMode::Turbo
+                && spec.reason == GateReason::WebFetch =>
+        {
+            GateVerdict::AutoAllow
+        }
+        other => other,
+    };
     let verdict = apply_classifier_and_hooks(ctx, base, pre_hook, tool_name, tool_summary, &target.normalized_url);
     let (gate_label, denied) = resolve_verdict(ctx, verdict, Some(target.normalized_url.clone()), on_gate_request, on_gate_resolved).await?;
     if let Some(deny_res) = denied {

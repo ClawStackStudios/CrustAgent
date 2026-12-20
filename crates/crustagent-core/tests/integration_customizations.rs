@@ -171,7 +171,10 @@ async fn task_list_evidence_self_check_and_conditional_walkthrough_gate() {
     let db = BrainDb::open_paths(&paths).unwrap();
     let sink = RecordingEventSink::default();
     let ws_root = tmp.path().join("repo");
-    fs::create_dir_all(&ws_root).unwrap();
+    fs::create_dir_all(ws_root.join("src")).unwrap();
+    fs::create_dir_all(ws_root.join("tests")).unwrap();
+    fs::write(ws_root.join("Cargo.toml"), "[package]\nname = \"demo\"\n").unwrap();
+    fs::write(ws_root.join("src/main.rs"), "fn main() {}").unwrap();
     let ws = db.add_or_get_workspace("repo", &ws_root.to_string_lossy(), None, false).unwrap();
     let conv = db.create_conversation(&ws.id, "Evidence Gate", None).unwrap();
     let boundary = WorkspaceBoundary::new(&ws_root, &[], paths.root()).unwrap();
@@ -205,6 +208,8 @@ async fn task_list_evidence_self_check_and_conditional_walkthrough_gate() {
 
     let unverified = inspect_task_evidence(&db, &paths, &conv.id).unwrap();
     assert!(unverified.has_task_list);
+    assert!(unverified.workspace_has_executables);
+    assert!(unverified.workspace_has_test_suite);
     assert!(unverified.needs_post_edit_verification());
     assert!(unverified.format_context_tail().unwrap().contains("<VERIFICATION_EVIDENCE"));
 
@@ -253,5 +258,57 @@ async fn task_list_evidence_self_check_and_conditional_walkthrough_gate() {
         &mut r_s, &mut v_s, &mut w_s, &cancel,
     ).await.unwrap();
     assert!(matches!(stop3, StopDecision::Finish("completed")));
+
+    // 5. Markdown-only workspace skips verification completely
+    let docs_root = tmp.path().join("docs_only");
+    fs::create_dir_all(&docs_root).unwrap();
+    fs::write(docs_root.join("README.md"), "# Docs").unwrap();
+    let docs_ws = db.add_or_get_workspace("docs", &docs_root.to_string_lossy(), None, false).unwrap();
+    let docs_conv = db.create_conversation(&docs_ws.id, "Docs Only", None).unwrap();
+    exec_write_artifact_with_options(
+        &db, &paths, &redactor, &docs_conv.id, "task_list.md", "Docs Tasks", None,
+        "- [ ] Write notes\n", Some("task_list"), true,
+    ).unwrap();
+    let d_msg = db.append_message(&docs_conv.id, "assistant", "writing md", None, None, None, None, None, None, "complete").unwrap();
+    db.insert_tool_run(&ToolRunRecord {
+        id: "tr-md".into(), conversation_id: docs_conv.id.clone(), message_id: d_msg.id,
+        provider_call_id: "c4".into(), call_index: 0, tool_name: "write_to_file".into(),
+        tool_summary: "write guide.md".into(), args_json: r#"{"path":"GUIDE.md"}"#.into(),
+        result_json: Some(r#"{"ok":true}"#.into()), gate_decision: "auto_allow".into(),
+        status: "succeeded".into(), duration_ms: Some(3), created_at: "2026-12-16T00:00:04Z".into(),
+    }).unwrap();
+    let docs_ev = inspect_task_evidence(&db, &paths, &docs_conv.id).unwrap();
+    assert!(!docs_ev.workspace_has_executables);
+    assert!(!docs_ev.has_code_edits);
+    assert!(!docs_ev.needs_post_edit_verification());
+
+    // 6. Executable workspace with NO test suite offers to build a basic test suite
+    let py_root = tmp.path().join("py_no_tests");
+    fs::create_dir_all(&py_root).unwrap();
+    fs::write(py_root.join("app.py"), "print('hi')").unwrap();
+    let py_ws = db.add_or_get_workspace("py", &py_root.to_string_lossy(), None, false).unwrap();
+    let py_conv = db.create_conversation(&py_ws.id, "Py No Tests", None).unwrap();
+    let py_boundary = WorkspaceBoundary::new(&py_root, &[], paths.root()).unwrap();
+    exec_write_artifact_with_options(
+        &db, &paths, &redactor, &py_conv.id, "task_list.md", "Py Tasks", None,
+        "- [ ] Update app.py\n", Some("task_list"), true,
+    ).unwrap();
+    let p_msg = db.append_message(&py_conv.id, "assistant", "writing py", None, None, None, None, None, None, "complete").unwrap();
+    db.insert_tool_run(&ToolRunRecord {
+        id: "tr-py".into(), conversation_id: py_conv.id.clone(), message_id: p_msg.id,
+        provider_call_id: "c5".into(), call_index: 0, tool_name: "write_to_file".into(),
+        tool_summary: "write app.py".into(), args_json: r#"{"path":"app.py"}"#.into(),
+        result_json: Some(r#"{"ok":true}"#.into()), gate_decision: "auto_allow".into(),
+        status: "succeeded".into(), duration_ms: Some(3), created_at: "2026-12-16T00:00:05Z".into(),
+    }).unwrap();
+    let py_ev = inspect_task_evidence(&db, &paths, &py_conv.id).unwrap();
+    assert!(py_ev.workspace_has_executables && !py_ev.workspace_has_test_suite);
+    assert!(py_ev.needs_post_edit_verification());
+    let (mut pr, mut pv, mut pw) = (0, 0, 0);
+    let py_stop = evaluate_stop_precedence(
+        &db, &paths, &sink, &py_ws, &py_boundary, &py_conv, "Done.", &[], false, 25,
+        &mut pr, &mut pv, &mut pw, &cancel,
+    ).await.unwrap();
+    assert!(matches!(py_stop, StopDecision::Continue(n) if n.kind == "task_verification_gate" && n.prompt.contains("offer to build a basic test suite")));
 }
 

@@ -119,6 +119,23 @@ impl GateCoordinator {
         map.clear();
     }
 
+    /// Unblock all pending permission gates and wipe ephemeral session whitelists on shutdown.
+    pub fn cancel_all(&self) {
+        let entries: Vec<PendingGateEntry> = {
+            let mut map = self
+                .pending
+                .lock()
+                .unwrap_or_else(|p| p.into_inner());
+            map.drain().map(|(_, v)| v).collect()
+        };
+        for entry in entries {
+            let _ = entry.tx.send(GateDecision::Deny {
+                reason: Some("Application shutting down".into()),
+            });
+        }
+        self.clear_all_session_whitelists();
+    }
+
     pub fn matches_session_whitelist(
         &self,
         conversation_id: &str,

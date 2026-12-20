@@ -34,8 +34,11 @@ impl LoadedWorkflow {
     /// Format workflow as a structured prompt strictly respecting workspace `Secure / Turbo` mode (`D3`).
     pub fn format_for_context(&self, permission_mode: PermissionMode, args: Option<&str>) -> String {
         let mode_note = match permission_mode {
+            PermissionMode::RequestReview => {
+                "Workspace permission mode is REQUEST REVIEW: `// turbo` and `// turbo-all` annotations are ADVISORY ONLY—every terminal command requires explicit approval."
+            }
             PermissionMode::Secure => {
-                "Workspace permission mode is SECURE: `// turbo` and `// turbo-all` annotations in this workflow are ADVISORY ONLY and never bypass Secure confirmation gates, Hard Safety Floor, or Workspace/Web boundaries."
+                "Workspace permission mode is DEFAULT (SECURE): `// turbo` and `// turbo-all` annotations in this workflow are ADVISORY ONLY and never bypass confirmation gates, Hard Safety Floor, or Workspace/Web boundaries."
             }
             PermissionMode::Turbo => {
                 "Workspace permission mode is TURBO: safe workspace commands still obey Hard Safety Floor, `.git/**`, `.crustagent/**`, and Boundary gates."

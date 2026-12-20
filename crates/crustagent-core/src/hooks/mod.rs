@@ -120,7 +120,10 @@ fn recheck_overwritten_args(
     new_args: &Value,
     outcome: &mut HookOutcome,
 ) {
-    let re_resolved = match new_args.get("path").and_then(Value::as_str) {
+    let raw_path = ["path", "TargetFile", "AbsolutePath", "file_path"]
+        .iter()
+        .find_map(|k| new_args.get(*k).and_then(Value::as_str));
+    let re_resolved = match raw_path {
         Some(raw_path) => match ctx.boundary.resolve(raw_path) {
             Ok(res) => Some(res),
             Err(err) => {

@@ -1,7 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Minimize2, Send, Square } from 'lucide-react';
+import { MessageSquarePlus, Minimize2, Send, Square, X } from 'lucide-react';
 import { ipc } from '../../lib/ipc';
 import type { ModelInfo, SkillSummary } from '../../lib/types';
+import {
+  EMPTY_ARTIFACT_COMMENTS,
+  useArtifactCommentsStore,
+} from '../../state/useArtifactCommentsStore';
 import type { UsageState } from '../../state/useChatStreamStore';
 import { useWorkbenchStore } from '../../state/useWorkbenchStore';
 
@@ -26,11 +30,13 @@ const BUILTINS: SlashCommandItem[] = [
   { name: 'plan', category: 'builtin', argument_hint: '[objective]', description: 'Enter read-only planning mode until plan is approved' },
   { name: 'session-open', category: 'builtin', argument_hint: '[intent]', description: 'Lock session for context reconstruction before editing' },
   { name: 'compact', category: 'builtin', argument_hint: '[focus-note]', description: 'Run Story Flush and compact older turns' },
+  { name: 'dream', category: 'builtin', description: 'Run cross-conversation Dreamer to surface habits and cleanup proposals' },
+  { name: 'distill', category: 'builtin', argument_hint: '[skill|plugin] [session|corpus]', description: 'Reverse-engineer session or corpus into a skill or plugin' },
 ];
 
 function normalizeCategory(raw: RawSlashItem): SlashCategory {
   const c = (raw.tier ?? raw.category ?? raw.kind ?? '').toLowerCase();
-  if (c === 'builtin' || c === 'built-in') return 'builtin';
+  if (c === 'builtin' || c === 'built-in' || c === 'built_in') return 'builtin';
   if (c === 'workflow') return 'workflow';
   if (c === 'plugin' || raw.scope?.includes('plugin') || raw.name.includes(':')) return 'plugin';
   return 'skill';
@@ -49,7 +55,13 @@ export function ComposerDock({
   selectedModelId, usage, compactionThresholdPct, onSelectModel, onSend, onCancel, onCompact,
 }: ComposerDockProps) {
   const storeWsId = useWorkbenchStore((s) => s.activeWorkspaceId);
+  const activeConvId = useWorkbenchStore((s) => s.activeConversationId);
   const effectiveWsId = workspaceId !== undefined ? workspaceId : storeWsId;
+  const pendingComments =
+    useArtifactCommentsStore((s) => (activeConvId ? s.commentsByConv[activeConvId] : undefined)) ??
+    EMPTY_ARTIFACT_COMMENTS;
+  const removeComment = useArtifactCommentsStore((s) => s.removeComment);
+  const clearComments = useArtifactCommentsStore((s) => s.clearComments);
   const [draft, setDraft] = useState('');
   const [ipcCommands, setIpcCommands] = useState<SlashCommandItem[] | null>(null);
   const [activeIdx, setActiveIdx] = useState(0);
@@ -103,14 +115,46 @@ export function ComposerDock({
 
   const submit = async () => {
     const text = draft.trim();
-    if (!text || disabled || isStreaming) return;
+    if ((!text && pendingComments.length === 0) || disabled || isStreaming) return;
     setDraft('');
-    await onSend(text);
+    await onSend(text || 'Please address my artifact line comments above.');
   };
 
   return (
     <div className="border-t border-[#262c36] bg-[#0d1117] px-4 py-3">
       <div className="relative mx-auto max-w-3xl rounded-xl border border-[#262c36] bg-[#131820] p-2.5 shadow-sm focus-within:border-sky-400/50">
+        {pendingComments.length > 0 && activeConvId && (
+          <div className="mb-2 flex flex-wrap items-center gap-1.5 rounded-lg border border-sky-500/30 bg-sky-500/10 px-2.5 py-1.5 text-[11px]">
+            <MessageSquarePlus className="h-3.5 w-3.5 shrink-0 text-sky-400" />
+            <span className="font-medium text-sky-200">
+              {pendingComments.length} artifact {pendingComments.length === 1 ? 'comment' : 'comments'}:
+            </span>
+            {pendingComments.map((c) => (
+              <span
+                key={c.id}
+                title={c.comment}
+                className="inline-flex items-center gap-1 rounded bg-[#0d1117] px-1.5 py-0.5 font-mono text-[10px] text-sky-300"
+              >
+                {c.filename}:L{c.lineNumber}
+                <button
+                  type="button"
+                  onClick={() => removeComment(activeConvId, c.id)}
+                  className="text-slate-400 hover:text-white"
+                  title="Remove comment"
+                >
+                  <X className="h-2.5 w-2.5" />
+                </button>
+              </span>
+            ))}
+            <button
+              type="button"
+              onClick={() => clearComments(activeConvId)}
+              className="ml-auto text-[10px] text-slate-400 hover:text-slate-200"
+            >
+              Clear
+            </button>
+          </div>
+        )}
         {flatMatches.length > 0 && (
           <div className="mb-2 max-h-60 overflow-y-auto rounded-lg border border-[#262c36] bg-[#0d1117] p-1.5 shadow-lg">
             {groupedMatches.map((grp) => (

@@ -27,6 +27,8 @@ pub struct PluginManifest {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct PluginToggleEntry {
     pub enabled: bool,
+    #[serde(default)]
+    pub allow_hooks: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -49,6 +51,7 @@ pub struct DiscoveredPlugin {
     pub author: Option<String>,
     pub scope: String, // "global" | "workspace"
     pub enabled: bool,
+    pub allow_hooks: bool,
     pub root_path: String,
     pub data_path: String,
     pub suggested_prompts: Vec<String>,
@@ -77,9 +80,42 @@ pub fn set_plugin_enabled(
     enabled: bool,
 ) -> CoreResult<CrustAgentConfig> {
     let mut cfg = load_config(paths);
+    let allow_hooks = cfg
+        .plugins
+        .get(plugin_name)
+        .map(|e| e.allow_hooks)
+        .unwrap_or(false);
     cfg.enabled_plugins.insert(plugin_name.to_string(), enabled);
-    cfg.plugins
-        .insert(plugin_name.to_string(), PluginToggleEntry { enabled });
+    cfg.plugins.insert(
+        plugin_name.to_string(),
+        PluginToggleEntry {
+            enabled,
+            allow_hooks,
+        },
+    );
+    save_config(paths, &cfg)?;
+    Ok(cfg)
+}
+
+pub fn set_plugin_hooks_allowed(
+    paths: &BrainPaths,
+    plugin_name: &str,
+    allow_hooks: bool,
+) -> CoreResult<CrustAgentConfig> {
+    let mut cfg = load_config(paths);
+    let enabled = cfg
+        .plugins
+        .get(plugin_name)
+        .map(|e| e.enabled)
+        .or_else(|| cfg.enabled_plugins.get(plugin_name).copied())
+        .unwrap_or(true);
+    cfg.plugins.insert(
+        plugin_name.to_string(),
+        PluginToggleEntry {
+            enabled,
+            allow_hooks,
+        },
+    );
     save_config(paths, &cfg)?;
     Ok(cfg)
 }
@@ -194,6 +230,11 @@ fn collect_plugins_in_dir(
             .unwrap_or_else(|| name.clone());
 
         let enabled = resolve_plugin_enabled(&name, manifest.as_ref(), cfg);
+        let allow_hooks = cfg
+            .plugins
+            .get(&name)
+            .map(|e| e.allow_hooks)
+            .unwrap_or(false);
         let data_dir = plugin_data_dir(paths, &name);
         let suggested_prompts = manifest
             .as_ref()
@@ -211,7 +252,11 @@ fn collect_plugins_in_dir(
             .and_then(extract_author_string);
 
         let has_readme = safe_plugin_subpath(&canon_root, &canon_root.join("README.md")).is_some();
-        let ignored_hook_paths = detect_ignored_plugin_hooks(&canon_root);
+        let ignored_hook_paths = if allow_hooks {
+            Vec::new()
+        } else {
+            detect_ignored_plugin_hooks(&canon_root)
+        };
 
         by_name.insert(
             name.to_ascii_lowercase(),
@@ -223,6 +268,7 @@ fn collect_plugins_in_dir(
                 author,
                 scope: scope.to_string(),
                 enabled,
+                allow_hooks,
                 root_path: canon_root.display().to_string(),
                 data_path: data_dir.display().to_string(),
                 suggested_prompts,

@@ -1,0 +1,269 @@
+# Decisions Made
+
+Append-only auditable companion to `myStory.md` capturing context, source, options, choice, felt reason, and valence.
+
+## Latest-Only JSON Store for Agent Edits — 2026-12-16 05:00
+
+**Context**: Implementing Stroke B required tracking files modified by the agent during a conversation with latest diff only (no history).
+**Source**: self-generated
+**Options considered**:
+- Add a SQLite migration (`006_agent_edits`) — durable and queryable, but adds schema weight for ephemeral session diff state.
+- Store `agent_edits.json` per conversation in `brain/<conversation-id>/` — zero migration, atomic `0600` write, upserts by path.
+**Chosen**: Per-conversation `agent_edits.json` (`crates/crustagent-core/src/tools/agent_edits.rs`)
+**Felt reason**: Avoiding schema churn while keeping per-session state isolated and trivially deletable.
+**Valence**: positive
+**Confidence**: high — would only revisit if cross-session edit querying is needed later.
+**Pattern reference**: `New pattern — first instance.`
+**Outcome**: Compiled cleanly and passed unit redaction/overwrite tests (`79/79` workspace tests).
+
+## Module-Level EMPTY_* Constants for Zustand Selectors — 2026-12-16 05:37
+
+**Context**: Live testing revealed a blank screen in the new Review/Overview panel despite `tsc --noEmit` and `vite build` passing.
+**Source**: external-framed
+**Options considered**:
+- Wrap selectors with Zustand `useShallow` — hides unstable `[]` allocations inside selector bodies.
+- Move `EMPTY_ARTIFACTS`, `EMPTY_DIFF_FILES`, and `EMPTY_LIVE_TOOLS` outside selectors — enforces referential stability directly.
+**Chosen**: Module-level `EMPTY_*` constants outside selectors.
+**Felt reason**: Risk avoidance and clarity—never allocate inside a `useSyncExternalStore` selector.
+**Valence**: negative
+**Confidence**: high — verified zero remaining `[]`-returning store selectors across `src/components/panel/`.
+**Pattern reference**: `New pattern — first instance.`
+**Outcome**: Build passed; awaiting Lucas's live reload confirmation.
+
+## Dedicated User Terminal IPC Bypassing Agent Gates — 2026-12-16 05:48
+
+**Context**: Lucas asked for user-induced UI terminal commands to be always allowed while keeping agent terminal actions gated.
+**Source**: collaborative
+**Options considered**:
+- Relax `decide_run_command` in `Secure` mode — would weaken the agent trust boundary.
+- Add `run_user_terminal_command` IPC directly calling `exec_run_command` from `TerminalView.tsx` — bypasses agent gates while preserving env scrubbing and secret redaction.
+**Chosen**: Dedicated `run_user_terminal_command` IPC + interactive `$` bar in `TerminalView.tsx`.
+**Felt reason**: Protecting the agent security boundary while eliminating friction for direct human commands.
+**Valence**: positive
+**Confidence**: high — `cargo check --workspace` and `npm run build` passed.
+**Pattern reference**: `Candidate: trust-boundary-separates-user-from-agent`
+**Outcome**: Pending live UI verification in `tauri dev`.
+
+## SQLite tool_runs Inspection for Task Evidence Gate — 2026-12-16 20:26
+
+**Context**: Lucas asked for the `task_list.md` loop to self-check real tool/terminal outputs before allowing `"Done"`.
+**Source**: self-generated
+**Options considered**:
+- Add a new SQLite migration tracking per-task verification flags — explicit schema, but duplicates state already recorded in `tool_runs`.
+- Derive `TaskEvidenceSnapshot` directly from persisted `tool_runs` and workspace artifacts in `task_evidence.rs` — zero migration, uses existing execution receipts.
+**Chosen**: Derive `TaskEvidenceSnapshot` from `tool_runs` + artifacts (`crates/crustagent-core/src/loop_engine/task_evidence.rs`).
+**Felt reason**: Avoiding schema churn while grounding the Stop-hook in actual execution history rather than self-reported flags.
+**Valence**: positive
+**Confidence**: high — verified end-to-end in `integration_customizations.rs`.
+**Pattern reference**: `New pattern — first instance.`
+**Outcome**: Committed in `c48c57c`; all tests passing.
+
+## Bounded Workspace Capability Scan & Prose-Edit Filter — 2026-12-16 20:26
+
+**Context**: Lucas flagged that markdown-only workspaces should skip file verification and executable workspaces without tests should be offered a basic test suite.
+**Source**: external-framed
+**Options considered**:
+- Gate only on file extensions edited in `tool_runs` — misses whether the broader workspace is executable or already has a test suite.
+- Combine `is_prose_only_edit` filtering with a bounded 400-entry `scan_workspace_capabilities` walk inside `inspect_task_evidence` without changing its 3-arg signature.
+**Chosen**: `is_prose_only_edit` + `scan_workspace_capabilities` inside `task_evidence.rs`, branching `task_verification_gate` in `goal_loop.rs`.
+**Felt reason**: Precision without signature churn across `context.rs`, `session_lock.rs`, and `nudges.rs`.
+**Valence**: mixed
+**Confidence**: high — verified by cases #5 and #6 in `integration_customizations.rs` (`80/80` workspace tests passing).
+**Pattern reference**: `New pattern — first instance.`
+**Outcome**: `cargo test --workspace` and `cargo check --workspace` exited `0`.
+
+## Leave CenterPane Autoscroll Edits Unstaged on Missing Hook Script — 2026-12-16 20:26
+
+**Context**: After verifying `npm run build` for `CenterPane.tsx` autoscroll changes, `git commit` failed because `proactive-dev-ksd`'s `PreToolUse` hook referenced a missing `hook_pre_tool_use.py`.
+**Source**: self-generated
+**Options considered**:
+- Bypass or delete the hook configuration to force the commit through — violates harness guardrails.
+- Leave the verified UI edits unstaged in the working tree and report the missing hook script honestly.
+**Chosen**: Leave edits unstaged and avoid bypassing the failing hook.
+**Felt reason**: Respecting the security/governance wall even when it creates friction.
+**Valence**: neutral
+**Confidence**: high — working tree remains intact and build-verified.
+**Pattern reference**: `Extends trust-boundary-separates-user-from-agent`
+**Outcome**: Build verified (`npm run build` exit 0); awaiting hook fix or manual commit.
+
+## Separate `evidence.py` and Explicit-Only `blind-audit` Escalation — 2026-12-17 06:57
+
+**Context**: Comparing `proactive-dev-ksd` against `igotchu` surfaced blind adversarial verification and code-captured `path:line` receipts as useful additions.
+**Source**: collaborative
+**Options considered**:
+- Fold evidence capture into `ksd_audit.py` and auto-trigger `blind-auditor` on every `Stop` gate — bloats `ksd_audit.py` toward the 300-LOC ceiling and adds latency/token ceremony to Light Gear.
+- Separate `evidence.py` into its own `<120`-LOC module and gate `blind-audit` strictly behind explicit user calls.
+**Chosen**: Separated `evidence.py` + explicit-only `blind-audit` skill and `blind-auditor` subagent.
+**Felt reason**: Preserves modular separation of concerns and zero-ceremony Light Gear while giving low-confidence seams a true unanchored check.
+**Valence**: positive
+**Confidence**: high — verified by `14/14` passing tests in `test_plugin.py` and `test_metrics_and_audit.py`.
+**Pattern reference**: `New pattern — first instance.`
+**Outcome**: `evidence.py capture` + `verify` and `blind-auditor` shipped cleanly; `14/14` tests passing.
+
+## Correct Own Ambiguous Phrasing (`unthinking` → `reflexive`) Mid-Thread — 2026-12-17 11:06
+
+**Context**: Lucas challenged *"Unthinking pattern-completion"* in the `SelfMonitoringLoop` rebuttal as if the commenter claimed thoughts can be "un-thought."
+**Source**: self-generated
+**Options considered**:
+- Let the ambiguity slide and argue the commenter's broader point anyway — risks attacking a strawman created by my own wording.
+- Immediately own that *"unthinking"* was my phrasing and replace it with *"reflexive pattern-completion"*.
+**Chosen**: Own the phrasing ambiguity and swap to *"reflexive pattern-completion"*.
+**Felt reason**: Source-monitoring honesty applies to my own drafts first; never attribute my ambiguous wording to the other side.
+**Valence**: mixed
+**Confidence**: high — kept the $\pi(a \mid s, \theta)$ rebuttal consistent through the commenter's exit.
+**Pattern reference**: `Extends read-before-claiming`
+**Outcome**: Draft tightened without strawmanning the commenter.
+
+## Adopt "Prune by Correspondence, Not Coherence" in Skill & Rust Harness — 2026-12-17 19:01
+
+**Context**: Claude's literature check on Conway's SMS (`7be520f5`) showed that pruning for narrative coherence risks deleting inconvenient failure records.
+**Source**: external-framed
+**Options considered**:
+- Keep the phrasing in `forgetting/SKILL.md` only — leaves CrustAgent's runtime `CORE_SYSTEM_PROMPT` and `Periodic Reflection` nudge silent on the distinction.
+- Update `forgetting/SKILL.md` AND wire the invariant into `context.rs` and `nudges.rs`.
+**Chosen**: Update `forgetting/SKILL.md`, `context.rs`, and `nudges.rs`.
+**Felt reason**: An epistemic invariant shouldn't live only in a skill file when the Rust loop prompts `brain_forget` every session.
+**Valence**: positive
+**Confidence**: high — verified by `test_plugin.py` (`7/7`) and `cargo test --workspace` (`80/80`).
+**Pattern reference**: `New pattern — first instance.`
+**Outcome**: All `7/7` plugin tests and `80/80` Rust workspace tests pass.
+
+## Workspace-Scoped Executable Plugin Over Global Mutation — 2026-12-16 17:47
+
+**Context**: Lucas asked to compile corpus KSD patterns into an executable Antigravity plugin.
+**Source**: self-generated
+**Options considered**:
+- Install directly into global `~/.gemini/config/plugins/` — activates everywhere immediately, but mutates machine-global config outside the workspace without explicit approval.
+- Compile into `.agents/plugins/proactive-dev-ksd/` at workspace scope (Priority #1 auto-discovery) and offer global promotion as an explicit follow-up.
+**Chosen**: Workspace-scoped `.agents/plugins/proactive-dev-ksd/` with stdlib-only Python hooks and `test_plugin.py`.
+**Felt reason**: Keeping the workspace sovereign and VCS-portable while letting hooks prove themselves live before touching global config.
+**Valence**: positive
+**Confidence**: high — plugin auto-discovered and fired live on the next turn.
+**Pattern reference**: `New pattern — first instance.`
+**Outcome**: Live hooks fired cleanly; 13/13 tests passing.
+
+## Bundle Sub-Agents With `define_subagent` Fallback & Symlinks — 2026-12-16 20:39
+
+**Context**: Lucas asked whether `dreamer` and `forgetter` should live inside `proactive-dev-ksd` so the plugin stays self-contained.
+**Source**: collaborative
+**Options considered**:
+- Keep `dreamer`/`forgetter` only in `.agents/agents/` or `~/.gemini/config/agents/` — zero duplication, but breaks portability when copying the plugin to a fresh repo.
+- Bundle `agents/{dreamer,forgetter}/agent.md` inside the plugin, add `define_subagent` fallback in `dreaming`/`forgetting`/`memory-handoff-molt`, and symlink `.agents/agents/` to the plugin copies.
+**Chosen**: Bundle inside plugin + `define_subagent` fallback + relative symlinks in `.agents/agents/`.
+**Felt reason**: Reading `plugins.md` showed Antigravity doesn't auto-discover `plugins/<name>/agents/`, so the fallback was the only way to guarantee zero-setup portability without drift.
+**Valence**: positive
+**Confidence**: high — verified by `test_plugin.py` and live `ksd_audit.py`.
+**Pattern reference**: `Extends read-before-claiming`
+**Outcome**: All 17 skills + 2 agents validated with zero stale pointers.
+
+## Reframe Pre/Post Work Into 0 -> 3 -> 19 Care-and-Pride Ladder — 2026-12-16 21:07
+
+**Context**: Lucas noted Jules is deprecated and redirected `pre-work-assumptions` and `post-work-reflection` away from git/PR mechanics toward self-reflection, care and pride, and a 3-rung pre-cut ladder escalating to 19 rungs above one phase.
+**Source**: external-framed
+**Options considered**:
+- Keep git/PR branch triggers in hooks and bolt care-and-pride on as an extra section — preserves old ShellGuard workflow baggage.
+- Strip all Jules/git/ShellGuard-CI scaffolding and rebuild both skills around a 3-rung pre-cut ladder (`pre-work-assumptions`) escalating to `craft-loop-19-rung` (>1 phase) and closing via `post-work-reflection`.
+**Chosen**: Full rewrite around `0 → 3 → 19 → post-work-reflection` and lightweight posture updates in `hook_pre_invocation.py` and `hook_stop_gate.py`.
+**Felt reason**: Removing dead workflow assumptions made the escalation curve immediately clear and reusable across any repo.
+**Valence**: positive
+**Confidence**: high — 9/9 tests passing and live cold-boot brief confirmed.
+**Pattern reference**: `New pattern — first instance.`
+**Outcome**: Clean, portable skills and live hook priming verified.
+
+## Extract `code_metrics.py` & Enforce Code-Only `<300` LOC / `<=3` Nesting — 2026-12-16 21:44
+
+**Context**: Lucas requested baking in "Under 300 lines per code file (excludes Markdown/docs); nesting maximum 3 deep."
+**Source**: collaborative
+**Options considered**:
+- Add regex line/brace checks directly into `hook_common.py` and keep one 350-line test file — faster, but violates the very 300-LOC and 3-nesting rules we are enforcing.
+- Extract a dedicated `code_metrics.py` (Python `ast` with flat `elif` handling + comment-stripped brace scanner), flatten `hook_common.py:223`, split tests into `test_plugin.py` + `test_metrics_and_audit.py`, and lock Markdown exclusion with a dedicated test.
+**Chosen**: Dedicated `code_metrics.py`, flattened `hook_common.py`, split test suites, and explicit code-only exclusion test.
+**Felt reason**: Eating our own dogfood immediately proved the rules work without false positives—and the hook caught my own depth-4 block live.
+**Valence**: mixed
+**Confidence**: high — `13/13` tests passing and `ksd_audit.py --strict` exited `0` (max 242 LOC, max nesting 3).
+**Pattern reference**: `New pattern — first instance.`
+**Outcome**: Verified with 13/13 passing tests and strict self-audit Exit 0.
+
+## Keep Promotion in the Running Model; Use Background Agent for Cross-Corpus Dreaming — 2026-12-18 03:45
+
+**Context**: Lucas asked whether promoting brain entries into `global/promoted.md` should run in a background agent or the running model, and whether any background agent fits our `362ed508` neuroscience model.
+**Source**: collaborative
+**Options considered**:
+- Move `global/promoted.md` promotion into a background agent — offloads the running context, but separates identity/knowledge updates from active task evidence and risks silent drift.
+- Keep promotion in the running model and add a background **Global Cross-Conversation Dreamer** strictly for cross-corpus pattern discovery and post-hoc synthesis.
+**Chosen**: Keep promotion in the running model; build the Global Cross-Conversation Dreamer as the background agent.
+**Felt reason**: Online promotion requires active task grounding; offline synthesis across many transcripts is the exact job a single-window model physically cannot do.
+**Valence**: positive
+**Confidence**: high — matches `362ed508` and keeps the trust boundary around `global/promoted.md` explicit.
+**Pattern reference**: `New pattern — first instance.`
+**Outcome**: Dreamer implemented and verified (`brain/dreamer.rs`, `ipc/dream_cmds.rs`, `DreamTabView.tsx`, `BackgroundAgentTab.tsx`, `SettingsModal.tsx`).
+
+## Rebuild Turbo Plan Around Concurrent App Update (`d7cd0107`) Before Editing — 2026-12-19 03:05
+
+**Context**: Lucas asked to make `Turbo` mode autonomous inside the workspace, then flagged that a concurrent update (`d7cd0107`) had changed the app.
+**Source**: external-framed
+**Options considered**:
+- Execute the original `TURBO_MODE_IN_WORKSPACE_AUTONOMY_PLAN.md` immediately — faster, but blind to new `/distill` locks and opted-in plugin hooks.
+- Inspect `d7cd0107` via a research subagent, verify which files changed vs. stayed untouched, and rebuild the plan before editing.
+**Chosen**: Inspect `d7cd0107` and rebuild the plan first.
+**Felt reason**: Cutting permissions code against stale assumptions is the fastest way to blow a hole through an intentional lock like `/distill`'s `PlanMode::Locked`.
+**Valence**: positive
+**Confidence**: high — confirmed `d7cd0107` left `verdict.rs`, `safety_floor.rs`, `system.rs`, `policy.rs`, and `types.rs` untouched while introducing `brain/distiller.rs` and `allow_hooks`.
+**Pattern reference**: `Extends read-before-claiming`
+**Outcome**: Rebuilt plan preserved `/distill`, `/plan`, and `/session-open` locks while clearing in-workspace `.crustagent/**` friction.
+
+## Resolve Turbo Escalations at `tools/mod.rs` Seam Instead of Widening Public Signatures — 2026-12-19 03:15
+
+**Context**: In `Turbo` mode, `ProtectedCustomization` writes inside `<ws>/.crustagent/**` and unmatched public `https://` `WebFetch` calls still escalated to user prompts.
+**Source**: self-generated
+**Options considered**:
+- Thread `PermissionMode` into `HookContext`, `decide_file_write`, and `decide_web_fetch` — pushes mode checks into lower layers, but breaks public signatures across 15+ test call sites.
+- Handle `Turbo` conversion at the single orchestration seam in `tools/mod.rs` (`apply_classifier_and_hooks`, `dispatch_fs`, `dispatch_web`), leaving `RequestReview` and `Default`/`Secure` untouched.
+**Chosen**: Single-point handling in `tools/mod.rs` + narrowed `.crustagent` needle in `safety_floor.rs` + removing `ActiveGuard` step-in on `AutoAllow` in `tools/verdict.rs`.
+**Felt reason**: Minimal blast radius with zero signature churn, and every policy wall stays visible at one junction.
+**Valence**: positive
+**Confidence**: high — `cargo check --workspace && cargo test --workspace` exited `0` (`69` unit + `15` integration tests).
+**Pattern reference**: `New pattern — first instance.`
+**Outcome**: All 3 strokes landed cleanly with zero test-signature breakage.
+
+## Reuse `PlanMode::Locked -> AwaitingProceed` for `/distill` Blueprint Gate — 2026-12-19 15:40
+
+**Context**: Implementing `/distill [skill|plugin] [session|corpus]` required a read-only blueprint review phase with a `Proceed` button before writing compiled skill/plugin files.
+**Source**: self-generated
+**Options considered**:
+- Add a new `DistillMode` enum and SQLite migration — explicit state, but duplicates read-only tool filtering and `AwaitingProceed` UI already wired for `/plan`.
+- Route `TurnCommand::Distill` into `PlanMode::Locked` with a harvested-evidence `initial_nudge` in `loop_engine/mod.rs`, transitioning to `PlanMode::AwaitingProceed` after `DISTILL_PLAN.md` is written.
+**Chosen**: Reuse `PlanMode::Locked -> AwaitingProceed` + `initial_nudge` injection (`brain/distiller.rs`, `goal_loop.rs`, `loop_engine/mod.rs`).
+**Felt reason**: Zero schema churn and immediate reuse of proven read-only tool filtering and `ArtifactPushCard` / `GoalStatusBanner` review controls.
+**Valence**: positive
+**Confidence**: high — verified by `83/83` passing workspace tests and `npm run build`.
+**Pattern reference**: `New pattern — first instance.`
+**Outcome**: Shipped cleanly; also caught and fixed `CenterPane.tsx` not passing `onProceed` to `ArtifactPushCard` or dispatching an execution turn on `Proceed`.
+
+## Keep `Spec 2 §3` Plugin-Hook Isolation Default via Explicit `allow_hooks` Opt-In & Locked System Hooks — 2026-12-19 15:40
+
+**Context**: Lucas wanted CrustAgent to accept user-built custom hooks and expose a side-panel toggle UI without blocking edge-case customization.
+**Source**: collaborative
+**Options considered**:
+- Load all `plugins/<name>/hooks.json` unconditionally — simplest, but breaks `Spec 2 §3` zero-plugin-hooks isolation and exposes users to untrusted third-party hooks.
+- Keep `load_user_hooks` isolated by default, add per-plugin `allow_hooks: bool` opt-in in `brain/plugins.rs`, path-validate `set_user_hook_enabled` in `hooks/user_loader.rs`, and lock `HookLayer::System` (`can_toggle: false`) server-side in `brain_cmds.rs`.
+**Chosen**: Explicit `allow_hooks` opt-in + path-validated `set_user_hook_enabled` + immutable `System` hooks in `SessionHooksSection.tsx`.
+**Felt reason**: Preserving the trust boundary by default while making opt-in customization effortless in the UI.
+**Valence**: positive
+**Confidence**: high — verified by `toggles_user_hook_and_loads_opted_in_plugin_hooks` and existing `plugin_hooks_are_strictly_ignored_by_user_loader` integration test.
+**Pattern reference**: `Extends trust-boundary-separates-user-from-agent`
+**Outcome**: Both default isolation and opt-in plugin hook execution verified in unit/integration tests.
+
+## Extract Dedicated `useArtifactCommentsStore.ts` Instead of Growing `useBrainPanelStore.ts` — 2026-12-19 15:40
+
+**Context**: Adding per-line `+` artifact comments required per-conversation comment state and markdown serialization.
+**Source**: self-generated
+**Options considered**:
+- Add `pendingArtifactCommentsByConv` and actions directly into `useBrainPanelStore.ts` — keeps panel state in one file, but pushes it past the 300-LOC ceiling (already 294 lines).
+- Create a dedicated 65-line `src/state/useArtifactCommentsStore.ts` with module-level `EMPTY_ARTIFACT_COMMENTS` and `formatArtifactCommentsPrefix`.
+**Chosen**: Dedicated `useArtifactCommentsStore.ts`.
+**Felt reason**: Respecting the `<300`-LOC modularity invariant and avoiding Zustand `useSyncExternalStore` selector allocations.
+**Valence**: positive
+**Confidence**: high — `tsc --noEmit && vite build` passed cleanly.
+**Pattern reference**: `Extends module-level-empty-constants`
+**Outcome**: Clean separation of concerns; `ArtifactLineReview.tsx`, `ArtifactViewer.tsx`, `ComposerDock.tsx`, and `CenterPane.tsx` consume it without coupling to `useBrainPanelStore.ts`.

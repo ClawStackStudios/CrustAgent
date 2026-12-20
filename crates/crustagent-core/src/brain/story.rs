@@ -1,11 +1,9 @@
-use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex as StdMutex};
+use std::sync::Arc;
 
 use chrono::Utc;
 use rusqlite::params;
-use tokio::sync::Mutex as AsyncMutex;
 use uuid::Uuid;
 
 use crate::brain::db::BrainDb;
@@ -13,50 +11,11 @@ use crate::brain::story_markdown::{
     pack_entries_for_prompt, parse_marked_entries, render_markdown, sanitize_entry_text,
     sha256_hex,
 };
+pub use crate::brain::story_markdown::{BrainLockRegistry, BrainTarget, ReflectUpdate};
 use crate::brain::types::{BrainEntryRecord, BrainEntryStatus, BrainTier};
 use crate::brain::{ensure_real_dir, write_file_0600, BrainPaths};
 use crate::error::{CoreError, CoreResult};
 use crate::security::redactor::Redactor;
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum BrainTarget {
-    GlobalPromoted,
-    ProjectStory(String),
-}
-
-impl BrainTarget {
-    pub fn key(&self) -> String {
-        match self {
-            Self::GlobalPromoted => "global:promoted".to_string(),
-            Self::ProjectStory(ws) => format!("project:{ws}"),
-        }
-    }
-}
-
-#[derive(Clone, Default)]
-pub struct BrainLockRegistry {
-    locks: Arc<StdMutex<HashMap<BrainTarget, Arc<AsyncMutex<()>>>>>,
-}
-
-impl BrainLockRegistry {
-    pub fn lock_for(&self, target: &BrainTarget) -> Arc<AsyncMutex<()>> {
-        let mut map = self
-            .locks
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        map.entry(target.clone())
-            .or_insert_with(|| Arc::new(AsyncMutex::new(())))
-            .clone()
-    }
-}
-
-#[derive(Debug, Clone)]
-pub struct ReflectUpdate {
-    pub id: String,
-    pub summary: Option<String>,
-    pub content: Option<String>,
-    pub status: Option<BrainEntryStatus>,
-}
 
 #[derive(Clone)]
 pub struct BrainService {

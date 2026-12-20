@@ -31,10 +31,11 @@ pub fn is_reconstruction_tool(name: &str) -> bool {
 
 fn is_plan_allowed_tool(name: &str) -> bool {
     is_reconstruction_tool(name)
-        || is_brain_tool(name)
         || matches!(
             name,
-            "view_file"
+            "story_append"
+                | "story_update_sections"
+                | "view_file"
                 | "list_dir"
                 | "find_files"
                 | "grep_search"

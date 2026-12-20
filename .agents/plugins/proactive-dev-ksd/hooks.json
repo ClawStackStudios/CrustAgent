@@ -1,0 +1,52 @@
+{
+  "ksd-situational-boot": {
+    "enabled": true,
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "python3 ./scripts/hook_pre_invocation.py",
+        "timeout": 10
+      }
+    ]
+  },
+  "ksd-mechanical-guard": {
+    "enabled": true,
+    "PreToolUse": [
+      {
+        "matcher": "write_to_file|replace_file_content|multi_replace_file_content|run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ./scripts/hook_pre_tool_use.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
+  "ksd-friction-and-delta-tracker": {
+    "enabled": true,
+    "PostToolUse": [
+      {
+        "matcher": "write_to_file|replace_file_content|multi_replace_file_content|run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ./scripts/hook_post_tool_use.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
+  "ksd-post-edit-verification-gate": {
+    "enabled": true,
+    "Stop": [
+      {
+        "type": "command",
+        "command": "python3 ./scripts/hook_stop_gate.py",
+        "timeout": 10
+      }
+    ]
+  }
+}

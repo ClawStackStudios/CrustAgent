@@ -91,25 +91,67 @@ where
         }
         GateVerdict::Prompt(mut spec) => {
             if ctx.classifier_mode == crate::brain::types::ClassifierMode::Auto {
-                let (risk, summary, suggested) = crate::gate::classifier::analyze_ambiguous(
-                    ctx.classifier_mode,
-                    ctx.classifier_model_id,
-                    Some(ctx.llm.as_ref()),
-                    &spec.tool_name,
-                    &spec.target_display,
-                    ctx.cancel.clone(),
-                )
-                .await;
-                if !summary.is_empty() {
-                    spec.reason_detail = format!("[Risk: {risk:?}] {summary} — {}", spec.reason_detail);
-                }
-                if spec.suggested_prefix.is_none() && spec.allow_prefix_option {
-                    spec.suggested_prefix = suggested;
+                if ctx.classifier_auto_behavior == crate::gate::classifier::ClassifierAutoBehavior::ActiveGuard
+                    && ctx.permission_mode == crate::brain::types::PermissionMode::Secure
+                    && spec.reason == crate::gate::policy::GateReason::SecureCommand
+                {
+                    let assess = crate::gate::classifier::evaluate_with_active_guard(
+                        ctx.classifier_mode,
+                        ctx.classifier_auto_behavior,
+                        ctx.classifier_model_id,
+                        Some(ctx.llm.as_ref()),
+                        ctx.classifier_policy_prompt,
+                        &spec.tool_name,
+                        &spec.target_display,
+                        ctx.cancel.clone(),
+                    )
+                    .await;
+                    if assess.allow {
+                        return Ok(("auto_allow_classifier".into(), None));
+                    }
+                    if !assess.summary.is_empty() {
+                        spec.reason_detail = format!("[Risk: {:?}] {} — {}", assess.risk, assess.summary, spec.reason_detail);
+                    }
+                    if spec.suggested_prefix.is_none() && spec.allow_prefix_option {
+                        spec.suggested_prefix = assess.suggested_rule;
+                    }
+                } else {
+                    let (risk, summary, suggested) = crate::gate::classifier::analyze_ambiguous(
+                        ctx.classifier_mode,
+                        ctx.classifier_model_id,
+                        Some(ctx.llm.as_ref()),
+                        &spec.tool_name,
+                        &spec.target_display,
+                        ctx.cancel.clone(),
+                    )
+                    .await;
+                    if !summary.is_empty() {
+                        spec.reason_detail = format!("[Risk: {risk:?}] {summary} — {}", spec.reason_detail);
+                    }
+                    if spec.suggested_prefix.is_none() && spec.allow_prefix_option {
+                        spec.suggested_prefix = suggested;
+                    }
                 }
             }
-            let action_desc = raw_command
-                .clone()
-                .unwrap_or_else(|| format!("{} ({})", spec.tool_name, spec.target_display));
+            prompt_user_gate(ctx, spec, raw_command, on_gate_request, on_gate_resolved).await
+        }
+    }
+}
+
+async fn prompt_user_gate<FG, FGR>(
+    ctx: &ToolContext<'_>,
+    spec: crate::gate::policy::GatePromptSpec,
+    raw_command: Option<String>,
+    on_gate_request: FG,
+    on_gate_resolved: FGR,
+) -> CoreResult<(String, Option<ToolExecResult>)>
+where
+    FG: FnOnce(&PendingGateSnapshot),
+    FGR: FnOnce(&str, &GateDecision, Option<&str>),
+{
+    let action_desc = raw_command
+        .clone()
+        .unwrap_or_else(|| format!("{} ({})", spec.tool_name, spec.target_display));
             let (gate_id, decision) = ctx
                 .gate
                 .request_approval(
@@ -161,8 +203,6 @@ where
                     Ok(denied_result("denied", format_user_declined_observation(&action_desc, reason.as_deref(), ctx.redactor)))
                 }
             }
-        }
-    }
 }
 
 pub fn redact_json(val: Value, redactor: &Redactor) -> Value {

@@ -5,13 +5,14 @@ use serde_json::Value;
 use tokio::sync::mpsc;
 
 use crate::brain::db::BrainDb;
+use crate::brain::distiller::{parse_distill_args, DistillArgs};
 use crate::brain::types::{ConversationRecord, GoalStatus, PlanMode, WorkspaceRecord};
 use crate::brain::BrainPaths;
 use crate::error::{CoreError, CoreResult};
 use crate::events::{EventSink, HarnessEvent};
 use crate::hooks::evaluate_lifecycle_event;
 use crate::hooks::types::{HookContext, HookDecision, HookEvent};
-use crate::hooks::user_loader::load_user_hooks;
+use crate::hooks::user_loader::load_all_runtime_hooks;
 use crate::loop_engine::context::EphemeralNudge;
 use crate::loop_engine::session_lock::evaluate_reconstruction_stop_hook;
 use crate::loop_engine::ActiveTurnState;
@@ -28,6 +29,8 @@ pub enum TurnCommand {
     Normal,
     CancelGoal,
     Compact { focus_note: Option<String> },
+    Dream,
+    Distill(DistillArgs),
 }
 
 #[derive(Debug, Clone)]
@@ -124,6 +127,9 @@ pub fn prepare_goal_and_plan_turn(
             let updated = cancel_goal_state(db, sink, &conv_id)?;
             return Ok((updated, TurnCommand::CancelGoal));
         }
+        if cmd.eq_ignore_ascii_case("dream") {
+            return Ok((conv, TurnCommand::Dream));
+        }
         if cmd.eq_ignore_ascii_case("compact") {
             return Ok((
                 conv,
@@ -143,6 +149,11 @@ pub fn prepare_goal_and_plan_turn(
             conv = db.set_plan_mode(&conv_id, PlanMode::Locked)?;
             emit_plan_mode(sink, &conv_id, PlanMode::Locked);
             return Ok((conv, TurnCommand::Normal));
+        }
+        if cmd.eq_ignore_ascii_case("distill") {
+            conv = db.set_plan_mode(&conv_id, PlanMode::Locked)?;
+            emit_plan_mode(sink, &conv_id, PlanMode::Locked);
+            return Ok((conv, TurnCommand::Distill(parse_distill_args(arg_rest))));
         }
     }
 
@@ -182,7 +193,7 @@ pub fn build_goal_plan_nudge(
             names: vec!["Active Goal Contract".into()],
             kind: "goal_contract".into(),
             prompt: format!(
-                "<ADDITIONAL_METADATA>\n/goal active (continuation {}/{}, elapsed {}): {}\nVerify every deliverable against real files, tests, or build output. Only emit `{}` when 100% verified, or `{}` if the user asked to stop.\n</ADDITIONAL_METADATA>",
+                "<ADDITIONAL_METADATA>\n/goal active (continuation {}/{}, elapsed {}): {}\nVerify every deliverable against real files, tests, or build output on the same causal arc. Never reframe partial passes or unverified claims as complete. Only emit `{}` when 100% verified, or `{}` if the user asked to stop.\n</ADDITIONAL_METADATA>",
                 conv.goal_continuations,
                 max_continuations,
                 elapsed,
@@ -233,7 +244,7 @@ pub async fn evaluate_stop_precedence(
     }
 
     if !is_wrap_up {
-        let user_hooks = load_user_hooks(&paths.crustagent_home(), boundary.workspace_root());
+        let user_hooks = load_all_runtime_hooks(paths, boundary.workspace_root());
         if !user_hooks.is_empty() {
             let empty_args = serde_json::json!({});
             let ctx = HookContext {
@@ -273,32 +284,43 @@ pub async fn evaluate_stop_precedence(
 
     if !is_wrap_up && tool_calls.is_empty() && !text_acc.contains(GOAL_CANCELLED_SENTINEL) {
         if let Ok(ev) = crate::loop_engine::task_evidence::inspect_task_evidence(db, paths, &conv.id) {
-            if ev.has_task_list {
-                if *verification_strikes < 1 && ev.needs_post_edit_verification() {
-                    *verification_strikes += 1;
-                    let detail = ev
-                        .last_terminal_summary
-                        .as_deref()
-                        .map(|s| format!(" Latest terminal result: `{s}`."))
-                        .unwrap_or_default();
-                    return Ok(StopDecision::Continue(EphemeralNudge {
-                        names: vec!["Verification Self-Check".into()],
-                        kind: "task_verification_gate".into(),
-                        prompt: format!(
-                            "STOP INTERCEPTED (Verification Self-Check): You created `task_list.md` and modified workspace files, but there is no passing post-edit test or build run in your terminal history yet (or your last command failed).{detail} Run the relevant tests, build, or live check to verify your changes actually work before marking tasks `[x]` and writing `walkthrough.md`."
-                        ),
-                    }));
-                }
-                if *walkthrough_strikes < 1
-                    && (!ev.has_walkthrough || (ev.has_code_edits && !ev.walkthrough_after_last_edit))
-                {
-                    *walkthrough_strikes += 1;
-                    return Ok(StopDecision::Continue(EphemeralNudge {
-                        names: vec!["Paired Walkthrough Gate".into()],
-                        kind: "task_walkthrough_gate".into(),
-                        prompt: "STOP INTERCEPTED (Paired Walkthrough): You created `task_list.md` for this task, but have not written a post-edit `walkthrough.md` yet. Finalize completed items (`[x]`) in `task_list.md` and write `walkthrough.md` (`artifact_kind='walkthrough'`, `push_to_user=true`) summarizing what changed and citing exact verification commands and outputs.".into(),
-                    }));
-                }
+            if *verification_strikes < 1 && ev.needs_post_edit_verification() {
+                *verification_strikes += 1;
+                let detail = ev
+                    .last_terminal_summary
+                    .as_deref()
+                    .map(|s| format!(" Latest terminal result: `{s}`."))
+                    .unwrap_or_default();
+                let finalize = if ev.has_task_list {
+                    " before marking tasks `[x]` and writing `walkthrough.md`"
+                } else {
+                    ""
+                };
+                let prompt = if ev.workspace_has_test_suite {
+                    format!(
+                        "STOP INTERCEPTED (Verification Self-Check): You modified executable workspace files, but there is no passing post-edit test, lint, or build run in your terminal history yet (or your last command failed).{detail} Run the relevant tests, build, or live check to verify your changes actually work (with no silent fallbacks or swallowed errors){finalize}, or report any unverified surface honestly if no runner exists."
+                    )
+                } else {
+                    format!(
+                        "STOP INTERCEPTED (Verification Self-Check): You modified executable files in a workspace with no test suite yet.{detail} Verify your changes by running or building the code directly, and offer to build a basic test suite for the user{finalize}."
+                    )
+                };
+                return Ok(StopDecision::Continue(EphemeralNudge {
+                    names: vec!["Verification Self-Check".into()],
+                    kind: "task_verification_gate".into(),
+                    prompt,
+                }));
+            }
+            if ev.has_task_list
+                && *walkthrough_strikes < 1
+                && (!ev.has_walkthrough || (ev.has_code_edits && !ev.walkthrough_after_last_edit))
+            {
+                *walkthrough_strikes += 1;
+                return Ok(StopDecision::Continue(EphemeralNudge {
+                    names: vec!["Paired Walkthrough Gate".into()],
+                    kind: "task_walkthrough_gate".into(),
+                    prompt: "STOP INTERCEPTED (Paired Walkthrough): You created `task_list.md` for this task, but have not written a post-edit `walkthrough.md` yet. Finalize completed items (`[x]`) in `task_list.md` and write `walkthrough.md` (`artifact_kind='walkthrough'`, `push_to_user=true`) summarizing what changed and citing exact verification commands and outputs.".into(),
+                }));
             }
         }
     }

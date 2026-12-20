@@ -26,7 +26,7 @@ use crate::error::{CoreError, CoreResult};
 use crate::events::{EventSink, HarnessEvent};
 use crate::gate::GateCoordinator;
 use crate::hooks::types::{HookContext, HookEvent};
-use crate::hooks::user_loader::load_user_hooks;
+use crate::hooks::user_loader::load_all_runtime_hooks;
 use crate::hooks::evaluate_lifecycle_event;
 use crate::loop_engine::compaction::run_compaction;
 use crate::loop_engine::context::{assemble_chat_request_with_extras, EphemeralNudge};
@@ -128,6 +128,10 @@ impl LoopEngine {
 
     pub fn cancel_all(&self) { self.shutdown_token.cancel(); }
 
+    pub fn active_turn_count(&self) -> usize {
+        self.active_turns.lock().unwrap_or_else(|p| p.into_inner()).len()
+    }
+
     pub fn release_reconstruction_mode(&self, conversation_id: &str) -> CoreResult<ConversationRecord> {
         let updated = self.db.set_conversation_session_mode(conversation_id, SessionMode::Normal, None)?;
         self.sink.emit(HarnessEvent::SessionModeChanged {
@@ -193,6 +197,7 @@ impl LoopEngine {
             seq: state.next_seq(), model_id: model_id.to_string(), started_at: Utc::now().to_rfc3339(),
         });
 
+        let mut initial_nudge: Option<EphemeralNudge> = None;
         match turn_cmd {
             TurnCommand::CancelGoal => {
                 self.emit_completed(conversation_id, &state, "cancelled".into(), None, None);
@@ -207,11 +212,38 @@ impl LoopEngine {
                 self.emit_completed(conversation_id, &state, "completed".into(), None, None);
                 return Ok(user_msg.id);
             }
+            TurnCommand::Dream => {
+                let settings = self.db.load_app_settings()?;
+                let report = crate::brain::dreamer::run_dream_pass(
+                    &self.db, &self.paths, &*self.llm, &self.redactor, &settings, Some(&ws.id), state.cancel.clone(),
+                ).await?;
+                self.sink.emit(HarnessEvent::DreamReportReady { proposal_count: report.proposals.len() });
+                let summary = format!(
+                    "### Global Dreamer Complete\nScanned **{}** workspace(s) and **{}** session(s). Generated **{}** proposal(s) in the Brain → Dream tab.\n\n{}",
+                    report.workspaces_scanned, report.sessions_scanned, report.proposals.len(), report.dream_log
+                );
+                let msg = self.db.append_message(
+                    conversation_id, "assistant", &summary, None, None, None, None, None, None, "complete",
+                )?;
+                self.emit_completed(conversation_id, &state, "completed".into(), Some(msg.id), None);
+                return Ok(user_msg.id);
+            }
+            TurnCommand::Distill(args) => {
+                let evidence = match args.scope {
+                    crate::brain::distiller::DistillScope::Session => {
+                        crate::brain::distiller::harvest_session_evidence(&self.db, &self.paths, &ws, conversation_id)
+                    }
+                    crate::brain::distiller::DistillScope::Corpus => {
+                        crate::brain::distiller::harvest_corpus_evidence(&self.db, &self.paths, &ws)
+                    }
+                };
+                initial_nudge = Some(crate::brain::distiller::build_distill_nudge(&args, &evidence));
+            }
             TurnCommand::Normal => {}
         }
 
         match self.execute_react_steps(
-            &ws.id, conversation_id, model_id, context_limit, supports_tools, invoked_skill, &state,
+            &ws.id, conversation_id, model_id, context_limit, supports_tools, invoked_skill, initial_nudge, &state,
         ).await {
             Ok((status, final_msg_id, usage)) => {
                 self.emit_completed(conversation_id, &state, status, final_msg_id, usage);
@@ -259,13 +291,14 @@ impl LoopEngine {
     #[allow(clippy::too_many_arguments)]
     async fn execute_react_steps(
         &self, workspace_id: &str, conversation_id: &str, model_id: &str, context_limit: u64,
-        supports_tools: bool, mut invoked_skill: Option<LoadedSkill>, state: &Arc<ActiveTurnState>,
+        supports_tools: bool, mut invoked_skill: Option<LoadedSkill>, initial_nudge: Option<EphemeralNudge>,
+        state: &Arc<ActiveTurnState>,
     ) -> CoreResult<(String, Option<String>, Option<TokenUsage>)> {
         let mut invalid_arg_strikes = 0usize;
         let mut reconstruction_stop_strikes = 0usize;
         let mut verification_strikes = 0usize;
         let mut walkthrough_strikes = 0usize;
-        let mut pending_stop_nudge: Option<EphemeralNudge> = None;
+        let mut pending_stop_nudge: Option<EphemeralNudge> = initial_nudge;
         let (mut last_error_sig, mut error_strikes) = (None, 0usize);
         let mut last_usage: Option<TokenUsage> = None;
 
@@ -305,7 +338,7 @@ impl LoopEngine {
                 };
 
                 if step == 0 {
-                    let user_hooks = load_user_hooks(&self.paths.crustagent_home(), boundary.workspace_root());
+                    let user_hooks = load_all_runtime_hooks(&self.paths, boundary.workspace_root());
                     let empty_args = serde_json::json!({});
                     let mut hook_msgs = Vec::new();
                     for ev in if conv.turn_count <= 1 {
