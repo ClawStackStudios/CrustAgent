@@ -24,11 +24,16 @@ const TOTAL_CAP_BYTES: usize = HEAD_CAP_BYTES + TAIL_CAP_BYTES;
 pub struct ActiveTerminalRegistry {
     handles: Arc<Mutex<HashMap<String, CancellationToken>>>,
     tasks: crate::tools::task_registry::TaskRegistry,
+    shells: crate::tools::persistent_shell::PersistentShellRegistry,
 }
 
 impl ActiveTerminalRegistry {
     pub fn tasks(&self) -> &crate::tools::task_registry::TaskRegistry {
         &self.tasks
+    }
+
+    pub fn shells(&self) -> &crate::tools::persistent_shell::PersistentShellRegistry {
+        &self.shells
     }
 
     pub fn register(&self, command_id: String, cancel: CancellationToken) {
@@ -74,6 +79,7 @@ impl ActiveTerminalRegistry {
             tok.cancel();
         }
         self.tasks.kill_all();
+        self.shells.kill_all();
     }
 
     /// Number of running terminal commands still awaiting process-group reap.

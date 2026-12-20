@@ -6,6 +6,7 @@ pub mod fs_multi_replace;
 pub mod fs_read;
 pub mod fs_write;
 pub mod git_diff;
+pub mod persistent_shell;
 pub mod reconstruction_tools;
 pub mod schemas;
 pub mod task_registry;
@@ -368,16 +369,34 @@ where
         return Ok(deny_res);
     }
 
-    let output = crate::tools::task_runner::run_agent_command_tracked(
-        ctx,
-        command,
-        cwd_resolved.canonical,
-        args.get("timeout_secs").and_then(Value::as_u64),
-        args.get("wait_ms").and_then(Value::as_u64),
-        args.get("is_daemon").and_then(Value::as_bool).unwrap_or(false),
-        on_terminal_chunk,
-    )
-    .await?;
+    let run_persistent = args.get("run_persistent").and_then(Value::as_bool).unwrap_or(false);
+    let requested_tid = args.get("terminal_id").and_then(Value::as_str);
+    let output = if run_persistent || requested_tid.is_some() {
+        ctx.terminals
+            .shells()
+            .run_in_session(
+                ctx.conversation_id,
+                requested_tid,
+                command,
+                &cwd_resolved.canonical,
+                args.get("timeout_secs").and_then(Value::as_u64),
+                ctx.cancel.clone(),
+                &ctx.redactor,
+                on_terminal_chunk,
+            )
+            .await?
+    } else {
+        crate::tools::task_runner::run_agent_command_tracked(
+            ctx,
+            command,
+            cwd_resolved.canonical,
+            args.get("timeout_secs").and_then(Value::as_u64),
+            args.get("wait_ms").and_then(Value::as_u64),
+            args.get("is_daemon").and_then(Value::as_bool).unwrap_or(false),
+            on_terminal_chunk,
+        )
+        .await?
+    };
     let status = if output["cancelled"].as_bool() == Some(true) { "cancelled" } else { "succeeded" };
     Ok(ToolExecResult { output, gate_decision_label: gate_label, status: status.into(), denied: false, side_effect: None })
 }

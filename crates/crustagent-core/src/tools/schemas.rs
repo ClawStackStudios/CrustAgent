@@ -158,7 +158,9 @@ pub fn tool_schemas_for_mode(mode: SchemaMode) -> Vec<Value> {
                 "cwd": { "type": "string", "description": "Optional working directory (defaults to workspace root)." },
                 "timeout_secs": { "type": "integer", "description": "Timeout in seconds (default 120, max 600)." },
                 "wait_ms": { "type": "integer", "description": "Optional ms (0-10000) to wait synchronously before returning task_id while command continues running in background." },
-                "is_daemon": { "type": "boolean", "description": "Mark as a long-running daemon/dev server (no default exit expected)." }
+                "is_daemon": { "type": "boolean", "description": "Mark as a long-running daemon/dev server (no default exit expected)." },
+                "run_persistent": { "type": "boolean", "description": "Run inside a persistent shell session that preserves cwd and exported env vars across calls." },
+                "terminal_id": { "type": "string", "description": "Reuse an existing persistent shell session returned by a prior run_persistent call." }
             })).unwrap(),
             vec!["command"],
         ));
