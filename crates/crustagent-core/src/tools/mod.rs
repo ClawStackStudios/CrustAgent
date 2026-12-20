@@ -8,6 +8,7 @@ pub mod fs_write;
 pub mod git_diff;
 pub mod persistent_shell;
 pub mod reconstruction_tools;
+pub mod schedule;
 pub mod schemas;
 pub mod task_registry;
 pub mod task_runner;
@@ -495,6 +496,7 @@ async fn dispatch_misc_tool(ctx: &ToolContext<'_>, tool_name: &str, args: &Value
         }
         "ask_question" => Ok(ok_auto(crate::tools::ask_question::exec_ask_question(ctx, args).await?, None)),
         "manage_task" => Ok(ok_auto(crate::tools::task_runner::exec_manage_task(ctx, args)?, None)),
+        "schedule" => Ok(ok_auto(crate::tools::schedule::exec_schedule(ctx, args)?, None)),
         other => Err(CoreError::Validation(format!("unknown tool '{other}'"))),
     }
 }

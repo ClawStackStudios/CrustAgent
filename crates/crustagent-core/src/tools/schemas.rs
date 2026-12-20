@@ -184,6 +184,24 @@ pub fn tool_schemas_for_mode(mode: SchemaMode) -> Vec<Value> {
             vec!["action"],
         ));
 
+        schemas.push(fn_schema(
+            "schedule",
+            "List, create, pause, resume, or delete persistent recurring automations for this workspace.",
+            serde_json::from_value(json!({
+                "action": { "type": "string", "enum": ["list", "create", "pause", "resume", "delete"] },
+                "automation_id": { "type": "string", "description": "Required for pause, resume, delete." },
+                "name": { "type": "string", "description": "Short automation title (required for create)." },
+                "prompt": { "type": "string", "description": "Instructions to execute on each run (required for create)." },
+                "cadence": { "type": "string", "enum": ["hourly", "daily", "weekday", "weekly", "custom"] },
+                "time_hhmm": { "type": "string", "description": "24-hour local time HH:MM (default 09:00)." },
+                "cron_expr": { "type": "string", "description": "5-field cron expression when cadence='custom'." },
+                "conversation_mode": { "type": "string", "enum": ["same", "new"] },
+                "model_id": { "type": "string" },
+                "enabled": { "type": "boolean" }
+            })).unwrap(),
+            vec!["action"],
+        ));
+
     }
 
     if matches!(mode, SchemaMode::Normal | SchemaMode::PlanLocked) {

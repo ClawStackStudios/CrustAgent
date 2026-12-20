@@ -1,3 +1,4 @@
+pub mod automations;
 pub mod brain;
 pub mod error;
 pub mod events;

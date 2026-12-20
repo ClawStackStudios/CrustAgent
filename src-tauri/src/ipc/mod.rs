@@ -1,3 +1,4 @@
+pub mod automation_cmds;
 pub mod brain_cmds;
 pub mod chat_cmds;
 pub mod dream_cmds;
@@ -184,6 +185,21 @@ impl AppState {
             .flatten()
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default();
+
+        let models_for_sched = cached_models.clone();
+        automation_cmds::spawn_scheduler(
+            db.clone(),
+            loop_engine.clone(),
+            redactor.clone(),
+            shutdown_token.clone(),
+            move |model_id| {
+                models_for_sched
+                    .iter()
+                    .find(|m| m.id == model_id)
+                    .map(|m| (m.context_length, m.supports_tools))
+                    .unwrap_or((128_000, true))
+            },
+        );
 
         Ok(Self {
             paths,

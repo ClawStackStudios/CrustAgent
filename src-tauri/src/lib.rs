@@ -4,7 +4,7 @@ use tauri::{Manager, RunEvent};
 
 use crustagent_core::security::redactor::Redactor;
 
-use crate::ipc::{brain_cmds, chat_cmds, dream_cmds, settings_cmds, workspace_cmds, AppState};
+use crate::ipc::{automation_cmds, brain_cmds, chat_cmds, dream_cmds, settings_cmds, workspace_cmds, AppState};
 
 pub fn run() {
     // Install global secret redactor, redacted tracing subscriber, and redacted panic hook FIRST
@@ -90,6 +90,12 @@ pub fn run() {
             dream_cmds::get_latest_dream_report,
             dream_cmds::apply_dream_proposal,
             dream_cmds::dismiss_dream_proposal,
+            automation_cmds::list_automations,
+            automation_cmds::create_automation,
+            automation_cmds::toggle_automation,
+            automation_cmds::delete_automation,
+            automation_cmds::list_automation_runs,
+            automation_cmds::run_automation_now,
             settings_cmds::resolve_option4,
         ])
         .build(tauri::generate_context!())
