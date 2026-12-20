@@ -261,6 +261,25 @@ pub fn tool_schemas_for_mode(mode: SchemaMode) -> Vec<Value> {
             vec!["questions"],
         ));
 
+        schemas.push(fn_schema(
+            "update_steps",
+            "Show the user a live checklist of 1-12 ordered steps you are executing (send the full list each call; mark finished steps 'done' and active ones 'in_progress').",
+            serde_json::from_value(json!({
+                "steps": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "title": { "type": "string", "description": "Short imperative step label (2-6 words)." },
+                            "status": { "type": "string", "enum": ["pending", "in_progress", "done", "skipped", "failed"] }
+                        },
+                        "required": ["title", "status"]
+                    }
+                }
+            })).unwrap(),
+            vec!["steps"],
+        ));
+
         if mode == SchemaMode::Normal {
             schemas.push(fn_schema(
                 "brain_enter_reconstruction",

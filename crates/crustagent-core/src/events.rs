@@ -119,6 +119,12 @@ pub enum HarnessEvent {
         pty_id: String,
         exit_code: Option<i32>,
     },
+    StepsUpdated {
+        conversation_id: String,
+        turn_id: String,
+        seq: u64,
+        steps: Vec<crate::tools::steps::StepItem>,
+    },
     ClassifierAnalyzed {
         conversation_id: String,
         turn_id: String,

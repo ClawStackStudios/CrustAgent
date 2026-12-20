@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { dispatchPtyOutput, usePtyStore } from './usePtyStore';
 import { useQuestionsStore } from './useQuestionsStore';
+import { useStepsStore } from './useStepsStore';
 import { useTerminalTasksStore } from './useTerminalTasksStore';
 import { formatIpcError, ipc } from '../lib/ipc';
 import { StreamDeltaBuffer, type BufferedDeltas } from '../lib/streamBuffer';
@@ -396,6 +397,10 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
 
       case 'pty_exited':
         usePtyStore.getState().markExited(ev.pty_id);
+        break;
+
+      case 'steps_updated':
+        useStepsStore.getState().setSteps(ev.conversation_id, ev.steps);
         break;
 
       case 'nudge_injected':

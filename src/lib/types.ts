@@ -526,6 +526,7 @@ export type HarnessEvent =
   | { type: 'terminal_task_chunk'; task_id: string; chunk: string }
   | { type: 'pty_output'; pty_id: string; data_b64: string }
   | { type: 'pty_exited'; pty_id: string; exit_code: number | null }
+  | { type: 'steps_updated'; conversation_id: string; turn_id: string; seq: number; steps: import('../state/useStepsStore').StepItem[] }
   | { type: 'tool_call_finished'; conversation_id: string; turn_id: string; seq: number; tool_run_id: string; status: string; result_json: string; duration_ms: number }
   | { type: 'nudge_injected'; conversation_id: string; turn_id: string; seq: number; nudge_kind: string; nudge_names: string[]; summary: string }
   | { type: 'artifact_updated'; conversation_id: string; artifact: ArtifactRecord }
