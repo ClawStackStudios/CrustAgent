@@ -1,25 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { PanelRight, Plus, Terminal } from 'lucide-react';
+import { History, PanelRight, Plus, Terminal } from 'lucide-react';
 import { formatIpcError, ipc } from '../../lib/ipc';
 import { useChatStreamStore } from '../../state/useChatStreamStore';
 import { useTerminalTasksStore } from '../../state/useTerminalTasksStore';
 import { useWorkbenchStore } from '../../state/useWorkbenchStore';
 import { TerminalCanvas } from './terminal/TerminalCanvas';
-import {
-  TerminalHistoryList,
-  type HistoryCommandEntry,
-} from './terminal/TerminalHistoryList';
+import { TerminalHistoryList } from './terminal/TerminalHistoryList';
 import { TerminalSidebar, type TerminalSelection } from './terminal/TerminalSidebar';
-
-function safeJson(raw: string | null | undefined): Record<string, unknown> | null {
-  if (!raw) return null;
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
-  } catch {
-    return null;
-  }
-}
+import { useTerminalHistory } from './terminal/useTerminalHistory';
 
 export function TerminalView() {
   const activeWorkspaceId = useWorkbenchStore((s) => s.activeWorkspaceId);
@@ -35,7 +23,7 @@ export function TerminalView() {
 
   const [scope, setScope] = useState<'project' | 'conversation'>('project');
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [selection, setSelection] = useState<TerminalSelection>({ kind: 'history' });
+  const [selection, setSelection] = useState<TerminalSelection>({ kind: 'terminal' });
   const [killingId, setKillingId] = useState<string | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [cmdInput, setCmdInput] = useState('');
@@ -49,6 +37,15 @@ export function TerminalView() {
       .then((rows) => hydrateTasks(rows))
       .catch(() => {});
   }, [activeWorkspaceId, activeConvId, scope, hydrateTasks]);
+
+  const activeHistory = useTerminalHistory(
+    activeWorkspaceId,
+    scope,
+    selection.kind === 'history',
+    detail?.tool_runs,
+    liveTurn?.tools,
+    terminalOutputByToolRun,
+  );
 
   const scopedTasks = useMemo(() => {
     return Object.values(tasksById)
@@ -71,47 +68,12 @@ export function TerminalView() {
     [scopedTasks],
   );
 
-  // Agent-only audited command history from tool_runs (user commands are never persisted)
-  const historyEntries = useMemo<HistoryCommandEntry[]>(() => {
-    const byId = new Map<string, HistoryCommandEntry>();
-    for (const tr of detail?.tool_runs ?? []) {
-      if (tr.tool_name !== 'run_command') continue;
-      const args = safeJson(tr.args_json);
-      const res = safeJson(tr.result_json);
-      const delta = terminalOutputByToolRun[tr.id] ?? '';
-      byId.set(tr.id, {
-        toolRunId: tr.id,
-        command: typeof args?.command === 'string' ? args.command : '(unknown command)',
-        cwd: typeof args?.cwd === 'string' ? args.cwd : null,
-        status: tr.status,
-        durationMs: tr.duration_ms,
-        output: typeof res?.output === 'string' ? res.output : delta,
-        exitCode: typeof res?.exit_code === 'number' ? res.exit_code : null,
-        timedOut: res?.timed_out === true,
-        cancelled: res?.cancelled === true,
-      });
-    }
-    for (const lt of liveTurn?.tools ?? []) {
-      if (lt.toolName !== 'run_command' || byId.has(lt.toolRunId)) continue;
-      const args = safeJson(lt.argsPreview);
-      const res = safeJson(lt.resultJson);
-      byId.set(lt.toolRunId, {
-        toolRunId: lt.toolRunId,
-        command: typeof args?.command === 'string' ? args.command : '(unknown command)',
-        cwd: typeof args?.cwd === 'string' ? args.cwd : null,
-        status: lt.status,
-        durationMs: lt.durationMs,
-        output: typeof res?.output === 'string' ? res.output : lt.outputStream,
-        exitCode: typeof res?.exit_code === 'number' ? res.exit_code : null,
-        timedOut: res?.timed_out === true,
-        cancelled: res?.cancelled === true,
-      });
-    }
-    return Array.from(byId.values()).reverse();
-  }, [detail?.tool_runs, liveTurn?.tools, terminalOutputByToolRun]);
-
   const selectedTask =
-    selection.kind === 'task' ? tasksById[selection.taskId] ?? null : null;
+    selection.kind === 'task'
+      ? tasksById[selection.taskId] ?? null
+      : selection.kind === 'terminal'
+        ? userTasks[0] ?? agentTasks[0] ?? null
+        : null;
 
   const handleKill = async (taskId: string) => {
     setKillingId(taskId);
@@ -128,7 +90,7 @@ export function TerminalView() {
   const handleDismiss = async (taskId: string) => {
     removeTask(taskId);
     if (selection.kind === 'task' && selection.taskId === taskId) {
-      setSelection({ kind: 'history' });
+      setSelection({ kind: 'terminal' });
     }
     try {
       await ipc.dismissTerminalTask(taskId);
@@ -185,7 +147,25 @@ export function TerminalView() {
         <div className="flex items-center gap-1">
           <button
             type="button"
-            onClick={() => inputRef.current?.focus()}
+            onClick={() =>
+              setSelection((prev) =>
+                prev.kind === 'history' ? { kind: 'terminal' } : { kind: 'history' },
+              )
+            }
+            title={`Toggle Agent Command History (${scope === 'project' ? 'Project' : 'Conversation'})`}
+            aria-label="Toggle command history"
+            className={`rounded p-1 transition hover:bg-[#212835] hover:text-slate-100 ${
+              selection.kind === 'history' ? 'bg-[#1e2633] text-amber-300' : 'text-slate-400'
+            }`}
+          >
+            <History className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setSelection({ kind: 'terminal' });
+              inputRef.current?.focus();
+            }}
             title="New command (focus input)"
             aria-label="New command"
             className="rounded p-1 text-slate-400 transition hover:bg-[#212835] hover:text-slate-100"
@@ -214,19 +194,24 @@ export function TerminalView() {
 
       <div className="flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col">
-          {selection.kind === 'history' || !selectedTask ? (
+          {selection.kind === 'history' ? (
             <TerminalHistoryList
-              entries={historyEntries}
+              entries={activeHistory}
               onPopulateCommand={(cmd) => {
                 setCmdInput(cmd);
+                setSelection({ kind: 'terminal' });
                 inputRef.current?.focus();
               }}
             />
           ) : (
             <TerminalCanvas
               task={selectedTask}
-              output={outputByTaskId[selectedTask.task_id] ?? selectedTask.output_tail}
-              killing={killingId === selectedTask.task_id}
+              output={
+                selectedTask
+                  ? outputByTaskId[selectedTask.task_id] ?? selectedTask.output_tail
+                  : ''
+              }
+              killing={selectedTask ? killingId === selectedTask.task_id : false}
               onKill={(id) => void handleKill(id)}
               onDismiss={(id) => void handleDismiss(id)}
             />
@@ -260,7 +245,6 @@ export function TerminalView() {
           <TerminalSidebar
             userTasks={userTasks}
             agentTasks={agentTasks}
-            historyCount={historyEntries.length}
             selection={selection}
             killingId={killingId}
             onSelect={setSelection}

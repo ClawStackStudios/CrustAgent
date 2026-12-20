@@ -276,6 +276,55 @@ pub fn dismiss_terminal_task(state: State<'_, AppState>, task_id: String) -> boo
     state.terminals.tasks().dismiss_finished(&task_id)
 }
 
+#[derive(Debug, Serialize)]
+pub struct ProjectTerminalHistoryItem {
+    pub conversation_id: String,
+    pub conversation_title: String,
+    pub tool_run_id: String,
+    pub status: String,
+    pub duration_ms: Option<i64>,
+    pub args_json: String,
+    pub result_json: Option<String>,
+    pub created_at: String,
+}
+
+#[tauri::command]
+pub fn list_workspace_terminal_history(
+    state: State<'_, AppState>,
+    workspace_id: String,
+    limit: Option<usize>,
+) -> IpcResult<Vec<ProjectTerminalHistoryItem>> {
+    let cap = limit.unwrap_or(100).clamp(1, 200);
+    let convs = state
+        .db
+        .list_conversations(&workspace_id, None)
+        .map_err(|e| map_err(e, &state.redactor))?;
+    let mut items = Vec::new();
+    for conv in convs {
+        let Ok(runs) = state.db.list_tool_runs(&conv.id) else {
+            continue;
+        };
+        for r in runs {
+            if r.tool_name != "run_command" {
+                continue;
+            }
+            items.push(ProjectTerminalHistoryItem {
+                conversation_id: conv.id.clone(),
+                conversation_title: conv.title.clone(),
+                tool_run_id: r.id,
+                status: r.status,
+                duration_ms: r.duration_ms,
+                args_json: r.args_json,
+                result_json: r.result_json,
+                created_at: r.created_at,
+            });
+        }
+    }
+    items.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+    items.truncate(cap);
+    Ok(items)
+}
+
 #[tauri::command]
 pub fn resolve_question(
     state: State<'_, AppState>,

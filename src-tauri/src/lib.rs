@@ -70,6 +70,7 @@ pub fn run() {
             chat_cmds::run_user_terminal_command,
             chat_cmds::list_terminal_tasks,
             chat_cmds::dismiss_terminal_task,
+            chat_cmds::list_workspace_terminal_history,
             chat_cmds::resolve_question,
             brain_cmds::list_artifacts,
             brain_cmds::list_workspace_artifacts,

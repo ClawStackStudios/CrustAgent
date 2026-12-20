@@ -252,6 +252,19 @@ export const ipc = {
     }),
   dismissTerminalTask: (taskId: string) =>
     invoke<boolean>('dismiss_terminal_task', { taskId }),
+  listWorkspaceTerminalHistory: (workspaceId: string, limit?: number) =>
+    invoke<
+      Array<{
+        conversation_id: string;
+        conversation_title: string;
+        tool_run_id: string;
+        status: string;
+        duration_ms: number | null;
+        args_json: string;
+        result_json: string | null;
+        created_at: string;
+      }>
+    >('list_workspace_terminal_history', { workspaceId, limit: limit ?? 100 }),
   resolveQuestion: (
     questionId: string,
     resolution: import('../state/useQuestionsStore').QuestionResolution,

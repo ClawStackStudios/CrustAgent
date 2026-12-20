@@ -1,14 +1,14 @@
-import { Bot, History, Square, Terminal, X } from 'lucide-react';
+import { Bot, Square, Terminal, X } from 'lucide-react';
 import type { TaskSnapshot } from '../../../state/useTerminalTasksStore';
 
 export type TerminalSelection =
+  | { kind: 'terminal' }
   | { kind: 'task'; taskId: string }
   | { kind: 'history' };
 
 interface TerminalSidebarProps {
   userTasks: TaskSnapshot[];
   agentTasks: TaskSnapshot[];
-  historyCount: number;
   selection: TerminalSelection;
   killingId: string | null;
   onSelect: (sel: TerminalSelection) => void;
@@ -93,7 +93,6 @@ function TaskRow({
 export function TerminalSidebar({
   userTasks,
   agentTasks,
-  historyCount,
   selection,
   killingId,
   onSelect,
@@ -148,25 +147,6 @@ export function TerminalSidebar({
             ))}
           </div>
         )}
-      </div>
-
-      <div>
-        <div className="mb-1 flex items-center gap-1.5 px-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-          <History className="h-3 w-3 text-slate-400" />
-          <span>History</span>
-        </div>
-        <button
-          type="button"
-          onClick={() => onSelect({ kind: 'history' })}
-          className={`flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-[11px] transition ${
-            selection.kind === 'history'
-              ? 'bg-[#1e2633] text-slate-100'
-              : 'text-slate-400 hover:bg-[#161b22] hover:text-slate-200'
-          }`}
-        >
-          <span>Agent Audit Log</span>
-          <span className="font-mono text-[10px] text-slate-500">{historyCount}</span>
-        </button>
       </div>
     </aside>
   );

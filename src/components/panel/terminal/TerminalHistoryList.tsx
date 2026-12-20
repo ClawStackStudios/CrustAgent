@@ -4,6 +4,7 @@ import { StatusPill } from '../../shared/StatusPill';
 
 export interface HistoryCommandEntry {
   toolRunId: string;
+  conversationTitle?: string;
   command: string;
   cwd: string | null;
   status: string;
@@ -57,6 +58,11 @@ export function TerminalHistoryList({ entries, onPopulateCommand }: TerminalHist
               <code className="truncate font-mono text-[11px] text-slate-100" title={entry.command}>
                 {entry.command}
               </code>
+              {entry.conversationTitle && (
+                <span className="shrink-0 truncate rounded bg-[#1e2633] px-1.5 py-0.5 text-[9px] text-slate-400 max-w-[140px]">
+                  {entry.conversationTitle}
+                </span>
+              )}
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
               <StatusPill tone={tone(entry)}>{label(entry)}</StatusPill>
