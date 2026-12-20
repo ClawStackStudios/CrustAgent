@@ -105,6 +105,35 @@ pub fn exec_write_artifact_with_options(
     artifact_kind: Option<&str>,
     push_to_user: bool,
 ) -> CoreResult<(ArtifactRecord, bool, Value)> {
+    exec_write_artifact_full(
+        db,
+        paths,
+        redactor,
+        conversation_id,
+        filename,
+        title,
+        summary,
+        content,
+        artifact_kind,
+        push_to_user,
+        false,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn exec_write_artifact_full(
+    db: &BrainDb,
+    paths: &BrainPaths,
+    redactor: &Redactor,
+    conversation_id: &str,
+    filename: &str,
+    title: &str,
+    summary: Option<&str>,
+    content: &str,
+    artifact_kind: Option<&str>,
+    push_to_user: bool,
+    request_feedback: bool,
+) -> CoreResult<(ArtifactRecord, bool, Value)> {
     let kind = resolve_artifact_kind(artifact_kind, filename);
     Uuid::parse_str(conversation_id)
         .map_err(|_| CoreError::Validation("invalid conversation_id UUID".into()))?;
@@ -173,6 +202,7 @@ pub fn exec_write_artifact_with_options(
         "summary": record.summary,
         "artifact_kind": kind.as_str(),
         "push_to_user": push_to_user,
+        "request_feedback": request_feedback,
         "created_at": record.created_at,
         "updated_at": record.updated_at,
     }))?;
@@ -187,6 +217,7 @@ pub fn exec_write_artifact_with_options(
         "summary": record.summary,
         "artifact_kind": kind.as_str(),
         "push_to_user": push_to_user,
+        "request_feedback": request_feedback,
         "created_at": record.created_at,
         "updated_at": record.updated_at,
         "action": if created { "created" } else { "updated" },

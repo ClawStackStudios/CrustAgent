@@ -46,7 +46,10 @@ fn is_plan_allowed_tool(name: &str) -> bool {
 }
 
 fn is_write_tool(name: &str) -> bool {
-    matches!(name, "write_to_file" | "replace_file_content")
+    matches!(
+        name,
+        "write_to_file" | "replace_file_content" | "multi_replace_file_content"
+    )
 }
 
 fn is_read_tool(name: &str) -> bool {

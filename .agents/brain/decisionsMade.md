@@ -267,3 +267,45 @@ Append-only auditable companion to `myStory.md` capturing context, source, optio
 **Confidence**: high — `tsc --noEmit && vite build` passed cleanly.
 **Pattern reference**: `Extends module-level-empty-constants`
 **Outcome**: Clean separation of concerns; `ArtifactLineReview.tsx`, `ArtifactViewer.tsx`, `ComposerDock.tsx`, and `CenterPane.tsx` consume it without coupling to `useBrainPanelStore.ts`.
+
+## Split `TOOL-03` Into `TOOL-03a` (Async Task Registry) and `TOOL-03b` (Interactive PTY) — 2026-12-19 16:03
+
+**Context**: Lucas shared 6 screenshots of Antigravity's terminal panel showing a real interactive shell (`bash$ █`), `Project | Conversation` scope, and session-sidebar controls.
+**Source**: collaborative
+**Options considered**:
+- Bundle `portable-pty` + `xterm.js` into the same stroke as async `run_command` + `manage_task` + `TerminalView` 3-section refactor — delivers everything at once, but couples native PTY/CSP risk with backend task-tracking fixes.
+- Split into **`TOOL-03a`** (`task_registry.rs`, upfront `task_id`, streaming user IPC, `manage_task`, 3-section UI) and **`TOOL-03b`** (`portable-pty` + `xterm.js` follow-up) — isolates blast radius and ships working Kill/streaming immediately.
+**Chosen**: Split into `TOOL-03a` then `TOOL-03b`.
+**Felt reason**: Fault-domain containment and keeping zero new native/npm dependencies until `TOOL-03a` proves out live.
+**Valence**: positive
+**Confidence**: high — verified both Rust core and Tauri CSP boundaries.
+**Pattern reference**: `New pattern — first instance.`
+**Outcome**: Locked in `tooling_19_rung_ladder.md` and `tooling_alignment_issue_tracker.md`.
+
+## Default Background Task Wakeup to Next-Turn Tail Injection — 2026-12-19 16:05
+
+**Context**: During Rung 16 of the 19-Rung Causal Ladder, I noticed reactive completion wakeups from async `run_command` would collide with CrustAgent's single-flight turn model and idle spend expectations.
+**Source**: self-generated
+**Options considered**:
+- Auto-start a new LLM turn whenever any background command finishes — responsive, but risks unexpected OpenRouter spend while the user is idle.
+- Queue completion notifications onto the next turn tail by default (`$0` surprise spend), auto-waking only during an active `/goal` run.
+**Chosen**: Next-turn tail injection by default; auto-wake only during active `/goal`.
+**Felt reason**: Protecting the existing `$0` surprise-spend invariant established by `/goal` cold-boot recovery.
+**Valence**: positive
+**Confidence**: high — matches existing loop-engine turn semantics.
+**Pattern reference**: `Extends trust-boundary-separates-user-from-agent`
+**Outcome**: Approved and locked by Lucas.
+
+## Exclude `__pycache__/` and `.agents/scratch/` From Checkpoint Commit `b9fcabd` — 2026-12-19 16:14
+
+**Context**: Lucas asked to checkpoint the uncommitted Dec 19 working tree on `main` and cut a new branch for tooling work.
+**Source**: self-generated
+**Options considered**:
+- Run `git add -A` — fastest, but pulls compiled Python bytecode and scratch PDFs/clones into Git history.
+- Stage project source, brain registers, agents, and plugin files explicitly while verifying zero `__pycache__`, `.pyc`, or `.agents/scratch/` entries in the index.
+**Chosen**: Explicit staging with post-stage grep check.
+**Felt reason**: Keeping repository history clean and deterministic before branching.
+**Valence**: positive
+**Confidence**: high — index check printed `CLEAN: no pyc/scratch staged`.
+**Pattern reference**: `Extends read-before-claiming`
+**Outcome**: Committed cleanly on `main` as `b9fcabd` and switched to `feat/tooling-alignment`.

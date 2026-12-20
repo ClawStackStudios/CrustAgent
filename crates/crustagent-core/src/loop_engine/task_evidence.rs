@@ -111,7 +111,10 @@ pub fn inspect_task_evidence(
     let runs = db.list_tool_runs(conv_id)?;
     let last_edit_idx = runs.iter().rposition(|r| {
         r.status == "succeeded"
-            && matches!(r.tool_name.as_str(), "write_to_file" | "replace_file_content")
+            && matches!(
+                r.tool_name.as_str(),
+                "write_to_file" | "replace_file_content" | "multi_replace_file_content"
+            )
             && !is_prose_only_edit(&r.args_json)
     });
     if task_rec.is_none() && last_edit_idx.is_none() {

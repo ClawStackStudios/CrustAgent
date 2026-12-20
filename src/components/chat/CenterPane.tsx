@@ -18,6 +18,8 @@ import { CenterHeader } from './CenterHeader';
 import { ComposerDock } from './ComposerDock';
 import { MessageTurn } from './MessageTurn';
 import { PermissionGateCard } from './PermissionGateCard';
+import { AskQuestionCard } from './AskQuestionCard';
+import { EMPTY_QUESTIONS, useQuestionsStore } from '../../state/useQuestionsStore';
 import { GoalStatusBanner } from './GoalStatusBanner';
 import { ReconstructionBanner } from './ReconstructionBanner';
 import { ThinkingAccordion } from './ThinkingAccordion';
@@ -54,6 +56,9 @@ export function CenterPane() {
   const detail = activeConversationId ? detailsByConv[activeConversationId] : undefined;
   const liveTurn = activeConversationId ? liveTurnsByConv[activeConversationId] : undefined;
   const gates = activeConversationId ? pendingGatesByConv[activeConversationId] ?? [] : [];
+  const questions =
+    useQuestionsStore((s) => (activeConversationId ? s.pendingByConv[activeConversationId] : undefined)) ??
+    EMPTY_QUESTIONS;
   const usage = activeConversationId ? usageByConv[activeConversationId] ?? null : null;
   const nudge = activeConversationId ? nudgeByConv[activeConversationId] ?? null : null;
   const compactStage = activeConversationId ? compactingByConv[activeConversationId] ?? null : null;
@@ -359,6 +364,17 @@ export function CenterPane() {
                   key={g.gate_id}
                   gate={g}
                   onResolve={(gid, dec) => resolveGate(activeConversationId!, gid, dec)}
+                />
+              ))}
+
+              {/* Interactive ask_question clarification cards */}
+              {questions.map((q) => (
+                <AskQuestionCard
+                  key={q.question_id}
+                  snapshot={q}
+                  onResolve={async (qid, res) => {
+                    await ipc.resolveQuestion(qid, res);
+                  }}
                 />
               ))}
 

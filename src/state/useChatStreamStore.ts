@@ -1,4 +1,6 @@
 import { create } from 'zustand';
+import { useQuestionsStore } from './useQuestionsStore';
+import { useTerminalTasksStore } from './useTerminalTasksStore';
 import { formatIpcError, ipc } from '../lib/ipc';
 import { StreamDeltaBuffer, type BufferedDeltas } from '../lib/streamBuffer';
 import { useBrainPanelStore } from './useBrainPanelStore';
@@ -363,6 +365,28 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
           },
         }));
         onRefreshConvs();
+        break;
+
+      case 'question_requested':
+        useQuestionsStore.getState().addQuestion({
+          question_id: ev.question_id,
+          conversation_id: ev.conversation_id,
+          turn_id: ev.turn_id,
+          tool_run_id: ev.tool_run_id,
+          questions: ev.questions,
+        });
+        break;
+
+      case 'question_resolved':
+        useQuestionsStore.getState().removeQuestion(ev.conversation_id, ev.question_id);
+        break;
+
+      case 'terminal_task_updated':
+        useTerminalTasksStore.getState().upsertTask(ev.task);
+        break;
+
+      case 'terminal_task_chunk':
+        useTerminalTasksStore.getState().appendChunk(ev.task_id, ev.chunk);
         break;
 
       case 'nudge_injected':

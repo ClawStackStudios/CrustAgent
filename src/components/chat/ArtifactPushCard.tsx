@@ -11,6 +11,7 @@ export interface PushArtifactEntry {
   title: string;
   summary: string;
   artifactKind: PushArtifactKind;
+  requestFeedback?: boolean;
   progress: { done: number; total: number } | null;
 }
 
@@ -56,6 +57,7 @@ export function extractPushArtifacts(
 
     const filename = String(res?.filename ?? args?.filename ?? 'artifact.md');
     const artifactKind = inferKind(res?.artifact_kind ?? args?.artifact_kind, filename);
+    const requestFeedback = res?.request_feedback === true || args?.request_feedback === true;
     const title = String(res?.title ?? args?.title ?? filename);
     const summary = String(res?.summary ?? args?.summary ?? '');
     const artifactId = typeof res?.artifact_id === 'string' ? res.artifact_id : undefined;
@@ -63,11 +65,11 @@ export function extractPushArtifacts(
 
     if (artifactKind === 'task_list' && firstTaskListIdx !== null) {
       const existing = entries[firstTaskListIdx];
-      entries[firstTaskListIdx] = { ...existing, artifactId: artifactId ?? existing.artifactId, title, summary, progress: progress ?? existing.progress };
+      entries[firstTaskListIdx] = { ...existing, artifactId: artifactId ?? existing.artifactId, title, summary, requestFeedback, progress: progress ?? existing.progress };
       return;
     }
     if (artifactKind === 'task_list') firstTaskListIdx = entries.length;
-    entries.push({ key: id, messageId, artifactId, filename, title, summary, artifactKind, progress });
+    entries.push({ key: id, messageId, artifactId, filename, title, summary, artifactKind, requestFeedback, progress });
   };
 
   for (const tr of toolRuns) pushFrom(tr.id, tr.message_id, tr.tool_name, tr.status, tr.args_json, tr.result_json);
@@ -102,6 +104,11 @@ export function ArtifactPushCard({
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[11px] font-semibold uppercase tracking-wide">{label}</span>
             <code className="truncate font-mono text-xs text-slate-200">{entry.filename}</code>
+            {entry.requestFeedback && (
+              <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-200">
+                Needs review
+              </span>
+            )}
             {entry.progress && (
               <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-200">
                 <CheckCircle2 className="h-3 w-3" />
@@ -114,7 +121,7 @@ export function ArtifactPushCard({
         </div>
       </div>
       <div className="flex shrink-0 items-center gap-1.5">
-        {entry.artifactKind === 'plan' && isPlanAwaitingProceed && onProceed && (
+        {((entry.artifactKind === 'plan' && isPlanAwaitingProceed) || entry.requestFeedback) && onProceed && (
           <button
             type="button"
             onClick={onProceed}

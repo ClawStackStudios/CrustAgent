@@ -9,8 +9,8 @@ use tokio_util::sync::CancellationToken;
 
 use crate::error::{CoreError, CoreResult};
 
-const MAX_VIEW_LINES: usize = 500;
-const MAX_VIEW_BYTES: usize = 40 * 1024;
+const MAX_VIEW_LINES: usize = 800;
+const MAX_VIEW_BYTES: usize = 46 * 1024;
 const BINARY_PROBE_BYTES: usize = 8192;
 const MAX_GREP_FILE_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_GREP_BYTES: usize = 40 * 1024;
@@ -157,6 +157,46 @@ pub fn exec_view_file(
     }))
 }
 
+/// Read a UTF-8 file starting at `byte_offset` (capped at `MAX_VIEW_BYTES` = 46 KiB).
+pub fn exec_view_file_with_offset(
+    canonical: &Path,
+    byte_offset: u64,
+) -> CoreResult<Value> {
+    use std::io::{Seek, SeekFrom};
+    let meta = fs::symlink_metadata(canonical)?;
+    if !meta.is_file() {
+        return Err(CoreError::Validation(format!(
+            "'{}' is not a regular file",
+            canonical.display()
+        )));
+    }
+    if is_likely_binary(canonical)? {
+        return Ok(json!({
+            "path": canonical.display().to_string(),
+            "binary": true,
+            "size_bytes": meta.len(),
+            "message": "Binary or non-UTF-8 file omitted"
+        }));
+    }
+    let mut file = open_nofollow(canonical)?;
+    file.seek(SeekFrom::Start(byte_offset.min(meta.len())))?;
+    let mut buf = vec![0u8; MAX_VIEW_BYTES];
+    let n = file.read(&mut buf)?;
+    buf.truncate(n);
+    let total = meta.len();
+    let next_offset = byte_offset.saturating_add(n as u64);
+    let truncated = next_offset < total;
+    Ok(json!({
+        "path": canonical.display().to_string(),
+        "byte_offset": byte_offset,
+        "bytes_read": n,
+        "total_bytes": total,
+        "next_byte_offset": truncated.then_some(next_offset),
+        "truncated": truncated,
+        "content": String::from_utf8_lossy(&buf).into_owned()
+    }))
+}
+
 pub fn exec_list_dir(canonical: &Path, limit: Option<usize>) -> CoreResult<Value> {
     let cap = limit.unwrap_or(200).clamp(1, 500);
     let mut entries = Vec::new();
@@ -256,15 +296,28 @@ pub fn exec_grep_search(
     limit: Option<usize>,
     cancel: CancellationToken,
 ) -> CoreResult<Value> {
+    exec_grep_search_with_opts(canonical_dir, query, is_regex, limit, None, None, cancel)
+}
+
+pub fn exec_grep_search_with_opts(
+    canonical_dir: &Path,
+    query: &str,
+    is_regex: bool,
+    limit: Option<usize>,
+    include_glob: Option<&str>,
+    context_lines: Option<usize>,
+    cancel: CancellationToken,
+) -> CoreResult<Value> {
     if query.is_empty() {
         return Err(CoreError::Validation("grep query cannot be empty".into()));
     }
     let cap = limit.unwrap_or(100).clamp(1, 300);
-    let pat = if is_regex {
-        query.to_string()
-    } else {
-        regex::escape(query)
-    };
+    let ctx = context_lines.unwrap_or(0).min(5);
+    let glob_needle = include_glob
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_ascii_lowercase);
+    let pat = if is_regex { query.to_string() } else { regex::escape(query) };
     let re = RegexBuilder::new(&pat)
         .size_limit(10 * 1024 * 1024)
         .build()
@@ -297,35 +350,58 @@ pub fn exec_grep_search(
         if !meta.is_file() || meta.len() > MAX_GREP_FILE_BYTES {
             continue;
         }
+        let rel = path
+            .strip_prefix(canonical_dir)
+            .unwrap_or(path)
+            .to_string_lossy()
+            .into_owned();
+        if let Some(ref g) = glob_needle {
+            let file_name = path
+                .file_name()
+                .map(|n| n.to_string_lossy().to_ascii_lowercase())
+                .unwrap_or_default();
+            if !glob_match(g, &rel.to_ascii_lowercase()) && !glob_match(g, &file_name) {
+                continue;
+            }
+        }
         if is_likely_binary(path).unwrap_or(true) {
             continue;
         }
         let Ok(file) = open_nofollow(path) else {
             continue;
         };
-        let rel = path
-            .strip_prefix(canonical_dir)
-            .unwrap_or(path)
-            .to_string_lossy()
-            .into_owned();
-        let reader = BufReader::new(file);
-        for (idx, line_res) in reader.lines().enumerate() {
-            let Ok(line) = line_res else {
-                break;
-            };
-            if re.is_match(&line) {
-                let preview: String = line.chars().take(400).collect();
-                bytes_total += rel.len() + preview.len() + 24;
-                if matches.len() >= cap || bytes_total > MAX_GREP_BYTES {
-                    truncated = true;
-                    break 'walk;
-                }
-                matches.push(json!({
-                    "file": rel,
-                    "line": idx + 1,
-                    "preview": preview
-                }));
+        let all_lines: Vec<String> = BufReader::new(file).lines().map_while(Result::ok).collect();
+        for (idx, line) in all_lines.iter().enumerate() {
+            if !re.is_match(line) {
+                continue;
             }
+            let preview: String = line.chars().take(400).collect();
+            let mut item = json!({
+                "file": rel,
+                "line": idx + 1,
+                "preview": preview
+            });
+            let mut item_bytes = rel.len() + preview.len() + 24;
+            if ctx > 0 {
+                let before: Vec<String> = all_lines[idx.saturating_sub(ctx)..idx]
+                    .iter()
+                    .map(|s| s.chars().take(240).collect())
+                    .collect();
+                let after_end = (idx + 1 + ctx).min(all_lines.len());
+                let after: Vec<String> = all_lines[(idx + 1)..after_end]
+                    .iter()
+                    .map(|s| s.chars().take(240).collect())
+                    .collect();
+                item_bytes += before.iter().chain(after.iter()).map(|s| s.len() + 4).sum::<usize>();
+                item["before"] = json!(before);
+                item["after"] = json!(after);
+            }
+            bytes_total += item_bytes;
+            if matches.len() >= cap || bytes_total > MAX_GREP_BYTES {
+                truncated = true;
+                break 'walk;
+            }
+            matches.push(item);
         }
     }
 
@@ -359,4 +435,48 @@ fn glob_match(pattern: &str, text: &str) -> bool {
         }
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::TempDir;
+
+    #[test]
+    fn grep_search_filters_by_glob_and_returns_context_lines() {
+        let tmp = TempDir::new().unwrap();
+        fs::write(tmp.path().join("lib.rs"), "l1\nl2\nneedle here\nl4\nl5\n").unwrap();
+        fs::write(tmp.path().join("notes.md"), "needle here\n").unwrap();
+
+        let res = exec_grep_search_with_opts(
+            tmp.path(),
+            "needle",
+            false,
+            Some(10),
+            Some("*.rs"),
+            Some(1),
+            CancellationToken::new(),
+        )
+        .unwrap();
+        let matches = res["matches"].as_array().unwrap();
+        assert_eq!(matches.len(), 1);
+        assert_eq!(matches[0]["file"], "lib.rs");
+        assert_eq!(matches[0]["line"], 3);
+        assert_eq!(matches[0]["before"], json!(["l2"]));
+        assert_eq!(matches[0]["after"], json!(["l4"]));
+    }
+
+    #[test]
+    fn view_file_byte_offset_paginates_cleanly() {
+        let tmp = TempDir::new().unwrap();
+        let file = tmp.path().join("long.txt");
+        let content = "0123456789abcdef";
+        fs::write(&file, content).unwrap();
+
+        let res = exec_view_file_with_offset(&file, 6).unwrap();
+        assert_eq!(res["content"], "6789abcdef");
+        assert_eq!(res["byte_offset"], 6);
+        assert_eq!(res["bytes_read"], 10);
+        assert_eq!(res["truncated"], false);
+    }
 }

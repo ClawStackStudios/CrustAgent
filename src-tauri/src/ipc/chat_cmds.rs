@@ -3,6 +3,7 @@ use tauri::State;
 
 use crustagent_core::brain::types::{CompactionCheckpointRecord, ConversationRecord};
 use crustagent_core::error::CoreError;
+use crustagent_core::events::EventSink;
 use crustagent_core::gate::GateDecision;
 
 use crate::ipc::{map_err, AppState, IpcResult};
@@ -185,6 +186,8 @@ pub fn kill_terminal_command(
 pub async fn run_user_terminal_command(
     state: State<'_, AppState>,
     workspace_id: String,
+    conversation_id: Option<String>,
+    task_id: Option<String>,
     command: String,
 ) -> IpcResult<serde_json::Value> {
     let ws = state
@@ -194,16 +197,94 @@ pub async fn run_user_terminal_command(
     let cwd = std::path::Path::new(&ws.root_path)
         .canonicalize()
         .map_err(|e| map_err(crustagent_core::error::CoreError::Io(e.to_string()), &state.redactor))?;
-    crustagent_core::tools::terminal::exec_run_command(
+
+    let tid = task_id
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| {
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0);
+            format!("user-{nanos}")
+        });
+    let cancel = state.shutdown_token.child_token();
+    let preview: String = state.redactor.redact(&command).chars().take(240).collect();
+    let snap = state
+        .terminals
+        .tasks()
+        .register_task(
+            tid.clone(),
+            crustagent_core::tools::task_registry::TaskOwner::User,
+            &workspace_id,
+            conversation_id.as_deref(),
+            preview,
+            false,
+            cancel.clone(),
+        )
+        .map_err(|e| map_err(e, &state.redactor))?;
+    state.event_sink.emit(crustagent_core::events::HarnessEvent::TerminalTaskUpdated { task: snap });
+
+    let reg = state.terminals.clone();
+    let sink = state.event_sink.clone();
+    let tid_c = tid.clone();
+    let started = std::time::Instant::now();
+    let out = crustagent_core::tools::terminal::exec_run_command_with_id(
+        tid.clone(),
         &command,
         &cwd,
         None,
-        state.shutdown_token.child_token(),
+        cancel,
         &state.terminals,
         &state.redactor,
-        |_| {},
+        move |chunk| {
+            reg.tasks().append_output(&tid_c, chunk);
+            sink.emit(crustagent_core::events::HarnessEvent::TerminalTaskChunk {
+                task_id: tid_c.clone(),
+                chunk: chunk.to_string(),
+            });
+        },
     )
     .await
-    .map_err(|e| map_err(e, &state.redactor))
+    .map_err(|e| map_err(e, &state.redactor))?;
+
+    let (status, exit_code) = crustagent_core::tools::task_runner::classify_outcome(&out);
+    if let Some(done) = state.terminals.tasks().finish_task(&tid, status, exit_code) {
+        state.event_sink.emit(crustagent_core::events::HarnessEvent::TerminalTaskUpdated { task: done });
+    }
+    let mut enriched = out;
+    enriched["duration_ms"] = serde_json::json!(started.elapsed().as_millis() as i64);
+    enriched["task_id"] = serde_json::json!(tid);
+    Ok(enriched)
 }
 
+#[tauri::command]
+pub fn list_terminal_tasks(
+    state: State<'_, AppState>,
+    workspace_id: Option<String>,
+    conversation_id: Option<String>,
+    running_only: Option<bool>,
+) -> Vec<crustagent_core::tools::task_registry::TaskSnapshot> {
+    state.terminals.tasks().list_tasks(
+        workspace_id.as_deref(),
+        conversation_id.as_deref(),
+        running_only.unwrap_or(false),
+    )
+}
+
+#[tauri::command]
+pub fn dismiss_terminal_task(state: State<'_, AppState>, task_id: String) -> bool {
+    state.terminals.tasks().dismiss_finished(&task_id)
+}
+
+#[tauri::command]
+pub fn resolve_question(
+    state: State<'_, AppState>,
+    question_id: String,
+    resolution: crustagent_core::tools::ask_question::QuestionResolution,
+) -> IpcResult<bool> {
+    state
+        .gate
+        .questions()
+        .resolve(&question_id, resolution)
+        .map_err(|e| map_err(e, &state.redactor))
+}

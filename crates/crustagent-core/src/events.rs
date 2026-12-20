@@ -89,6 +89,28 @@ pub enum HarnessEvent {
         decision: GateDecision,
         saved_prefix: Option<String>,
     },
+    QuestionRequested {
+        conversation_id: String,
+        turn_id: String,
+        seq: u64,
+        question_id: String,
+        tool_run_id: String,
+        questions: Vec<crate::tools::ask_question::QuestionItem>,
+    },
+    QuestionResolved {
+        conversation_id: String,
+        turn_id: String,
+        seq: u64,
+        question_id: String,
+        skipped_all: bool,
+    },
+    TerminalTaskUpdated {
+        task: crate::tools::task_registry::TaskSnapshot,
+    },
+    TerminalTaskChunk {
+        task_id: String,
+        chunk: String,
+    },
     ClassifierAnalyzed {
         conversation_id: String,
         turn_id: String,

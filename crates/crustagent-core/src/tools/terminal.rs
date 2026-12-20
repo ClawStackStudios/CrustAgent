@@ -23,9 +23,14 @@ const TOTAL_CAP_BYTES: usize = HEAD_CAP_BYTES + TAIL_CAP_BYTES;
 #[derive(Clone, Default)]
 pub struct ActiveTerminalRegistry {
     handles: Arc<Mutex<HashMap<String, CancellationToken>>>,
+    tasks: crate::tools::task_registry::TaskRegistry,
 }
 
 impl ActiveTerminalRegistry {
+    pub fn tasks(&self) -> &crate::tools::task_registry::TaskRegistry {
+        &self.tasks
+    }
+
     pub fn register(&self, command_id: String, cancel: CancellationToken) {
         let mut map = self
             .handles
@@ -51,12 +56,9 @@ impl ActiveTerminalRegistry {
         };
         if let Some(tok) = token {
             tok.cancel();
-            Ok(true)
-        } else {
-            Err(CoreError::NotFound(format!(
-                "running command '{command_id}'"
-            )))
+            return Ok(true);
         }
+        self.tasks.kill_any_ui(command_id)
     }
 
     /// Cancel all running terminal commands during application shutdown.
@@ -71,6 +73,7 @@ impl ActiveTerminalRegistry {
         for tok in tokens {
             tok.cancel();
         }
+        self.tasks.kill_all();
     }
 
     /// Number of running terminal commands still awaiting process-group reap.
@@ -111,6 +114,33 @@ pub async fn exec_run_command<F>(
 where
     F: Fn(&str) + Send + Sync + 'static,
 {
+    exec_run_command_with_id(
+        Uuid::new_v4().to_string(),
+        command,
+        canonical_cwd,
+        timeout_secs,
+        parent_cancel,
+        registry,
+        redactor,
+        on_chunk,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn exec_run_command_with_id<F>(
+    command_id: String,
+    command: &str,
+    canonical_cwd: &Path,
+    timeout_secs: Option<u64>,
+    parent_cancel: CancellationToken,
+    registry: &ActiveTerminalRegistry,
+    redactor: &Redactor,
+    on_chunk: F,
+) -> CoreResult<Value>
+where
+    F: Fn(&str) + Send + Sync + 'static,
+{
     if !canonical_cwd.is_dir() {
         return Err(CoreError::Validation(format!(
             "command cwd '{}' is not an existing directory",
@@ -123,7 +153,6 @@ where
             .unwrap_or(DEFAULT_TIMEOUT_SECS)
             .clamp(1, MAX_TIMEOUT_SECS),
     );
-    let command_id = Uuid::new_v4().to_string();
     let cmd_cancel = parent_cancel.child_token();
     registry.register(command_id.clone(), cmd_cancel.clone());
     let _reg_guard = RegistryGuard {

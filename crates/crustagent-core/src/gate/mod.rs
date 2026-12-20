@@ -64,6 +64,7 @@ pub struct GateCoordinator {
     pending: Arc<Mutex<HashMap<String, PendingGateEntry>>>,
     /// In-memory session-scoped whitelists keyed by `conversation_id` (never persisted to SQLite).
     session_whitelists: Arc<Mutex<HashMap<String, Vec<ClassifierConditionRecord>>>>,
+    questions: crate::tools::ask_question::QuestionCoordinator,
     db: BrainDb,
 }
 
@@ -72,8 +73,13 @@ impl GateCoordinator {
         Self {
             pending: Arc::new(Mutex::new(HashMap::new())),
             session_whitelists: Arc::new(Mutex::new(HashMap::new())),
+            questions: crate::tools::ask_question::QuestionCoordinator::default(),
             db,
         }
+    }
+
+    pub fn questions(&self) -> &crate::tools::ask_question::QuestionCoordinator {
+        &self.questions
     }
 
     pub fn add_session_whitelist(
@@ -133,6 +139,7 @@ impl GateCoordinator {
                 reason: Some("Application shutting down".into()),
             });
         }
+        self.questions.cancel_all();
         self.clear_all_session_whitelists();
     }
 
