@@ -239,7 +239,7 @@ pub fn list_customizations_overview(
             scope: "system".into(),
             event: "PreToolUse".into(),
             hook_type: "system".into(),
-            matcher: Some("write_to_file|replace_file_content|run_command".into()),
+            matcher: Some("write_to_file|replace_file_content|multi_replace_file_content|run_command".into()),
             decision: Some("deny".into()),
             path: None,
             enabled: true,

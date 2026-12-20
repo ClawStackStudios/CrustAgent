@@ -1,11 +1,19 @@
 pub mod agent_edits;
 pub mod artifacts;
+pub mod ask_question;
 pub mod brain_tools;
+pub mod fs_multi_replace;
 pub mod fs_read;
 pub mod fs_write;
 pub mod git_diff;
+pub mod persistent_shell;
+pub mod pty_session;
 pub mod reconstruction_tools;
+pub mod schedule;
 pub mod schemas;
+pub mod steps;
+pub mod task_registry;
+pub mod task_runner;
 pub mod terminal;
 pub mod verdict;
 pub mod web_fetch;
@@ -35,15 +43,16 @@ use crate::security::boundary::{ResolvedPath, WorkspaceBoundary};
 use crate::security::redactor::Redactor;
 use crate::security::web_policy::{parse_and_validate_https_url, WebPermissionRuleRecord};
 use crate::tools::agent_edits::{read_text_snapshot, record_agent_edit};
-use crate::tools::artifacts::exec_write_artifact_with_options;
+use crate::tools::artifacts::exec_write_artifact_full;
 use crate::tools::brain_tools::{
     exec_brain_forget, exec_brain_promote, exec_story_append, exec_story_reflect,
     exec_story_update_sections,
 };
-use crate::tools::fs_read::{exec_find_files, exec_grep_search, exec_list_dir, exec_view_file};
+use crate::tools::fs_multi_replace::{exec_multi_replace_file_content, parse_replace_chunks};
+use crate::tools::fs_read::{exec_find_files, exec_grep_search_with_opts, exec_list_dir, exec_view_file};
 use crate::tools::fs_write::{exec_replace_file_content, exec_write_to_file};
 use crate::tools::reconstruction_tools::dispatch_reconstruction_tool;
-use crate::tools::terminal::{exec_run_command, ActiveTerminalRegistry};
+use crate::tools::terminal::ActiveTerminalRegistry;
 use crate::tools::verdict::{redact_json, resolve_verdict};
 use crate::tools::web_fetch::{build_search_url, exec_web_fetch, exec_web_search};
 
@@ -89,6 +98,8 @@ pub struct ToolContext<'a> {
     pub gate: &'a GateCoordinator,
     pub terminals: &'a ActiveTerminalRegistry,
     pub redactor: &'a Arc<Redactor>,
+    pub event_sink: &'a Arc<dyn crate::events::EventSink>,
+    pub next_seq: &'a (dyn Fn() -> u64 + Sync),
     pub cancel: CancellationToken,
 }
 
@@ -135,7 +146,7 @@ where
 
     let result = match tool_name {
         "view_file" | "list_dir" | "find_files" | "grep_search" | "write_to_file"
-        | "replace_file_content" => {
+        | "replace_file_content" | "multi_replace_file_content" => {
             let resolved = eff_resolved.ok_or_else(|| CoreError::Internal("missing fs path".into()))?;
             dispatch_fs(ctx, tool_name, tool_summary, eff_args, resolved, &pre_hook, on_gate_request, on_gate_resolved).await?
         }
@@ -188,7 +199,9 @@ fn pre_resolve_fs_target(boundary: &WorkspaceBoundary, tool_name: &str, args: &V
         "view_file" | "list_dir" | "find_files" | "grep_search" => {
             Ok(Some(boundary.resolve(args.get("path").and_then(Value::as_str).unwrap_or("."))?))
         }
-        "write_to_file" | "replace_file_content" => Ok(Some(boundary.resolve(req_str(args, "path")?)?)),
+        "write_to_file" | "replace_file_content" | "multi_replace_file_content" => {
+            Ok(Some(boundary.resolve(req_str(args, "path")?)?))
+        }
         _ => Ok(None),
     }
 }
@@ -258,7 +271,10 @@ where
     FG: FnOnce(&PendingGateSnapshot),
     FGR: FnOnce(&str, &GateDecision, Option<&str>),
 {
-    let is_write = matches!(tool_name, "write_to_file" | "replace_file_content");
+    let is_write = matches!(
+        tool_name,
+        "write_to_file" | "replace_file_content" | "multi_replace_file_content"
+    );
     let raw_base = if is_write {
         decide_file_write(tool_name, tool_summary, &resolved, ctx.boundary)
     } else {
@@ -286,16 +302,28 @@ where
     let tool = tool_name.to_string();
     let cancel = ctx.cancel.clone();
     let output = tokio::task::spawn_blocking(move || match tool.as_str() {
-        "view_file" => exec_view_file(&canonical, opt_usize(&a, "start_line"), opt_usize(&a, "end_line")),
+        "view_file" => match a.get("byte_offset").and_then(Value::as_u64) {
+            Some(off) => crate::tools::fs_read::exec_view_file_with_offset(&canonical, off),
+            None => exec_view_file(&canonical, opt_usize(&a, "start_line"), opt_usize(&a, "end_line")),
+        },
         "list_dir" => exec_list_dir(&canonical, opt_usize(&a, "limit")),
         "find_files" => exec_find_files(&canonical, a.get("pattern").and_then(Value::as_str).unwrap_or("*"), opt_usize(&a, "limit"), cancel),
-        "grep_search" => exec_grep_search(&canonical, a.get("query").and_then(Value::as_str).unwrap_or(""), a.get("is_regex").and_then(Value::as_bool).unwrap_or(false), opt_usize(&a, "limit"), cancel),
+        "grep_search" => exec_grep_search_with_opts(
+            &canonical,
+            a.get("query").and_then(Value::as_str).unwrap_or(""),
+            a.get("is_regex").and_then(Value::as_bool).unwrap_or(false),
+            opt_usize(&a, "limit"),
+            a.get("include_glob").and_then(Value::as_str),
+            opt_usize(&a, "context_lines"),
+            cancel,
+        ),
         "write_to_file" => exec_write_to_file(&canonical, req_str(&a, "content")?, a.get("overwrite").and_then(Value::as_bool).unwrap_or(false)),
         "replace_file_content" => exec_replace_file_content(
             &canonical, req_usize(&a, "start_line")?, req_usize(&a, "end_line")?,
             req_str(&a, "target_content")?, req_str(&a, "replacement_content")?,
             a.get("allow_multiple").and_then(Value::as_bool).unwrap_or(false),
         ),
+        "multi_replace_file_content" => exec_multi_replace_file_content(&canonical, &parse_replace_chunks(&a)?),
         _ => unreachable!(),
     }).await.map_err(|e| CoreError::Internal(e.to_string()))??;
 
@@ -344,7 +372,34 @@ where
         return Ok(deny_res);
     }
 
-    let output = exec_run_command(command, &cwd_resolved.canonical, args.get("timeout_secs").and_then(Value::as_u64), ctx.cancel.clone(), ctx.terminals, ctx.redactor, on_terminal_chunk).await?;
+    let run_persistent = args.get("run_persistent").and_then(Value::as_bool).unwrap_or(false);
+    let requested_tid = args.get("terminal_id").and_then(Value::as_str);
+    let output = if run_persistent || requested_tid.is_some() {
+        ctx.terminals
+            .shells()
+            .run_in_session(
+                ctx.conversation_id,
+                requested_tid,
+                command,
+                &cwd_resolved.canonical,
+                args.get("timeout_secs").and_then(Value::as_u64),
+                ctx.cancel.clone(),
+                &ctx.redactor,
+                on_terminal_chunk,
+            )
+            .await?
+    } else {
+        crate::tools::task_runner::run_agent_command_tracked(
+            ctx,
+            command,
+            cwd_resolved.canonical,
+            args.get("timeout_secs").and_then(Value::as_u64),
+            args.get("wait_ms").and_then(Value::as_u64),
+            args.get("is_daemon").and_then(Value::as_bool).unwrap_or(false),
+            on_terminal_chunk,
+        )
+        .await?
+    };
     let status = if output["cancelled"].as_bool() == Some(true) { "cancelled" } else { "succeeded" };
     Ok(ToolExecResult { output, gate_decision_label: gate_label, status: status.into(), denied: false, side_effect: None })
 }
@@ -419,7 +474,8 @@ async fn dispatch_misc_tool(ctx: &ToolContext<'_>, tool_name: &str, args: &Value
             let title = args.get("title").and_then(Value::as_str).unwrap_or(filename);
             let kind = args.get("artifact_kind").and_then(Value::as_str);
             let push = args.get("push_to_user").and_then(Value::as_bool).unwrap_or(false);
-            let (record, _created, out) = exec_write_artifact_with_options(ctx.db, ctx.paths, ctx.redactor, ctx.conversation_id, filename, title, args.get("summary").and_then(Value::as_str), req_str(args, "content")?, kind, push)?;
+            let req_fb = args.get("request_feedback").and_then(Value::as_bool).unwrap_or(false);
+            let (record, _created, out) = exec_write_artifact_full(ctx.db, ctx.paths, ctx.redactor, ctx.conversation_id, filename, title, args.get("summary").and_then(Value::as_str), req_str(args, "content")?, kind, push, req_fb)?;
             if record.artifact_kind == crate::brain::types::ArtifactKind::TaskList {
                 if let Ok(conv) = ctx.db.get_conversation(ctx.conversation_id) {
                     let _ = ctx.db.set_nudge_last_fired(ctx.conversation_id, "builtin:task_progress", conv.tool_call_count);
@@ -440,6 +496,10 @@ async fn dispatch_misc_tool(ctx: &ToolContext<'_>, tool_name: &str, args: &Value
             let scope = if out["tier"].as_str() == Some("promoted") { "promoted" } else { "story" };
             Ok(ok_auto(out, Some(ToolSideEffect::BrainUpdated { workspace_id: ctx.workspace_id.to_string(), scope })))
         }
+        "ask_question" => Ok(ok_auto(crate::tools::ask_question::exec_ask_question(ctx, args).await?, None)),
+        "manage_task" => Ok(ok_auto(crate::tools::task_runner::exec_manage_task(ctx, args)?, None)),
+        "schedule" => Ok(ok_auto(crate::tools::schedule::exec_schedule(ctx, args)?, None)),
+        "update_steps" => Ok(ok_auto(crate::tools::steps::exec_update_steps(ctx, args)?, None)),
         other => Err(CoreError::Validation(format!("unknown tool '{other}'"))),
     }
 }

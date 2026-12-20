@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  Clock,
   Cpu,
   History,
   MessageSquarePlus,
@@ -8,6 +9,7 @@ import {
   ShieldCheck,
   Zap,
 } from 'lucide-react';
+import { useAutomationsStore } from '../../state/useAutomationsStore';
 import { useSettingsStore } from '../../state/useSettingsStore';
 import { useWorkbenchStore } from '../../state/useWorkbenchStore';
 import { StatusPill } from '../shared/StatusPill';
@@ -23,6 +25,8 @@ export function LeftSidebar() {
     searchQuery,
   } = useWorkbenchStore();
   const { openModal, settings } = useSettingsStore();
+  const automationsOpen = useAutomationsStore((s) => s.viewOpen);
+  const setAutomationsOpen = useAutomationsStore((s) => s.setViewOpen);
   const [filterOpen, setFilterOpen] = useState(false);
 
   const activeWs = workspaces.find((w) => w.id === activeWorkspaceId) ?? null;
@@ -54,11 +58,26 @@ export function LeftSidebar() {
         <button
           type="button"
           disabled={!activeWorkspaceId}
-          onClick={() => void createNewChat(settings.default_model_id)}
+          onClick={() => {
+            setAutomationsOpen(false);
+            void createNewChat(settings.default_model_id);
+          }}
           className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#262c36] bg-[#161b22] px-3 py-2 text-xs font-medium text-slate-100 transition hover:border-sky-400/40 hover:bg-[#1c2330] disabled:opacity-40"
         >
           <MessageSquarePlus className="h-3.5 w-3.5 text-sky-400" />
           New Conversation
+        </button>
+        <button
+          type="button"
+          onClick={() => setAutomationsOpen(!automationsOpen)}
+          className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs transition ${
+            automationsOpen
+              ? 'bg-[#212835] text-sky-300'
+              : 'text-slate-400 hover:bg-[#191f2a] hover:text-slate-200'
+          }`}
+        >
+          <Clock className="h-3.5 w-3.5 shrink-0" />
+          Automations
         </button>
         <button
           type="button"

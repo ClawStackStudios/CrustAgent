@@ -1,10 +1,12 @@
 import { useEffect, useRef } from 'react';
 import { ipc, subscribeEvents } from './lib/ipc';
+import { AutomationsView } from './components/automations/AutomationsView';
 import { CenterPane } from './components/chat/CenterPane';
 import { RightPanel } from './components/panel/RightPanel';
 import { SettingsModal } from './components/settings/SettingsModal';
 import { LeftSidebar } from './components/sidebar/LeftSidebar';
 import { ProjectSettingsModal } from './components/sidebar/ProjectSettingsModal';
+import { useAutomationsStore } from './state/useAutomationsStore';
 import { useBrainPanelStore } from './state/useBrainPanelStore';
 import { useChatStreamStore } from './state/useChatStreamStore';
 import { useSettingsStore } from './state/useSettingsStore';
@@ -34,6 +36,7 @@ export function App() {
   const handleEvent = useChatStreamStore((s) => s.handleEvent);
   const { loadArtifacts, loadBrain, setActiveTab, setCurrentConversation, panelSide, panelExpanded } =
     useBrainPanelStore();
+  const automationsOpen = useAutomationsStore((s) => s.viewOpen);
 
   const dragRef = useRef<'left' | 'panel' | null>(null);
 
@@ -76,6 +79,9 @@ export function App() {
   // Rehydrate conversation detail & artifacts on chat selection
   useEffect(() => {
     setCurrentConversation(activeConversationId);
+    if (activeConversationId) {
+      useAutomationsStore.getState().setViewOpen(false);
+    }
     if (!activeConversationId) return;
     void hydrateConversation(activeConversationId);
     void loadArtifacts(activeConversationId, false);
@@ -179,7 +185,13 @@ export function App() {
       )}
 
       {panelSide === 'left' && panelSlot}
-      <CenterPane />
+      {automationsOpen ? (
+        <div className="min-w-0 flex-1 overflow-hidden">
+          <AutomationsView />
+        </div>
+      ) : (
+        <CenterPane />
+      )}
       {panelSide === 'right' && panelSlot}
 
       <SettingsModal />

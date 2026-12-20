@@ -4,7 +4,7 @@ use tauri::{Manager, RunEvent};
 
 use crustagent_core::security::redactor::Redactor;
 
-use crate::ipc::{brain_cmds, chat_cmds, dream_cmds, settings_cmds, workspace_cmds, AppState};
+use crate::ipc::{automation_cmds, brain_cmds, chat_cmds, dream_cmds, pty_cmds, settings_cmds, workspace_cmds, AppState};
 
 pub fn run() {
     // Install global secret redactor, redacted tracing subscriber, and redacted panic hook FIRST
@@ -68,6 +68,15 @@ pub fn run() {
             chat_cmds::exit_plan_mode,
             chat_cmds::kill_terminal_command,
             chat_cmds::run_user_terminal_command,
+            chat_cmds::list_terminal_tasks,
+            chat_cmds::dismiss_terminal_task,
+            chat_cmds::list_workspace_terminal_history,
+            pty_cmds::pty_spawn,
+            pty_cmds::pty_write,
+            pty_cmds::pty_resize,
+            pty_cmds::pty_close,
+            pty_cmds::pty_list,
+            chat_cmds::resolve_question,
             brain_cmds::list_artifacts,
             brain_cmds::list_workspace_artifacts,
             brain_cmds::list_workspace_skills,
@@ -86,6 +95,12 @@ pub fn run() {
             dream_cmds::get_latest_dream_report,
             dream_cmds::apply_dream_proposal,
             dream_cmds::dismiss_dream_proposal,
+            automation_cmds::list_automations,
+            automation_cmds::create_automation,
+            automation_cmds::toggle_automation,
+            automation_cmds::delete_automation,
+            automation_cmds::list_automation_runs,
+            automation_cmds::run_automation_now,
             settings_cmds::resolve_option4,
         ])
         .build(tauri::generate_context!())

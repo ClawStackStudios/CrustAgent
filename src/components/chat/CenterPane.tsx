@@ -18,10 +18,15 @@ import { CenterHeader } from './CenterHeader';
 import { ComposerDock } from './ComposerDock';
 import { MessageTurn } from './MessageTurn';
 import { PermissionGateCard } from './PermissionGateCard';
+import { AskQuestionCard } from './AskQuestionCard';
+import { EMPTY_QUESTIONS, useQuestionsStore } from '../../state/useQuestionsStore';
+import { EMPTY_STEPS, useStepsStore } from '../../state/useStepsStore';
+import { BackgroundTasksBadge } from './BackgroundTasksBadge';
 import { GoalStatusBanner } from './GoalStatusBanner';
 import { ReconstructionBanner } from './ReconstructionBanner';
+import { StepChecklistCard } from './StepChecklistCard';
 import { ThinkingAccordion } from './ThinkingAccordion';
-import { ToolRunPill } from './ToolRunPill';
+import { TurnActivityAccordion } from './TurnActivityAccordion';
 
 export function CenterPane() {
   const {
@@ -34,6 +39,7 @@ export function CenterPane() {
     compactingByConv, errorByConv, dismissNudge, clearError, resolveGate, updateConversationRecord,
   } = useChatStreamStore();
   const setRightTab = useBrainPanelStore((s) => s.setActiveTab);
+  const setRightMode = useBrainPanelStore((s) => s.setMode);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const [pinnedToBottom, setPinnedToBottom] = useState(true);
@@ -54,6 +60,12 @@ export function CenterPane() {
   const detail = activeConversationId ? detailsByConv[activeConversationId] : undefined;
   const liveTurn = activeConversationId ? liveTurnsByConv[activeConversationId] : undefined;
   const gates = activeConversationId ? pendingGatesByConv[activeConversationId] ?? [] : [];
+  const questions =
+    useQuestionsStore((s) => (activeConversationId ? s.pendingByConv[activeConversationId] : undefined)) ??
+    EMPTY_QUESTIONS;
+  const steps =
+    useStepsStore((s) => (activeConversationId ? s.byConv[activeConversationId] : undefined)) ??
+    EMPTY_STEPS;
   const usage = activeConversationId ? usageByConv[activeConversationId] ?? null : null;
   const nudge = activeConversationId ? nudgeByConv[activeConversationId] ?? null : null;
   const compactStage = activeConversationId ? compactingByConv[activeConversationId] ?? null : null;
@@ -315,6 +327,10 @@ export function CenterPane() {
                     message={m}
                     toolRuns={toolRunsByMsg.get(m.id) ?? []}
                     isCompactionBoundary={detail.latest_checkpoint?.up_to_message_id === m.id}
+                    onReview={() => {
+                      setRightMode('review');
+                      setRightPanelOpen(true);
+                    }}
                   />
                   {(pushArtifactsByMsg.get(m.id) ?? []).map((pa) => (
                     <ArtifactPushCard
@@ -328,6 +344,11 @@ export function CenterPane() {
                 </div>
               ))}
 
+              {/* Proactive step checklist card */}
+              {steps.length > 0 && (
+                <StepChecklistCard steps={steps} isStreaming={Boolean(liveTurn)} />
+              )}
+
               {/* Active streaming turn (isolated hot render path) */}
               {liveTurn && (
                 <div className="space-y-3">
@@ -335,16 +356,19 @@ export function CenterPane() {
                     <ThinkingAccordion reasoning={liveTurn.reasoning} isStreaming />
                   )}
                   {liveTurn.tools.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5">
-                      {liveTurn.tools.map((t) => (
-                        <ToolRunPill
-                          key={t.toolRunId} toolName={t.toolName} status={t.status}
-                          toolSummary={t.status === 'running' ? t.toolAction : t.toolSummary}
-                          argsJson={t.argsPreview} resultJson={t.resultJson}
-                          liveOutput={t.outputStream} durationMs={t.durationMs}
-                        />
-                      ))}
-                    </div>
+                    <TurnActivityAccordion
+                      isStreaming
+                      tools={liveTurn.tools.map((t) => ({
+                        id: t.toolRunId,
+                        toolName: t.toolName,
+                        toolSummary: t.status === 'running' ? t.toolAction : t.toolSummary,
+                        status: t.status,
+                        argsJson: t.argsPreview,
+                        resultJson: t.resultJson,
+                        liveOutput: t.outputStream,
+                        durationMs: t.durationMs,
+                      }))}
+                    />
                   )}
                   {liveTurn.text && <MarkdownView content={liveTurn.text} isStreaming />}
                   {(pushArtifactsByMsg.get('live') ?? []).map((pa) => (
@@ -353,12 +377,25 @@ export function CenterPane() {
                 </div>
               )}
 
+              <BackgroundTasksBadge conversationId={activeConversationId} />
+
               {/* Inline Permission Gate cards */}
               {gates.map((g) => (
                 <PermissionGateCard
                   key={g.gate_id}
                   gate={g}
                   onResolve={(gid, dec) => resolveGate(activeConversationId!, gid, dec)}
+                />
+              ))}
+
+              {/* Interactive ask_question clarification cards */}
+              {questions.map((q) => (
+                <AskQuestionCard
+                  key={q.question_id}
+                  snapshot={q}
+                  onResolve={async (qid, res) => {
+                    await ipc.resolveQuestion(qid, res);
+                  }}
                 />
               ))}
 

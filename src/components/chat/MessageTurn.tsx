@@ -1,63 +1,108 @@
-import { memo } from 'react';
-import { User } from 'lucide-react';
+import { memo, useMemo, useState } from 'react';
+import { Check, Copy } from 'lucide-react';
 import type { MessageRecord, ToolRunRecord } from '../../lib/types';
 import { MarkdownView } from '../shared/MarkdownView';
+import { FilesChangedPill } from './FilesChangedPill';
 import { ThinkingAccordion } from './ThinkingAccordion';
-import { ToolRunPill } from './ToolRunPill';
+import { type ActivityToolItem, TurnActivityAccordion } from './TurnActivityAccordion';
 
 interface MessageTurnProps {
   message: MessageRecord;
   toolRuns: ToolRunRecord[];
   isCompactionBoundary?: boolean;
+  onReview?: () => void;
+}
+
+function formatRelativeTime(iso: string): string {
+  const ts = Date.parse(iso);
+  if (Number.isNaN(ts)) return '';
+  const diffSecs = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (diffSecs < 60) return 'just now';
+  const mins = Math.floor(diffSecs / 60);
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  const days = Math.floor(hrs / 24);
+  return `${days}d ago`;
 }
 
 export const MessageTurn = memo(function MessageTurn({
   message,
   toolRuns,
   isCompactionBoundary = false,
+  onReview,
 }: MessageTurnProps) {
+  const [copied, setCopied] = useState(false);
+
+  const activityTools = useMemo<ActivityToolItem[]>(
+    () =>
+      toolRuns.map((tr) => ({
+        id: tr.id,
+        toolName: tr.tool_name,
+        toolSummary: tr.tool_summary,
+        status: tr.status,
+        argsJson: tr.args_json,
+        resultJson: tr.result_json,
+        durationMs: tr.duration_ms,
+      })),
+    [toolRuns],
+  );
+
   if (message.role === 'tool') return null;
 
   if (message.role === 'user') {
     return (
       <div className="space-y-3">
-        <div className="flex items-start gap-3 rounded-xl border border-[#262c36] bg-[#131820] px-4 py-3">
-          <div className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-700/60 text-slate-300">
-            <User className="h-3.5 w-3.5" />
-          </div>
-          <div className="min-w-0 flex-1 whitespace-pre-wrap break-words text-[13.5px] leading-relaxed text-slate-100">
-            {message.content}
-          </div>
+        <div className="ml-auto max-w-[85%] rounded-2xl border border-[#262c36] bg-[#161b22] px-4 py-2.5 text-[13.5px] leading-relaxed text-slate-100 whitespace-pre-wrap break-words">
+          {message.content}
         </div>
         {isCompactionBoundary && <CompactionDivider />}
       </div>
     );
   }
 
+  const handleCopy = () => {
+    void navigator.clipboard.writeText(message.content).then(() => {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    });
+  };
+
+  const relTime = formatRelativeTime(message.created_at);
+
   return (
-    <div className="space-y-3">
+    <div className="space-y-2.5">
       {message.reasoning && <ThinkingAccordion reasoning={message.reasoning} />}
 
-      {toolRuns.length > 0 && (
-        <div className="flex flex-wrap gap-1.5">
-          {toolRuns.map((tr) => (
-            <ToolRunPill
-              key={tr.id}
-              toolName={tr.tool_name}
-              toolSummary={tr.tool_summary}
-              status={tr.status}
-              argsJson={tr.args_json}
-              resultJson={tr.result_json}
-              durationMs={tr.duration_ms}
-            />
-          ))}
-        </div>
-      )}
+      {activityTools.length > 0 && <TurnActivityAccordion tools={activityTools} />}
 
       {message.content.trim().length > 0 && <MarkdownView content={message.content} />}
 
+      {toolRuns.length > 0 && onReview && (
+        <FilesChangedPill toolRuns={toolRuns} onReview={onReview} />
+      )}
+
       {message.status !== 'complete' && (
         <div className="text-[11px] italic text-slate-500">Turn {message.status}</div>
+      )}
+
+      {message.content.trim().length > 0 && (
+        <div className="flex items-center gap-2 pt-0.5 text-slate-500">
+          <button
+            type="button"
+            onClick={handleCopy}
+            title={copied ? 'Copied' : 'Copy response'}
+            aria-label={copied ? 'Copied' : 'Copy response'}
+            className="rounded p-1 transition hover:bg-[#161b22] hover:text-slate-200"
+          >
+            {copied ? (
+              <Check className="h-3.5 w-3.5 text-emerald-400" />
+            ) : (
+              <Copy className="h-3.5 w-3.5" />
+            )}
+          </button>
+          {relTime && <span className="text-[11px]">{relTime}</span>}
+        </div>
       )}
 
       {isCompactionBoundary && <CompactionDivider />}

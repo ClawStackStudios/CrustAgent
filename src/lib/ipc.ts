@@ -219,8 +219,14 @@ export const ipc = {
     invoke<import('./types').GitDiffFile[]>('list_agent_edits', { conversationId }),
   killTerminalCommand: (commandId: string) =>
     invoke<boolean>('kill_terminal_command', { commandId }),
-  runUserTerminalCommand: (workspaceId: string, command: string) =>
+  runUserTerminalCommand: (
+    workspaceId: string,
+    command: string,
+    conversationId?: string | null,
+    taskId?: string | null,
+  ) =>
     invoke<{
+      task_id: string;
       command_id: string;
       exit_code: number | null;
       output: string;
@@ -228,7 +234,63 @@ export const ipc = {
       cancelled: boolean;
       truncated: boolean;
       duration_ms: number;
-    }>('run_user_terminal_command', { workspaceId, command }),
+    }>('run_user_terminal_command', {
+      workspaceId,
+      conversationId: conversationId ?? null,
+      taskId: taskId ?? null,
+      command,
+    }),
+  listTerminalTasks: (
+    workspaceId?: string | null,
+    conversationId?: string | null,
+    runningOnly?: boolean,
+  ) =>
+    invoke<import('../state/useTerminalTasksStore').TaskSnapshot[]>('list_terminal_tasks', {
+      workspaceId: workspaceId ?? null,
+      conversationId: conversationId ?? null,
+      runningOnly: runningOnly ?? false,
+    }),
+  dismissTerminalTask: (taskId: string) =>
+    invoke<boolean>('dismiss_terminal_task', { taskId }),
+  ptySpawn: (
+    workspaceId: string,
+    cols: number,
+    rows: number,
+    conversationId?: string | null,
+  ) =>
+    invoke<import('../state/usePtyStore').PtySnapshot>('pty_spawn', {
+      workspaceId,
+      conversationId: conversationId ?? null,
+      cols,
+      rows,
+    }),
+  ptyWrite: (ptyId: string, data: string) =>
+    invoke<void>('pty_write', { ptyId, data }),
+  ptyResize: (ptyId: string, cols: number, rows: number) =>
+    invoke<void>('pty_resize', { ptyId, cols, rows }),
+  ptyClose: (ptyId: string) =>
+    invoke<boolean>('pty_close', { ptyId }),
+  ptyList: (workspaceId?: string | null) =>
+    invoke<import('../state/usePtyStore').PtySnapshot[]>('pty_list', {
+      workspaceId: workspaceId ?? null,
+    }),
+  listWorkspaceTerminalHistory: (workspaceId: string, limit?: number) =>
+    invoke<
+      Array<{
+        conversation_id: string;
+        conversation_title: string;
+        tool_run_id: string;
+        status: string;
+        duration_ms: number | null;
+        args_json: string;
+        result_json: string | null;
+        created_at: string;
+      }>
+    >('list_workspace_terminal_history', { workspaceId, limit: limit ?? 100 }),
+  resolveQuestion: (
+    questionId: string,
+    resolution: import('../state/useQuestionsStore').QuestionResolution,
+  ) => invoke<boolean>('resolve_question', { questionId, resolution }),
   listCustomizationsOverview: (workspaceId?: string | null) =>
     invoke<CustomizationsOverview>('list_customizations_overview', {
       workspaceId: workspaceId ?? null,

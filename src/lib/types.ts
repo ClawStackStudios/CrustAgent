@@ -520,6 +520,13 @@ export type HarnessEvent =
   | { type: 'tool_call_output_delta'; conversation_id: string; turn_id: string; seq: number; tool_run_id: string; chunk: string }
   | { type: 'gate_requested'; conversation_id: string; turn_id: string; seq: number; gate_id: string; tool_run_id: string; tool_name: string; tool_summary: string; reason: GateReason; reason_detail: string; target_display: string; suggested_prefix: string | null; allow_prefix_option: boolean; suggested_site: string | null; allow_site_options: boolean }
   | { type: 'gate_resolved'; conversation_id: string; turn_id: string; seq: number; gate_id: string; decision: GateDecision; saved_prefix: string | null }
+  | { type: 'question_requested'; conversation_id: string; turn_id: string; seq: number; question_id: string; tool_run_id: string; questions: import('../state/useQuestionsStore').QuestionItem[] }
+  | { type: 'question_resolved'; conversation_id: string; turn_id: string; seq: number; question_id: string; skipped_all: boolean }
+  | { type: 'terminal_task_updated'; task: import('../state/useTerminalTasksStore').TaskSnapshot }
+  | { type: 'terminal_task_chunk'; task_id: string; chunk: string }
+  | { type: 'pty_output'; pty_id: string; data_b64: string }
+  | { type: 'pty_exited'; pty_id: string; exit_code: number | null }
+  | { type: 'steps_updated'; conversation_id: string; turn_id: string; seq: number; steps: import('../state/useStepsStore').StepItem[] }
   | { type: 'tool_call_finished'; conversation_id: string; turn_id: string; seq: number; tool_run_id: string; status: string; result_json: string; duration_ms: number }
   | { type: 'nudge_injected'; conversation_id: string; turn_id: string; seq: number; nudge_kind: string; nudge_names: string[]; summary: string }
   | { type: 'artifact_updated'; conversation_id: string; artifact: ArtifactRecord }

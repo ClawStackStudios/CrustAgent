@@ -53,11 +53,12 @@ pub fn tool_schemas_for_mode(mode: SchemaMode) -> Vec<Value> {
     ) {
         schemas.push(fn_schema(
             "view_file",
-            "Read a UTF-8 file with 1-indexed line numbers (capped at 500 lines / 40 KiB).",
+            "Read a UTF-8 file with 1-indexed line numbers (capped at 800 lines / 46 KiB) or paginate by byte_offset.",
             serde_json::from_value(json!({
                 "path": { "type": "string", "description": "Path relative to workspace root or absolute path." },
                 "start_line": { "type": "integer", "description": "1-indexed inclusive start line (default 1)." },
-                "end_line": { "type": "integer", "description": "1-indexed inclusive end line." }
+                "end_line": { "type": "integer", "description": "1-indexed inclusive end line." },
+                "byte_offset": { "type": "integer", "description": "Optional raw byte offset for paginating long/minified files." }
             })).unwrap(),
             vec!["path"],
         ));
@@ -90,6 +91,8 @@ pub fn tool_schemas_for_mode(mode: SchemaMode) -> Vec<Value> {
                 "path": { "type": "string", "description": "Root directory (default '.')." },
                 "query": { "type": "string", "description": "Literal text or regex pattern." },
                 "is_regex": { "type": "boolean", "description": "Treat query as regex (default false)." },
+                "include_glob": { "type": "string", "description": "Optional filename or relative path glob filter (e.g. '*.rs', 'src/*')." },
+                "context_lines": { "type": "integer", "description": "Optional surrounding lines before/after each match (0-5, default 0)." },
                 "limit": { "type": "integer", "description": "Max matches (default 100, max 300)." }
             })).unwrap(),
             vec!["query"],
@@ -124,12 +127,40 @@ pub fn tool_schemas_for_mode(mode: SchemaMode) -> Vec<Value> {
         ));
 
         schemas.push(fn_schema(
+            "multi_replace_file_content",
+            "Atomically apply multiple non-overlapping 1-indexed line-range replacements to a single file (all-or-nothing, preserves CRLF/LF).",
+            serde_json::from_value(json!({
+                "path": { "type": "string" },
+                "chunks": {
+                    "type": "array",
+                    "description": "Up to 50 non-overlapping replacement chunks.",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "start_line": { "type": "integer" },
+                            "end_line": { "type": "integer" },
+                            "target_content": { "type": "string" },
+                            "replacement_content": { "type": "string" },
+                            "allow_multiple": { "type": "boolean" }
+                        },
+                        "required": ["start_line", "end_line", "target_content", "replacement_content"]
+                    }
+                }
+            })).unwrap(),
+            vec!["path", "chunks"],
+        ));
+
+        schemas.push(fn_schema(
             "run_command",
-            "Execute a shell command inside the workspace (subject to Secure/Turbo Permission Gate and Hard Safety Floor).",
+            "Execute a shell command inside the workspace (subject to Secure/Turbo Permission Gate and Hard Safety Floor). Pass wait_ms (0-10000) to detach long-running commands/daemons into background.",
             serde_json::from_value(json!({
                 "command": { "type": "string", "description": "Shell command to execute." },
                 "cwd": { "type": "string", "description": "Optional working directory (defaults to workspace root)." },
-                "timeout_secs": { "type": "integer", "description": "Timeout in seconds (default 120, max 600)." }
+                "timeout_secs": { "type": "integer", "description": "Timeout in seconds (default 120, max 600)." },
+                "wait_ms": { "type": "integer", "description": "Optional ms (0-10000) to wait synchronously before returning task_id while command continues running in background." },
+                "is_daemon": { "type": "boolean", "description": "Mark as a long-running daemon/dev server (no default exit expected)." },
+                "run_persistent": { "type": "boolean", "description": "Run inside a persistent shell session that preserves cwd and exported env vars across calls." },
+                "terminal_id": { "type": "string", "description": "Reuse an existing persistent shell session returned by a prior run_persistent call." }
             })).unwrap(),
             vec!["command"],
         ));
@@ -141,6 +172,34 @@ pub fn tool_schemas_for_mode(mode: SchemaMode) -> Vec<Value> {
                 "command_id": { "type": "string" }
             })).unwrap(),
             vec!["command_id"],
+        ));
+
+        schemas.push(fn_schema(
+            "manage_task",
+            "List, inspect status/output, or kill background agent tasks owned by this conversation.",
+            serde_json::from_value(json!({
+                "action": { "type": "string", "enum": ["list", "status", "kill"] },
+                "task_id": { "type": "string", "description": "Required for 'status' and 'kill'." }
+            })).unwrap(),
+            vec!["action"],
+        ));
+
+        schemas.push(fn_schema(
+            "schedule",
+            "List, create, pause, resume, or delete persistent recurring automations for this workspace.",
+            serde_json::from_value(json!({
+                "action": { "type": "string", "enum": ["list", "create", "pause", "resume", "delete"] },
+                "automation_id": { "type": "string", "description": "Required for pause, resume, delete." },
+                "name": { "type": "string", "description": "Short automation title (required for create)." },
+                "prompt": { "type": "string", "description": "Instructions to execute on each run (required for create)." },
+                "cadence": { "type": "string", "enum": ["hourly", "daily", "weekday", "weekly", "custom"] },
+                "time_hhmm": { "type": "string", "description": "24-hour local time HH:MM (default 09:00)." },
+                "cron_expr": { "type": "string", "description": "5-field cron expression when cadence='custom'." },
+                "conversation_mode": { "type": "string", "enum": ["same", "new"] },
+                "model_id": { "type": "string" },
+                "enabled": { "type": "boolean" }
+            })).unwrap(),
+            vec!["action"],
         ));
 
     }
@@ -155,7 +214,8 @@ pub fn tool_schemas_for_mode(mode: SchemaMode) -> Vec<Value> {
                 "summary": { "type": "string", "description": "Optional 1-2 sentence summary stored in .metadata.json and index." },
                 "content": { "type": "string", "description": "Markdown content (GFM, code blocks, Mermaid diagrams)." },
                 "artifact_kind": { "type": "string", "enum": ["general", "task_list", "walkthrough", "plan"], "description": "Semantic artifact kind ('task_list' for live checklists, 'walkthrough' for completion summaries, 'plan' for implementation plans)." },
-                "push_to_user": { "type": "boolean", "description": "Surface an inline push card in chat and open/update in the right panel (set true for task_list.md, walkthrough.md, and plans)." }
+                "push_to_user": { "type": "boolean", "description": "Surface an inline push card in chat and open/update in the right panel (set true for task_list.md, walkthrough.md, and plans)." },
+                "request_feedback": { "type": "boolean", "description": "Mark artifact as requesting user review with a Proceed action in the inline push card." }
             })).unwrap(),
             vec!["filename", "title", "content"],
         ));
@@ -178,6 +238,46 @@ pub fn tool_schemas_for_mode(mode: SchemaMode) -> Vec<Value> {
                 "max_results": { "type": "integer", "description": "Max results to return (default 8, max 15)." }
             })).unwrap(),
             vec!["query"],
+        ));
+
+        schemas.push(fn_schema(
+            "ask_question",
+            "Ask the user 1-5 structured multiple-choice clarification questions (with optional multi-select and free-text write-in). Pauses cleanly until answered or skipped.",
+            serde_json::from_value(json!({
+                "questions": {
+                    "type": "array",
+                    "description": "1-5 questions to ask the user.",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "question": { "type": "string" },
+                            "options": { "type": "array", "items": { "type": "string" }, "description": "2-10 selectable options (prefix recommended choice with '(Recommended)')." },
+                            "is_multi_select": { "type": "boolean" }
+                        },
+                        "required": ["question", "options"]
+                    }
+                }
+            })).unwrap(),
+            vec!["questions"],
+        ));
+
+        schemas.push(fn_schema(
+            "update_steps",
+            "Show the user a live checklist of 1-12 ordered steps you are executing (send the full list each call; mark finished steps 'done' and active ones 'in_progress').",
+            serde_json::from_value(json!({
+                "steps": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "title": { "type": "string", "description": "Short imperative step label (2-6 words)." },
+                            "status": { "type": "string", "enum": ["pending", "in_progress", "done", "skipped", "failed"] }
+                        },
+                        "required": ["title", "status"]
+                    }
+                }
+            })).unwrap(),
+            vec!["steps"],
         ));
 
         if mode == SchemaMode::Normal {
@@ -358,6 +458,7 @@ mod tests {
         assert!(names.contains(&"write_artifact".to_string()));
         assert!(!names.contains(&"write_to_file".to_string()));
         assert!(!names.contains(&"replace_file_content".to_string()));
+        assert!(!names.contains(&"multi_replace_file_content".to_string()));
         assert!(!names.contains(&"run_command".to_string()));
     }
 
@@ -373,6 +474,7 @@ mod tests {
         assert!(names.contains(&"grep_search".to_string()));
         assert!(names.contains(&"brain_read_story".to_string()));
         assert!(!names.contains(&"write_to_file".to_string()));
+        assert!(!names.contains(&"multi_replace_file_content".to_string()));
         assert!(!names.contains(&"run_command".to_string()));
     }
 }

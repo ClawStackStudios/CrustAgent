@@ -192,6 +192,8 @@ pub async fn execute_tool_batch(
             gate: deps.gate,
             terminals: deps.terminals,
             redactor: deps.redactor,
+            event_sink: deps.sink,
+            next_seq: &|| state.next_seq(),
             cancel: state.cancel.clone(),
         };
 

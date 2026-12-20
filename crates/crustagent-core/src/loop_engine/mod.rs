@@ -365,6 +365,24 @@ impl LoopEngine {
                     }
                 }
 
+                let completed_tasks = self.terminals.tasks().drain_completed_notifications(conversation_id);
+                if !completed_tasks.is_empty() {
+                    let lines: Vec<String> = completed_tasks
+                        .iter()
+                        .map(|t| {
+                            format!(
+                                "- Background task {} ({}) finished with status {:?}, exit_code={:?}.",
+                                t.task_id, t.command_preview, t.status, t.exit_code
+                            )
+                        })
+                        .collect();
+                    let notice = format!("Completed background tasks:\n{}", lines.join("\n"));
+                    match nudge {
+                        Some(ref mut n) => { n.names.push("TaskDone".into()); n.prompt.push('\n'); n.prompt.push_str(&notice); }
+                        None => nudge = Some(EphemeralNudge { names: vec!["TaskDone".into()], kind: "task_done".into(), prompt: notice }),
+                    }
+                }
+
                 if let Some(ref n) = nudge {
                     self.sink.emit(HarnessEvent::NudgeInjected {
                         conversation_id: conversation_id.to_string(), turn_id: state.turn_id.clone(),

@@ -16,6 +16,7 @@ hex = "0.4"
 html2text = "0.14"
 ignore = "0.4"
 keyring = { version = "3", default-features = false, features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
+portable-pty = "0.8"
 regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "json", "stream", "gzip", "brotli"] }
 rusqlite = { version = "0.32", features = ["bundled"] }

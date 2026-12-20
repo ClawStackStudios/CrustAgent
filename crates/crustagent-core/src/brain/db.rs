@@ -7,7 +7,38 @@ use rusqlite::{params, Connection};
 use crate::brain::{set_file_0600, BrainPaths};
 use crate::error::{CoreError, CoreResult};
 
-const LATEST_MIGRATION_VERSION: i64 = 6;
+const LATEST_MIGRATION_VERSION: i64 = 7;
+
+const MIGRATION_007_AUTOMATIONS: &str = r#"
+CREATE TABLE IF NOT EXISTS automations (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    prompt TEXT NOT NULL,
+    model_id TEXT NULL,
+    conversation_mode TEXT NOT NULL DEFAULT 'same' CHECK(conversation_mode IN ('same', 'new')),
+    target_conversation_id TEXT NULL,
+    cadence TEXT NOT NULL DEFAULT 'daily' CHECK(cadence IN ('hourly', 'daily', 'weekday', 'weekly', 'custom')),
+    time_hhmm TEXT NOT NULL DEFAULT '09:00',
+    cron_expr TEXT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    last_run_at TEXT NULL,
+    next_run_at TEXT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS automation_runs (
+    id TEXT PRIMARY KEY,
+    automation_id TEXT NOT NULL REFERENCES automations(id) ON DELETE CASCADE,
+    conversation_id TEXT NULL,
+    status TEXT NOT NULL CHECK(status IN ('running', 'succeeded', 'failed', 'skipped')),
+    summary TEXT NULL,
+    started_at TEXT NOT NULL,
+    finished_at TEXT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_automations_due ON automations(enabled, next_run_at);
+CREATE INDEX IF NOT EXISTS idx_automation_runs_auto ON automation_runs(automation_id, started_at DESC);
+"#;
 
 const MIGRATION_006_PERMISSION_PRESETS: &str = r#"
 ALTER TABLE workspaces ADD COLUMN permission_mode_override TEXT NULL CHECK(permission_mode_override IS NULL OR permission_mode_override IN ('request_review', 'secure', 'default', 'turbo'));
@@ -367,6 +398,7 @@ fn run_migrations(conn: &Connection) -> CoreResult<()> {
         (4, "004_governance_and_artifacts", MIGRATION_004_GOVERNANCE_AND_ARTIFACTS),
         (5, "005_goals_and_customizations", MIGRATION_005_GOALS_AND_CUSTOMIZATIONS),
         (6, "006_permission_presets", MIGRATION_006_PERMISSION_PRESETS),
+        (7, "007_automations", MIGRATION_007_AUTOMATIONS),
     ];
 
     for &(version, name, sql) in migrations {

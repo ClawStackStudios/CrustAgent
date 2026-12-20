@@ -160,7 +160,11 @@ pub fn select_due_nudges(
                 let has_mutation = runs.iter().rev().take(TRAIL_CADENCE_TOOLS as usize).any(|r| {
                     matches!(
                         r.tool_name.as_str(),
-                        "write_to_file" | "replace_file_content" | "run_command" | "write_artifact"
+                        "write_to_file"
+                            | "replace_file_content"
+                            | "multi_replace_file_content"
+                            | "run_command"
+                            | "write_artifact"
                     )
                 });
                 if has_mutation { TRAIL_CADENCE_TOOLS } else { TRAIL_CADENCE_TOOLS * 2 }

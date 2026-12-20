@@ -267,3 +267,101 @@ Append-only auditable companion to `myStory.md` capturing context, source, optio
 **Confidence**: high — `tsc --noEmit && vite build` passed cleanly.
 **Pattern reference**: `Extends module-level-empty-constants`
 **Outcome**: Clean separation of concerns; `ArtifactLineReview.tsx`, `ArtifactViewer.tsx`, `ComposerDock.tsx`, and `CenterPane.tsx` consume it without coupling to `useBrainPanelStore.ts`.
+
+## Split `TOOL-03` Into `TOOL-03a` (Async Task Registry) and `TOOL-03b` (Interactive PTY) — 2026-12-19 16:03
+
+**Context**: Lucas shared 6 screenshots of Antigravity's terminal panel showing a real interactive shell (`bash$ █`), `Project | Conversation` scope, and session-sidebar controls.
+**Source**: collaborative
+**Options considered**:
+- Bundle `portable-pty` + `xterm.js` into the same stroke as async `run_command` + `manage_task` + `TerminalView` 3-section refactor — delivers everything at once, but couples native PTY/CSP risk with backend task-tracking fixes.
+- Split into **`TOOL-03a`** (`task_registry.rs`, upfront `task_id`, streaming user IPC, `manage_task`, 3-section UI) and **`TOOL-03b`** (`portable-pty` + `xterm.js` follow-up) — isolates blast radius and ships working Kill/streaming immediately.
+**Chosen**: Split into `TOOL-03a` then `TOOL-03b`.
+**Felt reason**: Fault-domain containment and keeping zero new native/npm dependencies until `TOOL-03a` proves out live.
+**Valence**: positive
+**Confidence**: high — verified both Rust core and Tauri CSP boundaries.
+**Pattern reference**: `New pattern — first instance.`
+**Outcome**: Locked in `tooling_19_rung_ladder.md` and `tooling_alignment_issue_tracker.md`.
+
+## Default Background Task Wakeup to Next-Turn Tail Injection — 2026-12-19 16:05
+
+**Context**: During Rung 16 of the 19-Rung Causal Ladder, I noticed reactive completion wakeups from async `run_command` would collide with CrustAgent's single-flight turn model and idle spend expectations.
+**Source**: self-generated
+**Options considered**:
+- Auto-start a new LLM turn whenever any background command finishes — responsive, but risks unexpected OpenRouter spend while the user is idle.
+- Queue completion notifications onto the next turn tail by default (`$0` surprise spend), auto-waking only during an active `/goal` run.
+**Chosen**: Next-turn tail injection by default; auto-wake only during active `/goal`.
+**Felt reason**: Protecting the existing `$0` surprise-spend invariant established by `/goal` cold-boot recovery.
+**Valence**: positive
+**Confidence**: high — matches existing loop-engine turn semantics.
+**Pattern reference**: `Extends trust-boundary-separates-user-from-agent`
+**Outcome**: Approved and locked by Lucas.
+
+## Exclude `__pycache__/` and `.agents/scratch/` From Checkpoint Commit `b9fcabd` — 2026-12-19 16:14
+
+**Context**: Lucas asked to checkpoint the uncommitted Dec 19 working tree on `main` and cut a new branch for tooling work.
+**Source**: self-generated
+**Options considered**:
+- Run `git add -A` — fastest, but pulls compiled Python bytecode and scratch PDFs/clones into Git history.
+- Stage project source, brain registers, agents, and plugin files explicitly while verifying zero `__pycache__`, `.pyc`, or `.agents/scratch/` entries in the index.
+**Chosen**: Explicit staging with post-stage grep check.
+**Felt reason**: Keeping repository history clean and deterministic before branching.
+**Valence**: positive
+**Confidence**: high — index check printed `CLEAN: no pyc/scratch staged`.
+**Pattern reference**: `Extends read-before-claiming`
+**Outcome**: Committed cleanly on `main` as `b9fcabd` and switched to `feat/tooling-alignment`.
+
+## Host New Coordinators and Registries Inside Existing Owners — 2026-12-19 17:15
+
+**Context**: Implementing `TOOL-02` (`ask_question`), `TOOL-03a` (`task_registry`), `TOOL-06` (`persistent_shell`), and `TOOL-03b` (`pty_session`) required lifecycle management and clean shutdown.
+**Source**: self-generated
+**Options considered**:
+- Add four new top-level fields to `LoopEngine::new`, `AppState`, and integration tests — explicit wiring, but creates broad signature churn across existing callers and risks missing shutdown hooks.
+- Host `QuestionCoordinator` inside `GateCoordinator` and `TaskRegistry` / `PersistentShellRegistry` / `PtyRegistry` inside `ActiveTerminalRegistry` — zero signature churn and inherits `graceful_shutdown()` automatically.
+**Chosen**: Host inside existing `GateCoordinator` and `ActiveTerminalRegistry`.
+**Felt reason**: Containing blast radius and reusing the shutdown seam that already works.
+**Valence**: positive
+**Confidence**: high — all four tools integrated cleanly across `f2dd2ce`, `7f7d3ff`, and `418ac4b`.
+**Pattern reference**: `New pattern — first instance.`
+**Outcome**: Zero signature breakage across `LoopEngine` callers; `graceful_shutdown()` covers active tasks, persistent shells, and PTYs.
+
+## Batch PTY Output Into Standalone ~20ms Base64 Frames in Reader Thread — 2026-12-20 03:20
+
+**Context**: Designing `TOOL-03b` (`pty_session.rs`) required streaming arbitrary binary terminal bytes from `portable-pty` over Tauri IPC without corrupting frames.
+**Source**: self-generated
+**Options considered**:
+- Base64-encode every raw read chunk and concatenate strings in `TauriChannelSink` — simpler loop, but concatenated base64 fragments break decoding on the client.
+- Buffer raw bytes inside the reader thread and flush standalone valid base64 frames every ~20ms — slight buffering complexity, but guarantees valid frames and avoids IPC flooding.
+**Chosen**: Standalone ~20ms raw-byte batching inside the reader thread.
+**Felt reason**: Preventing subtle stream-corruption bugs and keeping WebView IPC overhead bounded.
+**Valence**: positive
+**Confidence**: high — compiles cleanly in `418ac4b` (`cargo check` + `vite build`); live interactive PTY latency still pending `tauri dev` verification.
+**Pattern reference**: `New pattern — first instance.`
+**Outcome**: Landed in `418ac4b`; awaiting live terminal typing/resize check.
+
+## Move `list_due_automations_now()` Into `crustagent-core` Instead of Adding `chrono` to `src-tauri` — 2026-12-20 03:00
+
+**Context**: `src-tauri/src/ipc/automation_cmds.rs` failed to compile (`E0432`) because `src-tauri/Cargo.toml` does not directly depend on `chrono`.
+**Source**: self-generated
+**Options considered**:
+- Add `chrono` (and `uuid`) to `src-tauri/Cargo.toml` — quick fix, but expands the thin IPC shell's dependency surface.
+- Put `BrainDb::list_due_automations_now()` in `crustagent-core` and keep `src-tauri` thin with stdlib fallbacks — respects crate layering.
+**Chosen**: Keep time/UUID logic inside `crustagent-core` and stdlib in `src-tauri`.
+**Felt reason**: Keeping `src-tauri` as a thin IPC boundary rather than duplicating core dependencies.
+**Valence**: positive
+**Confidence**: high — resolved `E0432` and `E0433` cleanly in `0ac11e3`.
+**Pattern reference**: `Extends reuse-existing-seam`
+**Outcome**: `cargo check -p crustagent-desktop` passed without modifying `src-tauri/Cargo.toml`.
+
+## Verify `useBrainPanelStore.ts` Before Wiring `CenterPane.tsx` (`setMode` vs `setActiveTab`) — 2026-12-20 06:50
+
+**Context**: While wiring `UI-01`–`UI-06` into `MessageTurn.tsx` and `CenterPane.tsx`, `BackgroundTasksBadge.tsx` already called `setActiveTab('terminal')` while `FilesChangedPill` needed to open `review`.
+**Source**: self-generated
+**Options considered**:
+- Wire `CenterPane.tsx` directly using `setActiveTab` based on the earlier plan summary — faster, but would fail `tsc`.
+- Read `useBrainPanelStore.ts` first to confirm exact union types — costs one quick read, prevents broken wiring.
+**Chosen**: Read `useBrainPanelStore.ts`, switch both `BackgroundTasksBadge.tsx` and `CenterPane.tsx` to `setMode('terminal' | 'review')`.
+**Felt reason**: Stopping the recurring "guess the identifier instead of reading the body" habit before hitting the compiler.
+**Valence**: positive
+**Confidence**: high — `tsc --noEmit && npm run build` passed on the first run.
+**Pattern reference**: `Extends read-before-claiming`
+**Outcome**: Caught and fixed before verification; clean `2c511db` commit.
