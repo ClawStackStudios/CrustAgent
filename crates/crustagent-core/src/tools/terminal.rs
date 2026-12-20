@@ -25,6 +25,7 @@ pub struct ActiveTerminalRegistry {
     handles: Arc<Mutex<HashMap<String, CancellationToken>>>,
     tasks: crate::tools::task_registry::TaskRegistry,
     shells: crate::tools::persistent_shell::PersistentShellRegistry,
+    ptys: crate::tools::pty_session::PtyRegistry,
 }
 
 impl ActiveTerminalRegistry {
@@ -34,6 +35,10 @@ impl ActiveTerminalRegistry {
 
     pub fn shells(&self) -> &crate::tools::persistent_shell::PersistentShellRegistry {
         &self.shells
+    }
+
+    pub fn ptys(&self) -> &crate::tools::pty_session::PtyRegistry {
+        &self.ptys
     }
 
     pub fn register(&self, command_id: String, cancel: CancellationToken) {
@@ -80,6 +85,7 @@ impl ActiveTerminalRegistry {
         }
         self.tasks.kill_all();
         self.shells.kill_all();
+        self.ptys.kill_all();
     }
 
     /// Number of running terminal commands still awaiting process-group reap.

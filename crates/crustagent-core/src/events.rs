@@ -111,6 +111,14 @@ pub enum HarnessEvent {
         task_id: String,
         chunk: String,
     },
+    PtyOutput {
+        pty_id: String,
+        data_b64: String,
+    },
+    PtyExited {
+        pty_id: String,
+        exit_code: Option<i32>,
+    },
     ClassifierAnalyzed {
         conversation_id: String,
         turn_id: String,

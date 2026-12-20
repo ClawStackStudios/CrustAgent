@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { dispatchPtyOutput, usePtyStore } from './usePtyStore';
 import { useQuestionsStore } from './useQuestionsStore';
 import { useTerminalTasksStore } from './useTerminalTasksStore';
 import { formatIpcError, ipc } from '../lib/ipc';
@@ -387,6 +388,14 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
 
       case 'terminal_task_chunk':
         useTerminalTasksStore.getState().appendChunk(ev.task_id, ev.chunk);
+        break;
+
+      case 'pty_output':
+        dispatchPtyOutput(ev.pty_id, ev.data_b64);
+        break;
+
+      case 'pty_exited':
+        usePtyStore.getState().markExited(ev.pty_id);
         break;
 
       case 'nudge_injected':

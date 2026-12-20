@@ -252,6 +252,28 @@ export const ipc = {
     }),
   dismissTerminalTask: (taskId: string) =>
     invoke<boolean>('dismiss_terminal_task', { taskId }),
+  ptySpawn: (
+    workspaceId: string,
+    cols: number,
+    rows: number,
+    conversationId?: string | null,
+  ) =>
+    invoke<import('../state/usePtyStore').PtySnapshot>('pty_spawn', {
+      workspaceId,
+      conversationId: conversationId ?? null,
+      cols,
+      rows,
+    }),
+  ptyWrite: (ptyId: string, data: string) =>
+    invoke<void>('pty_write', { ptyId, data }),
+  ptyResize: (ptyId: string, cols: number, rows: number) =>
+    invoke<void>('pty_resize', { ptyId, cols, rows }),
+  ptyClose: (ptyId: string) =>
+    invoke<boolean>('pty_close', { ptyId }),
+  ptyList: (workspaceId?: string | null) =>
+    invoke<import('../state/usePtyStore').PtySnapshot[]>('pty_list', {
+      workspaceId: workspaceId ?? null,
+    }),
   listWorkspaceTerminalHistory: (workspaceId: string, limit?: number) =>
     invoke<
       Array<{

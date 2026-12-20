@@ -1,11 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { History, PanelRight, Plus, Terminal } from 'lucide-react';
 import { formatIpcError, ipc } from '../../lib/ipc';
 import { useChatStreamStore } from '../../state/useChatStreamStore';
+import { usePtyStore } from '../../state/usePtyStore';
 import { useTerminalTasksStore } from '../../state/useTerminalTasksStore';
 import { useWorkbenchStore } from '../../state/useWorkbenchStore';
 import { TerminalCanvas } from './terminal/TerminalCanvas';
 import { TerminalHistoryList } from './terminal/TerminalHistoryList';
+import { TerminalPtyView } from './terminal/TerminalPtyView';
 import { TerminalSidebar, type TerminalSelection } from './terminal/TerminalSidebar';
 import { useTerminalHistory } from './terminal/useTerminalHistory';
 
@@ -15,6 +17,11 @@ export function TerminalView() {
   const detail = useChatStreamStore((s) => (activeConvId ? s.detailsByConv[activeConvId] : undefined));
   const liveTurn = useChatStreamStore((s) => (activeConvId ? s.liveTurnsByConv[activeConvId] : undefined));
   const terminalOutputByToolRun = useChatStreamStore((s) => s.terminalOutputByToolRun);
+
+  const ptysById = usePtyStore((s) => s.ptysById);
+  const upsertPty = usePtyStore((s) => s.upsertPty);
+  const removePty = usePtyStore((s) => s.removePty);
+  const hydratePtys = usePtyStore((s) => s.hydratePtys);
 
   const tasksById = useTerminalTasksStore((s) => s.tasksById);
   const outputByTaskId = useTerminalTasksStore((s) => s.outputByTaskId);
@@ -26,9 +33,21 @@ export function TerminalView() {
   const [selection, setSelection] = useState<TerminalSelection>({ kind: 'terminal' });
   const [killingId, setKillingId] = useState<string | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
-  const [cmdInput, setCmdInput] = useState('');
-  const [runningCmd, setRunningCmd] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const autoSpawnedWsRef = useRef<Set<string>>(new Set());
+
+  const spawnPty = useCallback(async () => {
+    if (!activeWorkspaceId) return null;
+    setErrorBanner(null);
+    try {
+      const snap = await ipc.ptySpawn(activeWorkspaceId, 80, 24, activeConvId);
+      upsertPty(snap);
+      setSelection({ kind: 'pty', ptyId: snap.pty_id });
+      return snap;
+    } catch (err) {
+      setErrorBanner(formatIpcError(err));
+      return null;
+    }
+  }, [activeWorkspaceId, activeConvId, upsertPty]);
 
   useEffect(() => {
     if (!activeWorkspaceId) return;
@@ -36,7 +55,23 @@ export function TerminalView() {
       .listTerminalTasks(activeWorkspaceId, scope === 'conversation' ? activeConvId : null, false)
       .then((rows) => hydrateTasks(rows))
       .catch(() => {});
-  }, [activeWorkspaceId, activeConvId, scope, hydrateTasks]);
+    ipc
+      .ptyList(activeWorkspaceId)
+      .then((rows) => {
+        hydratePtys(rows);
+        if (rows.length > 0) {
+          setSelection((prev) =>
+            prev.kind === 'terminal' ? { kind: 'pty', ptyId: rows[0].pty_id } : prev,
+          );
+          return;
+        }
+        if (!autoSpawnedWsRef.current.has(activeWorkspaceId)) {
+          autoSpawnedWsRef.current.add(activeWorkspaceId);
+          void spawnPty();
+        }
+      })
+      .catch(() => {});
+  }, [activeWorkspaceId, activeConvId, scope, hydrateTasks, hydratePtys, spawnPty]);
 
   const activeHistory = useTerminalHistory(
     activeWorkspaceId,
@@ -47,35 +82,56 @@ export function TerminalView() {
     terminalOutputByToolRun,
   );
 
-  const scopedTasks = useMemo(() => {
-    return Object.values(tasksById)
-      .filter((t) => {
-        if (!activeWorkspaceId || t.workspace_id !== activeWorkspaceId) return false;
-        if (scope === 'conversation' && activeConvId && t.conversation_id !== activeConvId) {
-          return false;
-        }
-        return true;
-      })
-      .sort((a, b) => b.started_at.localeCompare(a.started_at));
-  }, [tasksById, activeWorkspaceId, activeConvId, scope]);
-
-  const userTasks = useMemo(
-    () => scopedTasks.filter((t) => t.owner === 'user'),
-    [scopedTasks],
+  const userPtys = useMemo(
+    () =>
+      Object.values(ptysById)
+        .filter((p) => {
+          if (!activeWorkspaceId || p.workspace_id !== activeWorkspaceId) return false;
+          if (scope === 'conversation' && activeConvId && p.conversation_id !== activeConvId) {
+            return false;
+          }
+          return true;
+        })
+        .sort((a, b) => b.started_at.localeCompare(a.started_at)),
+    [ptysById, activeWorkspaceId, activeConvId, scope],
   );
+
   const agentTasks = useMemo(
-    () => scopedTasks.filter((t) => t.owner === 'agent' && t.status === 'running'),
-    [scopedTasks],
+    () =>
+      Object.values(tasksById)
+        .filter((t) => {
+          if (!activeWorkspaceId || t.workspace_id !== activeWorkspaceId) return false;
+          if (scope === 'conversation' && activeConvId && t.conversation_id !== activeConvId) {
+            return false;
+          }
+          return t.owner === 'agent' && t.status === 'running';
+        })
+        .sort((a, b) => b.started_at.localeCompare(a.started_at)),
+    [tasksById, activeWorkspaceId, activeConvId, scope],
   );
 
-  const selectedTask =
-    selection.kind === 'task'
-      ? tasksById[selection.taskId] ?? null
+  const selectedPty =
+    selection.kind === 'pty'
+      ? ptysById[selection.ptyId] ?? null
       : selection.kind === 'terminal'
-        ? userTasks[0] ?? agentTasks[0] ?? null
+        ? userPtys[0] ?? null
         : null;
+  const selectedTask =
+    selection.kind === 'task' ? tasksById[selection.taskId] ?? null : null;
 
-  const handleKill = async (taskId: string) => {
+  const handleClosePty = async (ptyId: string) => {
+    removePty(ptyId);
+    if (selection.kind === 'pty' && selection.ptyId === ptyId) {
+      setSelection({ kind: 'terminal' });
+    }
+    try {
+      await ipc.ptyClose(ptyId);
+    } catch (e) {
+      setErrorBanner(formatIpcError(e));
+    }
+  };
+
+  const handleKillTask = async (taskId: string) => {
     setKillingId(taskId);
     setErrorBanner(null);
     try {
@@ -87,7 +143,7 @@ export function TerminalView() {
     }
   };
 
-  const handleDismiss = async (taskId: string) => {
+  const handleDismissTask = async (taskId: string) => {
     removeTask(taskId);
     if (selection.kind === 'task' && selection.taskId === taskId) {
       setSelection({ kind: 'terminal' });
@@ -99,32 +155,19 @@ export function TerminalView() {
     }
   };
 
-  const handleRunUserCommand = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const cmd = cmdInput.trim();
-    if (!cmd || !activeWorkspaceId || runningCmd) return;
-    const taskId =
-      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-        ? crypto.randomUUID()
-        : `user-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-    setCmdInput('');
-    setRunningCmd(true);
-    setErrorBanner(null);
-    setSelection({ kind: 'task', taskId });
-    try {
-      await ipc.runUserTerminalCommand(activeWorkspaceId, cmd, activeConvId, taskId);
-    } catch (err) {
-      setErrorBanner(formatIpcError(err));
-    } finally {
-      setRunningCmd(false);
-    }
+  const handlePopulateFromHistory = async (cmd: string) => {
+    const target = selectedPty?.alive ? selectedPty : userPtys.find((p) => p.alive) ?? (await spawnPty());
+    if (!target) return;
+    setSelection({ kind: 'pty', ptyId: target.pty_id });
+    // Populate without trailing newline so user reviews before pressing Enter
+    await ipc.ptyWrite(target.pty_id, cmd);
   };
 
   if (!activeWorkspaceId) {
     return (
       <div className="flex h-full flex-col items-center justify-center p-6 text-center text-xs text-slate-500">
         <Terminal className="mb-2 h-6 w-6 text-slate-600" />
-        <p>Select a workspace to run commands or view terminal streams.</p>
+        <p>Select a workspace to open an interactive terminal.</p>
       </div>
     );
   }
@@ -162,12 +205,9 @@ export function TerminalView() {
           </button>
           <button
             type="button"
-            onClick={() => {
-              setSelection({ kind: 'terminal' });
-              inputRef.current?.focus();
-            }}
-            title="New command (focus input)"
-            aria-label="New command"
+            onClick={() => void spawnPty()}
+            title="Add Terminal"
+            aria-label="Add Terminal"
             className="rounded p-1 text-slate-400 transition hover:bg-[#212835] hover:text-slate-100"
           >
             <Plus className="h-3.5 w-3.5" />
@@ -197,59 +237,36 @@ export function TerminalView() {
           {selection.kind === 'history' ? (
             <TerminalHistoryList
               entries={activeHistory}
-              onPopulateCommand={(cmd) => {
-                setCmdInput(cmd);
-                setSelection({ kind: 'terminal' });
-                inputRef.current?.focus();
-              }}
+              onPopulateCommand={(cmd) => void handlePopulateFromHistory(cmd)}
             />
-          ) : (
+          ) : selectedTask ? (
             <TerminalCanvas
               task={selectedTask}
-              output={
-                selectedTask
-                  ? outputByTaskId[selectedTask.task_id] ?? selectedTask.output_tail
-                  : ''
-              }
-              killing={selectedTask ? killingId === selectedTask.task_id : false}
-              onKill={(id) => void handleKill(id)}
-              onDismiss={(id) => void handleDismiss(id)}
+              output={outputByTaskId[selectedTask.task_id] ?? selectedTask.output_tail}
+              killing={killingId === selectedTask.task_id}
+              onKill={(id) => void handleKillTask(id)}
+              onDismiss={(id) => void handleDismissTask(id)}
             />
+          ) : selectedPty ? (
+            <TerminalPtyView pty={selectedPty} />
+          ) : (
+            <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center text-xs text-slate-500">
+              <Terminal className="h-6 w-6 text-slate-600" />
+              <p>No active shell in this view. Click + to open a terminal.</p>
+            </div>
           )}
-
-          <form
-            onSubmit={(e) => void handleRunUserCommand(e)}
-            className="flex items-center gap-2 border-t border-[#262c36] bg-[#0d1117] px-3 py-2"
-          >
-            <span className="font-mono text-xs font-semibold text-emerald-400">$</span>
-            <input
-              ref={inputRef}
-              type="text"
-              value={cmdInput}
-              onChange={(e) => setCmdInput(e.target.value)}
-              placeholder="Run command in workspace (always allowed, not logged)…"
-              disabled={runningCmd}
-              className="min-w-0 flex-1 bg-transparent font-mono text-xs text-slate-100 placeholder:text-slate-600 focus:outline-none disabled:opacity-60"
-            />
-            <button
-              type="submit"
-              disabled={!cmdInput.trim() || runningCmd}
-              className="rounded border border-[#2d3543] bg-[#161b22] px-2.5 py-1 text-[11px] font-medium text-slate-200 transition hover:bg-[#212835] disabled:opacity-40"
-            >
-              {runningCmd ? 'Running…' : 'Run'}
-            </button>
-          </form>
         </div>
 
         {sidebarOpen && (
           <TerminalSidebar
-            userTasks={userTasks}
+            userPtys={userPtys}
             agentTasks={agentTasks}
             selection={selection}
             killingId={killingId}
             onSelect={setSelection}
-            onKill={(id) => void handleKill(id)}
-            onDismiss={(id) => void handleDismiss(id)}
+            onClosePty={(id) => void handleClosePty(id)}
+            onKillTask={(id) => void handleKillTask(id)}
+            onDismissTask={(id) => void handleDismissTask(id)}
           />
         )}
       </div>

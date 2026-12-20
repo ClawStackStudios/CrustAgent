@@ -2,6 +2,7 @@ pub mod automation_cmds;
 pub mod brain_cmds;
 pub mod chat_cmds;
 pub mod dream_cmds;
+pub mod pty_cmds;
 pub mod settings_cmds;
 pub mod workspace_cmds;
 

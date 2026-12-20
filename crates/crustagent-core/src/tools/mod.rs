@@ -7,6 +7,7 @@ pub mod fs_read;
 pub mod fs_write;
 pub mod git_diff;
 pub mod persistent_shell;
+pub mod pty_session;
 pub mod reconstruction_tools;
 pub mod schedule;
 pub mod schemas;
