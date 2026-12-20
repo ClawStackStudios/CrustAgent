@@ -309,3 +309,59 @@ Append-only auditable companion to `myStory.md` capturing context, source, optio
 **Confidence**: high — index check printed `CLEAN: no pyc/scratch staged`.
 **Pattern reference**: `Extends read-before-claiming`
 **Outcome**: Committed cleanly on `main` as `b9fcabd` and switched to `feat/tooling-alignment`.
+
+## Host New Coordinators and Registries Inside Existing Owners — 2026-12-19 17:15
+
+**Context**: Implementing `TOOL-02` (`ask_question`), `TOOL-03a` (`task_registry`), `TOOL-06` (`persistent_shell`), and `TOOL-03b` (`pty_session`) required lifecycle management and clean shutdown.
+**Source**: self-generated
+**Options considered**:
+- Add four new top-level fields to `LoopEngine::new`, `AppState`, and integration tests — explicit wiring, but creates broad signature churn across existing callers and risks missing shutdown hooks.
+- Host `QuestionCoordinator` inside `GateCoordinator` and `TaskRegistry` / `PersistentShellRegistry` / `PtyRegistry` inside `ActiveTerminalRegistry` — zero signature churn and inherits `graceful_shutdown()` automatically.
+**Chosen**: Host inside existing `GateCoordinator` and `ActiveTerminalRegistry`.
+**Felt reason**: Containing blast radius and reusing the shutdown seam that already works.
+**Valence**: positive
+**Confidence**: high — all four tools integrated cleanly across `f2dd2ce`, `7f7d3ff`, and `418ac4b`.
+**Pattern reference**: `New pattern — first instance.`
+**Outcome**: Zero signature breakage across `LoopEngine` callers; `graceful_shutdown()` covers active tasks, persistent shells, and PTYs.
+
+## Batch PTY Output Into Standalone ~20ms Base64 Frames in Reader Thread — 2026-12-20 03:20
+
+**Context**: Designing `TOOL-03b` (`pty_session.rs`) required streaming arbitrary binary terminal bytes from `portable-pty` over Tauri IPC without corrupting frames.
+**Source**: self-generated
+**Options considered**:
+- Base64-encode every raw read chunk and concatenate strings in `TauriChannelSink` — simpler loop, but concatenated base64 fragments break decoding on the client.
+- Buffer raw bytes inside the reader thread and flush standalone valid base64 frames every ~20ms — slight buffering complexity, but guarantees valid frames and avoids IPC flooding.
+**Chosen**: Standalone ~20ms raw-byte batching inside the reader thread.
+**Felt reason**: Preventing subtle stream-corruption bugs and keeping WebView IPC overhead bounded.
+**Valence**: positive
+**Confidence**: high — compiles cleanly in `418ac4b` (`cargo check` + `vite build`); live interactive PTY latency still pending `tauri dev` verification.
+**Pattern reference**: `New pattern — first instance.`
+**Outcome**: Landed in `418ac4b`; awaiting live terminal typing/resize check.
+
+## Move `list_due_automations_now()` Into `crustagent-core` Instead of Adding `chrono` to `src-tauri` — 2026-12-20 03:00
+
+**Context**: `src-tauri/src/ipc/automation_cmds.rs` failed to compile (`E0432`) because `src-tauri/Cargo.toml` does not directly depend on `chrono`.
+**Source**: self-generated
+**Options considered**:
+- Add `chrono` (and `uuid`) to `src-tauri/Cargo.toml` — quick fix, but expands the thin IPC shell's dependency surface.
+- Put `BrainDb::list_due_automations_now()` in `crustagent-core` and keep `src-tauri` thin with stdlib fallbacks — respects crate layering.
+**Chosen**: Keep time/UUID logic inside `crustagent-core` and stdlib in `src-tauri`.
+**Felt reason**: Keeping `src-tauri` as a thin IPC boundary rather than duplicating core dependencies.
+**Valence**: positive
+**Confidence**: high — resolved `E0432` and `E0433` cleanly in `0ac11e3`.
+**Pattern reference**: `Extends reuse-existing-seam`
+**Outcome**: `cargo check -p crustagent-desktop` passed without modifying `src-tauri/Cargo.toml`.
+
+## Verify `useBrainPanelStore.ts` Before Wiring `CenterPane.tsx` (`setMode` vs `setActiveTab`) — 2026-12-20 06:50
+
+**Context**: While wiring `UI-01`–`UI-06` into `MessageTurn.tsx` and `CenterPane.tsx`, `BackgroundTasksBadge.tsx` already called `setActiveTab('terminal')` while `FilesChangedPill` needed to open `review`.
+**Source**: self-generated
+**Options considered**:
+- Wire `CenterPane.tsx` directly using `setActiveTab` based on the earlier plan summary — faster, but would fail `tsc`.
+- Read `useBrainPanelStore.ts` first to confirm exact union types — costs one quick read, prevents broken wiring.
+**Chosen**: Read `useBrainPanelStore.ts`, switch both `BackgroundTasksBadge.tsx` and `CenterPane.tsx` to `setMode('terminal' | 'review')`.
+**Felt reason**: Stopping the recurring "guess the identifier instead of reading the body" habit before hitting the compiler.
+**Valence**: positive
+**Confidence**: high — `tsc --noEmit && npm run build` passed on the first run.
+**Pattern reference**: `Extends read-before-claiming`
+**Outcome**: Caught and fixed before verification; clean `2c511db` commit.
