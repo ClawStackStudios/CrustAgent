@@ -7,7 +7,62 @@ use rusqlite::{params, Connection};
 use crate::brain::{set_file_0600, BrainPaths};
 use crate::error::{CoreError, CoreResult};
 
-const LATEST_MIGRATION_VERSION: i64 = 7;
+const LATEST_MIGRATION_VERSION: i64 = 8;
+
+const MIGRATION_008_MEMORY_GRAPH: &str = r#"
+CREATE TABLE IF NOT EXISTS memory_nodes (
+    id                 TEXT PRIMARY KEY,
+    workspace_id       TEXT NULL,
+    conversation_id    TEXT NULL,
+    tier               TEXT NOT NULL CHECK(tier IN ('active', 'draft', 'consolidated', 'ltm', 'dream_residue', 'dissolved')),
+    register           TEXT NOT NULL CHECK(register IN ('story', 'decision', 'pattern', 'learning', 'constraint', 'dream_learning', 'active_context')),
+    retrieval_state    TEXT NOT NULL CHECK(retrieval_state IN ('permastore', 'hot', 'warm', 'cold', 'silent', 'parked')),
+    source_origin      TEXT NOT NULL CHECK(source_origin IN ('self', 'user', 'collaborative')),
+    title              TEXT NOT NULL,
+    content            TEXT NOT NULL,
+    salience           INTEGER NOT NULL DEFAULT 1 CHECK(salience BETWEEN 1 AND 3),
+    valence            TEXT NOT NULL DEFAULT 'neutral' CHECK(valence IN ('positive', 'negative', 'mixed', 'neutral')),
+    script_match       TEXT NULL,
+    weight             REAL NOT NULL DEFAULT 0,
+    pinned             INTEGER NOT NULL DEFAULT 0 CHECK(pinned IN (0, 1)),
+    woven_state        TEXT NULL,
+    awaiting_condition TEXT NULL,
+    shaped_mechanism   TEXT NULL,
+    shaped_breaks_if   TEXT NULL,
+    shaped_tax         TEXT NULL,
+    anchor_path        TEXT NULL,
+    git_hash           TEXT NULL,
+    first_observed_at  TEXT NOT NULL,
+    last_validated_at  TEXT NOT NULL,
+    embedding          BLOB NULL,
+    embedding_model    TEXT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_memory_nodes_state ON memory_nodes(retrieval_state, pinned);
+CREATE INDEX IF NOT EXISTS idx_memory_nodes_tier ON memory_nodes(tier, register);
+
+CREATE TABLE IF NOT EXISTS memory_edges (
+    id           TEXT PRIMARY KEY,
+    from_id      TEXT NOT NULL REFERENCES memory_nodes(id) ON DELETE CASCADE,
+    to_id        TEXT NOT NULL REFERENCES memory_nodes(id) ON DELETE CASCADE,
+    relation     TEXT NOT NULL CHECK(relation IN ('derived_from', 'validates', 'contradicts', 'merges_into', 'supersedes', 'relates_to', 'reconsolidates', 'cue_for')),
+    valid_from   TEXT NOT NULL,
+    valid_until  TEXT NULL,
+    note         TEXT NULL,
+    created_at   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_memory_edges_from ON memory_edges(from_id, relation);
+CREATE INDEX IF NOT EXISTS idx_memory_edges_to ON memory_edges(to_id, relation);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(
+    node_id UNINDEXED,
+    title,
+    content,
+    shaped_mechanism,
+    shaped_breaks_if,
+    tokenize = 'unicode61 remove_diacritics 2',
+    prefix = '1 2 3'
+);
+"#;
 
 const MIGRATION_007_AUTOMATIONS: &str = r#"
 CREATE TABLE IF NOT EXISTS automations (
@@ -399,6 +454,7 @@ fn run_migrations(conn: &Connection) -> CoreResult<()> {
         (5, "005_goals_and_customizations", MIGRATION_005_GOALS_AND_CUSTOMIZATIONS),
         (6, "006_permission_presets", MIGRATION_006_PERMISSION_PRESETS),
         (7, "007_automations", MIGRATION_007_AUTOMATIONS),
+        (8, "008_memory_graph", MIGRATION_008_MEMORY_GRAPH),
     ];
 
     for &(version, name, sql) in migrations {
