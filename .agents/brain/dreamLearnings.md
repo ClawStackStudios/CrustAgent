@@ -26,3 +26,32 @@
 - **Dec 16/17 overlapping `proactive-dev-ksd` entries** → **Merged**: L282 keeps v1.0.0 creation; Dec 17 consolidated entry focuses on the `362ed508` reconciliation arc.
 - **Cold-boot brief reported `6` DRAFTs vs. `8` actual DRAFT blocks in `myStory.md`** → **Standardized**: Two Dec 16 headings lacked brackets (`## 2026-12-16 — DRAFT`). All 8 archived & consolidated.
 - **`ReconstructionLocked` tool count (`7` vs. `11`)** → **Superseded via reconsolidation** on the `2026-12-14` entry.
+
+
+## [2026-12-21] — Dream 2 (Structural Residue)
+
+> woven: true | woven_date: 2026-12-21 | target: activeContext.md
+
+### Invariants
+- **Read the live body before cutting, staging, or claiming** (source: `long-term/learnings.md`, `myStory.md`, `decisionsMade.md`) — Reinforced (`weight 5 → 7`).
+- **Reuse existing seams before new schema or signatures** (source: `long-term/patterns.md`, `myStory.md`, `decisionsMade.md`) — Reinforced (`weight 6 → 11`); tested its documented cross-session SQL breaking condition in `crustagent_memory_engine_spec.md`.
+- **Trust boundaries separate human authority from agent autonomy** (source: `long-term/constraints.md`, `decisionsMade.md`) — Reinforced (`weight 4 → 5`).
+- **Static green gates never prove runtime UI/OS behavior** (source: `dreamLearnings.md`, `myStory.md`) — Carried; WebKitGTK crash stack trace uncaptured, live `Test`-button decoding still awaiting runtime pass.
+- **Prune by correspondence, not coherence** (source: `dreamLearnings.md`, `myStory.md` 2026-12-17 & 2026-12-21) — Resolved across 4 layers: `transcript_full.jsonl` immutable, `story.md` append-only, `Long-Term` cooling/superseding, `brain_forget` ephemeral noise only.
+- **Silent soft-fails turn live outages into blind debugging** (source: `myStory.md` 2026-12-21, `decisionsMade.md` 2026-12-21) — *New.* Breaks if noisy error dumps leak secrets; redact snippets before surfacing.
+- **Bounded mpsc producer/consumer channels must be drained concurrently** (source: `myStory.md` 2026-12-21, `decisionsMade.md` 2026-12-20) — *New.* Raising timeouts never cures a channel deadlock.
+- **Single-source path helpers must own every consumer** (source: `myStory.md` 2026-12-21, `decisionsMade.md` 2026-12-21) — *New.* Hardcoded `home.join(...)` in `hooks/user_loader.rs` and `integration_customizations.rs` broke during `~/.crustagent/agent/` migration.
+- **Self/user source monitoring must be structural, not implied** (source: `myStory.md` 2026-12-20, `decisionsMade.md` 2026-12-16) — *New.* Compressing prose erases implicit perspective boundaries unless `"I"` is enforced at every encoding seam.
+
+### High-Salience Seeds & Remote Associations
+- **`fail-soft-requires-visible-diagnostics`:** Soft-fail resilience must never mean blind silence; emit redacted diagnostics and offer a live probe button.
+- **`explicit-boundary-over-implied`:** Always re-check boundary invariants after compressing a spec, prompt, or skill.
+- **`concurrent-drain-bounded-channels`:** Drain bounded channels concurrently via `tokio::join!` with dual bounds (`60s` idle / `180s` total cap). *REM link:* mirrors offline dreaming—expanding a context window cannot clear accumulating `DRAFT`s; it must drain via an isolated consolidation pass.
+- **`blind-toggle-sidecar`:** Harden Layer 1 prompts/nudges standalone, then attach optional Layer 2 (`Compass`) to existing tail-only pipes so the primary LLM stays blind to the sidecar.
+- **`shared-engine-two-shells`:** Put cognitive rules in one shared Rust core (`crustagent-core::memory`) wrapped by thin shells over separate DB files to prevent `SQLITE_BUSY` dual-writer contention.
+- **`path-owner-audit-before-move`:** Before moving storage directories, grep raw `home.join(...)` consumers outside `BrainPaths`; keep primary path authoritative with a temporary legacy fallback.
+
+### Contradictions Flagged
+- **`Migration 006` collision:** Live `db.rs` already defines `006_permission_presets` and `007_automations`; `crustagent-memory` must use **Migration `008`**.
+- **`Shallow mode` vs. `decisionsMade.md`:** `decision-log.md` is absent; pending user decision on retiring `decision-log.md` requirement.
+- **`activeContext.md` stale baseline:** Points to `main` @ `92c8829`, `chore/dream-consolidation`, and root customization dirs instead of `chore/dream-2026-12-21` @ `9fe4868`, `~/.crustagent/agent/`, and `brain/conversations/<id>/` (update in `/wake`).
