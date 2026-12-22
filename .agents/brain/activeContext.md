@@ -3,8 +3,8 @@
 > Temporal working baseline updated by `/wake`. Last woven: 2026-12-21 (`Dream 2`).
 
 ## Active Branch & Baseline
-- **Repo baseline:** ~~`main` @ `92c8829` (merged `feat/tooling-alignment`: `TOOL-01`–`TOOL-08`, `TOOL-03b` PTY, `UI-01`–`UI-06`).~~ → Updated by `/wake` 2026-12-21: `main` @ `9fe4868` (shipped Layer 1/2 Compass + Settings Test buttons, Dreamer deadlock/progress fixes, 3-phase `BrainInspector`, optimistic send + Copy, non-interactive background task routing, per-turn `update_steps`, `~/.crustagent/agent/` + `brain/conversations/<id>/` migration).
-- **Active branch:** ~~`chore/dream-consolidation`.~~ → Updated by `/wake` 2026-12-21: `chore/dream-2026-12-21` (Dream 2 executed).
+- **Repo baseline:** `main` @ `9fe4868` (shipped Layer 1/2 Compass + Settings Test buttons, Dreamer deadlock/progress fixes, 3-phase `BrainInspector`, optimistic send + Copy, non-interactive background task routing, per-turn `update_steps`, `~/.crustagent/agent/` + `brain/conversations/<id>/` migration).
+- **Active branch:** `chore/dream-2026-12-21` (Dream 2 executed).
 - **Open verification gap:** Live `tauri dev` pass still unverified by the agent across Settings **Test** buttons (`nvidia/nemotron-3.5-decision-8b:free` decode shape), `~/.crustagent/agent/` + `brain/conversations/<id>/` boot migration, `BrainInspector`, Dreamer `StepChecklistCard`, optimistic send/Copy, background task routing, and per-turn `update_steps`.
 
 ## Active Invariants (Pointers to Ratified LTM)
@@ -35,7 +35,6 @@
 ## Watchpoints
 - **Bracketed `DRAFT` headings:** Standardize future `myStory.md` drafts as `## [YYYY-MM-DD] — DRAFT` so automated cold-boot counters never undercount unbracketed headings (Dream 1 caught `8` actual vs. `6` reported).
 - **Accumulating patterns (2/3):** `module-level-empty-constants` and `source-monitoring-boundary` each need 1 more independent validation before promotion.
-- **Modular code limits:** → Consolidated to `long-term/patterns.md § Keep Code Files Under 300 LOC and Nesting at 3 or Less` (weight: `3`, `2026-12-19`).
 - **Migration numbering (`db.rs`):** `006_permission_presets` and `007_automations` already exist in `crates/crustagent-core/src/brain/db.rs` — `crustagent-memory` Phase 1 MUST use **Migration `008`** (`008_memory_graph`), not `006`.
 
 ## Prospective Priming
