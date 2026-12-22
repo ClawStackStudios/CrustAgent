@@ -1,4 +1,5 @@
 pub mod classifier;
+pub mod compass;
 pub mod policy;
 pub mod prefix;
 pub mod safety_floor;

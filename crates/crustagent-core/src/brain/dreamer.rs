@@ -19,6 +19,43 @@ use crate::gate::classifier::validate_classifier_condition;
 use crate::openrouter::sse::StreamEvent;
 use crate::openrouter::{ChatRequest, LlmClient, WireMessage};
 use crate::security::redactor::Redactor;
+use crate::tools::steps::{StepItem, StepStatus};
+
+const DREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
+const DREAM_MAX_TOTAL_TIMEOUT: Duration = Duration::from_secs(180);
+
+#[derive(Debug, Clone)]
+pub struct DreamProgress {
+    pub model_id: String,
+    pub steps: Vec<StepItem>,
+    pub chars_received: usize,
+    pub running: bool,
+}
+
+fn dream_steps(active: usize, failed: Option<usize>, scan_label: &str, model_id: &str, chars: usize) -> Vec<StepItem> {
+    let titles = [
+        scan_label.to_string(),
+        format!("Waiting for {model_id}"),
+        if chars > 0 { format!("Streaming draft ({chars} chars)") } else { "Streaming draft".to_string() },
+        "Parsing & saving Dream Report".to_string(),
+    ];
+    titles
+        .into_iter()
+        .enumerate()
+        .map(|(idx, title)| {
+            let status = if failed == Some(idx) {
+                StepStatus::Failed
+            } else if idx < active {
+                StepStatus::Done
+            } else if idx == active {
+                StepStatus::InProgress
+            } else {
+                StepStatus::Pending
+            };
+            StepItem { title, status }
+        })
+        .collect()
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
@@ -262,6 +299,33 @@ pub async fn run_dream_pass(
     active_workspace_id: Option<&str>,
     cancel: CancellationToken,
 ) -> CoreResult<DreamReport> {
+    run_dream_pass_with_progress(
+        db,
+        paths,
+        llm,
+        redactor,
+        settings,
+        active_workspace_id,
+        cancel,
+        |_| {},
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn run_dream_pass_with_progress<F>(
+    db: &BrainDb,
+    paths: &BrainPaths,
+    llm: &dyn LlmClient,
+    redactor: &Redactor,
+    settings: &AppSettings,
+    active_workspace_id: Option<&str>,
+    cancel: CancellationToken,
+    on_progress: F,
+) -> CoreResult<DreamReport>
+where
+    F: Fn(DreamProgress) + Send + Sync,
+{
     let model_id = settings
         .dreamer
         .dreamer_model_id
@@ -277,8 +341,22 @@ pub async fn run_dream_pass(
         })?
         .to_string();
 
+    let emit = |active: usize, failed: Option<usize>, scan_label: &str, chars: usize, running: bool| {
+        on_progress(DreamProgress {
+            model_id: model_id.clone(),
+            steps: dream_steps(active, failed, scan_label, &model_id, chars),
+            chars_received: chars,
+            running,
+        });
+    };
+
+    let mut scan_label = "Scanning corpus (workspaces & sessions)".to_string();
+    emit(0, None, &scan_label, 0, true);
+
     let (digest, workspaces_scanned, sessions_scanned) =
         collect_corpus_digest(db, paths, redactor, &settings.dreamer, active_workspace_id)?;
+    scan_label = format!("Scanned corpus ({workspaces_scanned} ws · {sessions_scanned} sessions)");
+    emit(1, None, &scan_label, 0, true);
 
     let focus = settings
         .dreamer
@@ -306,6 +384,7 @@ pub async fn run_dream_pass(
         stream: true,
         tools: None,
         usage: None,
+        reasoning: None,
         messages: vec![
             WireMessage { role: "system".into(), content: Some(sys), tool_calls: None, tool_call_id: None, reasoning_details: None },
             WireMessage { role: "user".into(), content: Some(digest), tool_calls: None, tool_call_id: None, reasoning_details: None },
@@ -313,29 +392,87 @@ pub async fn run_dream_pass(
     };
 
     let (tx, mut rx) = mpsc::channel(64);
-    let fut = llm.stream_chat(req, cancel, tx);
     let mut raw_text = String::new();
-    let res = tokio::time::timeout(Duration::from_secs(60), fut).await;
-    while let Ok(ev) = rx.try_recv() {
-        if let StreamEvent::TextDelta(t) = ev {
-            raw_text.push_str(&t);
+    let mut reasoning_chars = 0usize;
+    let mut last_emitted_chars = 0usize;
+    let mut saw_first_chunk = false;
+    let total_deadline = tokio::time::Instant::now() + DREAM_MAX_TOTAL_TIMEOUT;
+    let stream_fut = llm.stream_chat(req, cancel.clone(), tx);
+    let drain_fut = async {
+        loop {
+            let now = tokio::time::Instant::now();
+            if now >= total_deadline {
+                cancel.cancel();
+                return Err(format!(
+                    "Dreamer hit 180s total limit (model: {model_id}, received {} text / {reasoning_chars} reasoning chars)",
+                    raw_text.len()
+                ));
+            }
+            let wait_for = DREAM_IDLE_TIMEOUT.min(total_deadline - now);
+            match tokio::time::timeout(wait_for, rx.recv()).await {
+                Ok(Some(ev)) => {
+                    match ev {
+                        StreamEvent::TextDelta(t) => raw_text.push_str(&t),
+                        StreamEvent::ReasoningDelta(r) => reasoning_chars += r.len(),
+                        _ => continue,
+                    }
+                    let total_chars = raw_text.len() + reasoning_chars;
+                    if !saw_first_chunk || total_chars.saturating_sub(last_emitted_chars) >= 200 {
+                        saw_first_chunk = true;
+                        last_emitted_chars = total_chars;
+                        emit(2, None, &scan_label, total_chars, true);
+                    }
+                }
+                Ok(None) => return Ok(()),
+                Err(_) => {
+                    cancel.cancel();
+                    let detail = if raw_text.is_empty() && reasoning_chars == 0 {
+                        "no bytes received — provider queued or unresponsive"
+                    } else {
+                        "stalled mid-stream"
+                    };
+                    return Err(format!(
+                        "Dreamer idle-timed out after 60s ({detail}; model: {model_id}, {} text / {reasoning_chars} reasoning chars)",
+                        raw_text.len()
+                    ));
+                }
+            }
         }
+    };
+    let (stream_res, drain_res) = tokio::join!(stream_fut, drain_fut);
+    if let Err(msg) = drain_res {
+        let failed_step = if saw_first_chunk { 2 } else { 1 };
+        emit(failed_step, Some(failed_step), &scan_label, raw_text.len() + reasoning_chars, false);
+        return Err(CoreError::OpenRouterUpstream(msg));
     }
-    match res {
-        Ok(Ok(())) => {}
-        Ok(Err(e)) => return Err(e),
-        Err(_) => return Err(CoreError::OpenRouterUpstream("Dreamer timed out after 60s".into())),
+    if let Err(e) = stream_res {
+        let failed_step = if saw_first_chunk { 2 } else { 1 };
+        emit(failed_step, Some(failed_step), &scan_label, raw_text.len() + reasoning_chars, false);
+        return Err(e);
     }
 
-    let report = parse_dream_response(
+    let total_chars = raw_text.len() + reasoning_chars;
+    emit(3, None, &scan_label, total_chars, true);
+
+    let report = match parse_dream_response(
         &raw_text,
         &model_id,
         workspaces_scanned,
         sessions_scanned,
         &settings.dreamer,
         redactor,
-    )?;
-    save_dream_report(paths, &report)?;
+    ) {
+        Ok(r) => r,
+        Err(e) => {
+            emit(3, Some(3), &scan_label, total_chars, false);
+            return Err(e);
+        }
+    };
+    if let Err(e) = save_dream_report(paths, &report) {
+        emit(3, Some(3), &scan_label, total_chars, false);
+        return Err(e);
+    }
+    emit(4, None, &scan_label, total_chars, false);
     Ok(report)
 }
 

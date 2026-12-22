@@ -63,6 +63,12 @@ export const ipc = {
   deleteApiKey: () => invoke<ApiKeyStatus>('delete_api_key'),
   listModels: (forceRefresh = false) =>
     invoke<ModelInfo[]>('list_models', { forceRefresh }),
+  listDecisionModels: (forceRefresh = false) =>
+    invoke<ModelInfo[]>('list_decision_models', { forceRefresh }),
+  testChatModel: (modelId: string) =>
+    invoke<import('./types').ModelTestResult>('test_chat_model', { modelId }),
+  testDecisionModel: (modelId: string) =>
+    invoke<import('./types').ModelTestResult>('test_decision_model', { modelId }),
   getSettings: () => invoke<AppSettings>('get_settings'),
   updateSettings: (patch: Partial<AppSettings>) =>
     invoke<AppSettings>('update_settings', { patch }),

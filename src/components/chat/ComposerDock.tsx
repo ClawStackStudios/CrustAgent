@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { MessageSquarePlus, Minimize2, Send, Square, X } from 'lucide-react';
 import { ipc } from '../../lib/ipc';
-import type { ModelInfo, SkillSummary } from '../../lib/types';
+import type { ModelInfo, ReasoningEffort, SkillSummary } from '../../lib/types';
 import {
   EMPTY_ARTIFACT_COMMENTS,
   useArtifactCommentsStore,
@@ -46,13 +46,14 @@ interface ComposerDockProps {
   disabled: boolean; isStreaming: boolean; isCompacting: boolean;
   models: ModelInfo[]; skills?: SkillSummary[]; workspaceId?: string | null;
   selectedModelId: string; usage: UsageState | null; compactionThresholdPct: number;
+  reasoningEffort: ReasoningEffort; onChangeReasoningEffort: (effort: ReasoningEffort) => void;
   onSelectModel: (modelId: string) => void; onSend: (text: string) => Promise<void>;
   onCancel: () => void; onCompact: () => void;
 }
 
 export function ComposerDock({
   disabled, isStreaming, isCompacting, models, skills = [], workspaceId,
-  selectedModelId, usage, compactionThresholdPct, onSelectModel, onSend, onCancel, onCompact,
+  selectedModelId, usage, compactionThresholdPct, reasoningEffort, onChangeReasoningEffort, onSelectModel, onSend, onCancel, onCompact,
 }: ComposerDockProps) {
   const storeWsId = useWorkbenchStore((s) => s.activeWorkspaceId);
   const activeConvId = useWorkbenchStore((s) => s.activeConversationId);
@@ -112,6 +113,7 @@ export function ComposerDock({
   const pct = usage && usage.contextLimit > 0
     ? Math.min(100, Math.round((usage.totalTokens / usage.contextLimit) * 100)) : 0;
   const nearLimit = pct >= compactionThresholdPct;
+  const supportsReasoning = Boolean(models.find((m) => m.id === selectedModelId)?.supports_reasoning);
 
   const submit = async () => {
     const text = draft.trim();
@@ -234,6 +236,20 @@ export function ComposerDock({
                 </>
               )}
             </select>
+            {supportsReasoning && (
+              <select
+                value={reasoningEffort}
+                onChange={(e) => onChangeReasoningEffort(e.target.value as ReasoningEffort)}
+                title="Thinking / reasoning effort for reasoning-capable models"
+                className="rounded-md border border-violet-500/30 bg-[#0d1117] px-2 py-1 font-mono text-[11px] text-violet-200 focus:border-violet-400 focus:outline-none"
+              >
+                <option value="default">Think: Auto</option>
+                <option value="off">Think: Off</option>
+                <option value="low">Think: Low</option>
+                <option value="medium">Think: Med</option>
+                <option value="high">Think: High</option>
+              </select>
+            )}
             <span className="hidden font-mono text-[10px] text-slate-500 sm:inline">
               / commands · @rule:&lt;name&gt;
             </span>

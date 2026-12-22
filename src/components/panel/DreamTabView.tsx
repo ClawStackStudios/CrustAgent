@@ -3,8 +3,10 @@ import { Check, Moon, Play, Settings, X } from 'lucide-react';
 import { formatIpcError, ipc } from '../../lib/ipc';
 import type { DreamProposal, DreamReport } from '../../lib/types';
 import { useBrainPanelStore } from '../../state/useBrainPanelStore';
+import { useChatStreamStore } from '../../state/useChatStreamStore';
 import { useSettingsStore } from '../../state/useSettingsStore';
 import { useWorkbenchStore } from '../../state/useWorkbenchStore';
+import { StepChecklistCard } from '../chat/StepChecklistCard';
 import { StatusPill } from '../shared/StatusPill';
 
 function describeProposal(p: DreamProposal): { badge: string; title: string; detail: string } {
@@ -24,6 +26,7 @@ export function DreamTabView() {
   const activeWsId = useWorkbenchStore((s) => s.activeWorkspaceId);
   const loadBrain = useBrainPanelStore((s) => s.loadBrain);
   const openSettings = useSettingsStore((s) => s.openModal);
+  const dreamProgress = useChatStreamStore((s) => s.dreamProgress);
   const [report, setReport] = useState<DreamReport | null>(null);
   const [running, setRunning] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -88,6 +91,19 @@ export function DreamTabView() {
       {error && (
         <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-[11px] text-rose-300">
           {error}
+        </div>
+      )}
+
+      {dreamProgress && dreamProgress.steps.length > 0 && (running || dreamProgress.running || error) && (
+        <div className="space-y-1">
+          <div className="flex items-center justify-between px-1 text-[10px] text-slate-500">
+            <span className="truncate font-mono">{dreamProgress.model_id}</span>
+            <span>{dreamProgress.chars_received} chars</span>
+          </div>
+          <StepChecklistCard
+            steps={dreamProgress.steps}
+            isStreaming={running || dreamProgress.running}
+          />
         </div>
       )}
 

@@ -26,8 +26,11 @@ enum HookFileFormat {
 pub fn load_user_hooks(crustagent_home: &Path, workspace_root: &Path) -> Vec<LoadedHook> {
     let mut out = Vec::new();
 
-    let global_dir = crustagent_home.join("hooks");
-    load_hooks_dir(&global_dir, HookLayer::Global, &mut out);
+    let agent_hooks_dir = crustagent_home.join("agent").join("hooks");
+    load_hooks_dir(&agent_hooks_dir, HookLayer::Global, &mut out);
+
+    let legacy_global_dir = crustagent_home.join("hooks");
+    load_hooks_dir(&legacy_global_dir, HookLayer::Global, &mut out);
 
     let legacy_global = crustagent_home.join("hooks.json");
     if legacy_global.is_file() {

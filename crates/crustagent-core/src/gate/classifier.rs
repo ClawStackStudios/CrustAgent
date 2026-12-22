@@ -429,15 +429,23 @@ async fn query_classifier_json(
         stream: true,
         tools: None,
         usage: None,
+        reasoning: None,
     };
-    if !matches!(tokio::time::timeout(Duration::from_secs(5), client.stream_chat(req, cancel, tx)).await, Ok(Ok(()))) {
-        return None;
-    }
     let mut acc = String::new();
-    while let Some(ev) = rx.recv().await {
-        if let StreamEvent::TextDelta(d) = ev {
-            acc.push_str(&d);
+    let stream_fut = client.stream_chat(req, cancel, tx);
+    let drain_fut = async {
+        while let Some(ev) = rx.recv().await {
+            if let StreamEvent::TextDelta(d) = ev {
+                acc.push_str(&d);
+            }
         }
+    };
+    let joined = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(stream_fut, drain_fut).0
+    })
+    .await;
+    if !matches!(joined, Ok(Ok(()))) {
+        return None;
     }
     serde_json::from_str(acc.trim().trim_start_matches("```json").trim_end_matches("```").trim()).ok()
 }

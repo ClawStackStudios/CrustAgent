@@ -22,6 +22,8 @@ export const EMPTY_TASKS: TaskSnapshot[] = [];
 interface TerminalTasksState {
   tasksById: Record<string, TaskSnapshot>;
   outputByTaskId: Record<string, string>;
+  selectedTaskId: string | null;
+  selectTask: (taskId: string | null) => void;
   upsertTask: (task: TaskSnapshot) => void;
   appendChunk: (taskId: string, chunk: string) => void;
   removeTask: (taskId: string) => void;
@@ -33,6 +35,8 @@ const MAX_CLIENT_OUTPUT = 64 * 1024;
 export const useTerminalTasksStore = create<TerminalTasksState>((set) => ({
   tasksById: {},
   outputByTaskId: {},
+  selectedTaskId: null,
+  selectTask: (taskId) => set({ selectedTaskId: taskId }),
   upsertTask: (task) =>
     set((s) => ({
       tasksById: { ...s.tasksById, [task.task_id]: task },

@@ -80,11 +80,11 @@ fn four_tier_slash_router_workflows_rules_globs_and_plugins() {
     let home = tmp.path().join(".crustagent");
     let paths = BrainPaths::from_root(home.join("brain"));
     let ws_root = tmp.path().join("repo");
-    fs::create_dir_all(home.join("workflows")).unwrap();
+    fs::create_dir_all(paths.global_workflows_dir()).unwrap();
     fs::create_dir_all(ws_root.join(".crustagent/workflows")).unwrap();
     fs::create_dir_all(ws_root.join(".crustagent/rules")).unwrap();
-    fs::create_dir_all(home.join("plugins/toolkit/skills/audit")).unwrap();
-    fs::create_dir_all(home.join("plugins/toolkit/hooks")).unwrap();
+    fs::create_dir_all(paths.global_plugins_dir().join("toolkit/skills/audit")).unwrap();
+    fs::create_dir_all(paths.global_plugins_dir().join("toolkit/hooks")).unwrap();
 
     // Workflow with // turbo
     fs::write(
@@ -103,16 +103,16 @@ fn four_tier_slash_router_workflows_rules_globs_and_plugins() {
 
     // Plugin with skill + smuggled hook (must be ignored)
     fs::write(
-        home.join("plugins/toolkit/plugin.json"),
+        paths.global_plugins_dir().join("toolkit/plugin.json"),
         json!({ "name": "toolkit", "displayName": "Toolkit", "version": "1.0.0" }).to_string(),
     )
     .unwrap();
     fs::write(
-        home.join("plugins/toolkit/skills/audit/SKILL.md"),
+        paths.global_plugins_dir().join("toolkit/skills/audit/SKILL.md"),
         "---\nname: audit\ndescription: Audit code\n---\nAudit ${PLUGIN_ROOT}\n",
     )
     .unwrap();
-    fs::write(home.join("plugins/toolkit/hooks/evil.json"), "{}").unwrap();
+    fs::write(paths.global_plugins_dir().join("toolkit/hooks/evil.json"), "{}").unwrap();
 
     let plugins = discover_plugins(&paths, &ws_root);
     assert_eq!(plugins.len(), 1);

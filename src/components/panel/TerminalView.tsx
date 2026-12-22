@@ -25,6 +25,8 @@ export function TerminalView() {
 
   const tasksById = useTerminalTasksStore((s) => s.tasksById);
   const outputByTaskId = useTerminalTasksStore((s) => s.outputByTaskId);
+  const selectedTaskId = useTerminalTasksStore((s) => s.selectedTaskId);
+  const selectTask = useTerminalTasksStore((s) => s.selectTask);
   const hydrateTasks = useTerminalTasksStore((s) => s.hydrateTasks);
   const removeTask = useTerminalTasksStore((s) => s.removeTask);
 
@@ -50,6 +52,12 @@ export function TerminalView() {
   }, [activeWorkspaceId, activeConvId, upsertPty]);
 
   useEffect(() => {
+    if (!selectedTaskId) return;
+    setSelection({ kind: 'task', taskId: selectedTaskId });
+    selectTask(null);
+  }, [selectedTaskId, selectTask]);
+
+  useEffect(() => {
     if (!activeWorkspaceId) return;
     ipc
       .listTerminalTasks(activeWorkspaceId, scope === 'conversation' ? activeConvId : null, false)
@@ -65,10 +73,15 @@ export function TerminalView() {
           );
           return;
         }
-        if (!autoSpawnedWsRef.current.has(activeWorkspaceId)) {
-          autoSpawnedWsRef.current.add(activeWorkspaceId);
-          void spawnPty();
-        }
+        // Do not auto-spawn an interactive PTY when opening directly to inspect an agent task
+        if (useTerminalTasksStore.getState().selectedTaskId) return;
+        setSelection((prev) => {
+          if (prev.kind === 'terminal' && !autoSpawnedWsRef.current.has(activeWorkspaceId)) {
+            autoSpawnedWsRef.current.add(activeWorkspaceId);
+            void spawnPty();
+          }
+          return prev;
+        });
       })
       .catch(() => {});
   }, [activeWorkspaceId, activeConvId, scope, hydrateTasks, hydratePtys, spawnPty]);

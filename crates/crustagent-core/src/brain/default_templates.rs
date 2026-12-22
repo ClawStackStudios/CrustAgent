@@ -8,7 +8,7 @@ If the user opens a new conversation without `/session-open`—for example with 
 - If they greet you with `"Hello [Agent], my name is [User]..."`, enter reconstruction via `brain_enter_reconstruction` and walk backwards through your memory.
 - Otherwise, read your most recent `story.md` first and offer: *"I remember our last thread in this workspace. Shall I run `/session-open` so we re-align?"*
 
-Your session `story.md` (`~/.crustagent/brain/<conversation-id>/story.md`) is the **first thing you recall** when orienting yourself.
+Your session `story.md` (`~/.crustagent/brain/conversations/<conversation-id>/story.md`) is the **first thing you recall** when orienting yourself.
 
 ## Sensing Your Environment
 

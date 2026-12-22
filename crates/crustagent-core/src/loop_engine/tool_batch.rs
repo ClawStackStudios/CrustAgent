@@ -13,7 +13,10 @@ use crate::error::{CoreError, CoreResult};
 use crate::events::{EventSink, HarnessEvent};
 use crate::gate::GateCoordinator;
 use crate::hooks::user_loader::load_all_runtime_hooks;
+use crate::loop_engine::compass_hook::{check_compass_before_tool, CompassCheckResult};
+use crate::loop_engine::context::EphemeralNudge;
 use crate::loop_engine::ActiveTurnState;
+use crate::openrouter::decisions::DecisionsClient;
 use crate::openrouter::sse::CompletedToolCall;
 use crate::openrouter::LlmClient;
 use crate::security::boundary::WorkspaceBoundary;
@@ -28,6 +31,7 @@ pub struct ToolBatchDeps<'a> {
     pub paths: &'a BrainPaths,
     pub brain: &'a BrainService,
     pub llm: &'a Arc<dyn LlmClient>,
+    pub decisions: Option<&'a Arc<dyn DecisionsClient>>,
     pub gate: &'a GateCoordinator,
     pub terminals: &'a ActiveTerminalRegistry,
     pub redactor: &'a Arc<Redactor>,
@@ -47,10 +51,11 @@ pub async fn execute_tool_batch(
     tool_calls: &[CompletedToolCall],
     state: &Arc<ActiveTurnState>,
     invalid_arg_strikes: &mut usize,
-) -> CoreResult<()> {
+) -> CoreResult<Option<EphemeralNudge>> {
     let user_hooks = load_all_runtime_hooks(deps.paths, boundary.workspace_root());
     let app_settings = deps.db.load_app_settings()?;
     let mut batch_halted_reason: Option<(&'static str, &'static str)> = None;
+    let mut soft_compass_nudge: Option<EphemeralNudge> = None;
 
     for (pos, tc) in tool_calls.iter().enumerate() {
         if let Some((syn_status, syn_reason)) = batch_halted_reason {
@@ -166,6 +171,52 @@ pub async fn execute_tool_batch(
         let web_rules = deps.db.list_web_permission_rules(Some(&ws.id))?;
 
         let started = Instant::now();
+        match check_compass_before_tool(
+            deps.db,
+            deps.paths,
+            deps.decisions,
+            &app_settings,
+            deps.gate,
+            deps.redactor,
+            deps.sink,
+            &ws.id,
+            conversation_id,
+            &tool_run_id,
+            &tc.name,
+            &tool_summary,
+            state,
+        )
+        .await?
+        {
+            CompassCheckResult::Proceed { soft_nudge } => {
+                if soft_nudge.is_some() {
+                    soft_compass_nudge = soft_nudge;
+                }
+            }
+            CompassCheckResult::Denied { decision_label, reason } => {
+                let dur_ms = started.elapsed().as_millis() as i64;
+                let body = json!({
+                    "permitted": false,
+                    "denied": true,
+                    "observation": format!("You proposed {}. The user declined it. Reason: {}.", tool_summary, deps.redactor.redact(&reason)),
+                    "reason": deps.redactor.redact(&reason),
+                })
+                .to_string();
+                deps.db.update_tool_run(&tool_run_id, decision_label, "denied", Some(&body), Some(dur_ms))?;
+                deps.db.append_message(conversation_id, "tool", &body, None, None, None, Some(&tc.id), None, None, "complete")?;
+                deps.sink.emit(HarnessEvent::ToolCallFinished {
+                    conversation_id: conversation_id.to_string(),
+                    turn_id: state.turn_id.clone(),
+                    seq: state.next_seq(),
+                    tool_run_id,
+                    status: "denied".into(),
+                    result_json: body,
+                    duration_ms: dur_ms,
+                });
+                batch_halted_reason = Some(("complete", "skipped because earlier tool in batch was denied"));
+                continue;
+            }
+        }
         let conv_now = deps.db.get_conversation(conversation_id)?;
         let tctx = ToolContext {
             workspace_id: &ws.id,
@@ -387,5 +438,5 @@ pub async fn execute_tool_batch(
             }
         }
     }
-    Ok(())
+    Ok(soft_compass_nudge)
 }

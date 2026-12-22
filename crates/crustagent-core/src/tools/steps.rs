@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use crate::brain::transcript::{append_transcript_step, TranscriptStepType, TranscriptToolCall};
 use crate::error::{CoreError, CoreResult};
 use crate::events::HarnessEvent;
 use crate::tools::ToolContext;
@@ -57,6 +58,21 @@ pub fn exec_update_steps(ctx: &ToolContext<'_>, args: &Value) -> CoreResult<Valu
         .filter(|s| matches!(s.status, StepStatus::Done | StepStatus::Skipped))
         .count();
     let total = steps.len();
+    let _ = append_transcript_step(
+        ctx.paths,
+        ctx.redactor,
+        ctx.conversation_id,
+        TranscriptStepType::ToolCall,
+        &format!("update_steps ({done}/{total})"),
+        None,
+        vec![TranscriptToolCall {
+            id: ctx.tool_run_id.to_string(),
+            name: "update_steps".to_string(),
+            args: json!({ "steps": steps }),
+            result: Some(format!("{done}/{total} done")),
+        }],
+        "complete",
+    );
     ctx.event_sink.emit(HarnessEvent::StepsUpdated {
         conversation_id: ctx.conversation_id.to_string(),
         turn_id: ctx.turn_id.to_string(),

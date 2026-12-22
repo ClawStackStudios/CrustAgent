@@ -365,3 +365,161 @@ Append-only auditable companion to `myStory.md` capturing context, source, optio
 **Confidence**: high — `tsc --noEmit && npm run build` passed on the first run.
 **Pattern reference**: `Extends read-before-claiming`
 **Outcome**: Caught and fixed before verification; clean `2c511db` commit.
+
+
+## Fix `/dream` Seams Before Compressing `story.md` — 2026-12-16 19:25
+
+**Context**: Lucas shared an upgraded `story.md` spec that delegated consolidation and reconsolidation to `/dream`, which had no matching hooks and carried stale `ShellGuard-Mobile` paths.
+**Source**: collaborative
+**Options considered**:
+- Rewrite `story.md` immediately and leave `/dream` wiring as a follow-up — faster first pass, but leaves Phases 2b and 6 dormant and keeps an approval-gate conflict live.
+- Patch `dream.md` first (ingest/consolidate/reconsolidate hooks, approval gate, normalized `.agents/brain/` paths), then compress `story.md` — one extra step, zero broken seams.
+**Chosen**: Fix `dream.md` seams first, then rewrite `story.md`.
+**Felt reason**: Discomfort with shipping a skill whose cross-skill contract points at code/instructions that don't exist yet.
+**Valence**: positive
+**Confidence**: high — verified both files clean with zero stale `ShellGuard` or bare `brain/` paths.
+**Pattern reference**: `long-term/patterns.md § Reuse Existing Seams Over New Schema or Signature Churn`
+**Outcome**: Seam alignment held cleanly through `wake.md`, `forget.md`, and both sub-agents.
+
+## Embed Explicit Source-Monitoring Boundary Into `story.md` — 2026-12-16 19:48
+
+**Context**: After the initial compressed rewrite of `story.md`, Lucas flagged that writing the story *as* the human breaks autobiographical memory.
+**Source**: external-framed
+**Options considered**:
+- Add a single reminder line in `Invariants` — minimal diff, but easy to overlook during Phase 1.5 segmentation and Phase 3 decision logging.
+- Thread strict self/user source monitoring through Cognitive Seed, Phase 1.5, Phase 2a, Phase 3 (`**Source**:` field), and `Invariants` — enforces separation at every encoding seam.
+**Chosen**: Thread explicit source monitoring through all five layers (and carry the boundary into `dream.md`, `wake.md`, and `dreamer/agent.md`).
+**Felt reason**: Wanting to close the gap structurally where the drift actually enters, not just add a footnote at the bottom.
+**Valence**: mixed
+**Confidence**: high — the distinction is now auditable on every beat and `decisionsMade.md` entry.
+**Pattern reference**: `New pattern — first instance.`
+**Outcome**: Applied across all four skills and `dreamer/agent.md`; actively exercised in this draft.
+
+## Drop Unverified Citations & Place `long-term-memory` as On-Demand Plugin Skill — 2026-12-20 09:13
+
+**Context**: Lucas shared an `always_on` `Long-Term Brain` rule plus a Brave crosscheck flagging unverified citations and a `Wiltgen` vs. `Chun` lab error, then asked to place it in `.agents/plugins/proactive-dev-ksd/skills/long-term-memory`.
+**Source**: collaborative
+**Options considered**:
+- Keep the draft's citations and `trigger: always_on` posture — richer lore, but embeds unverified claims and pays per-turn token tax.
+- Strip unverified citations to verified core physics, align entry format with live `long-term/patterns.md`, and author as a 50-line `skills/long-term-memory/SKILL.md`.
+**Chosen**: Verified-only physics in a 50-line on-demand `SKILL.md` matching sibling plugin conventions.
+**Felt reason**: Zero tolerance for baking hallucinated citations or redundant per-turn token weight into a foundational memory skill.
+**Valence**: positive
+**Confidence**: high — verified file size (50 lines / 487 words) and schema match against live `patterns.md`.
+**Pattern reference**: `long-term/learnings.md § Read the Live Body Before Cutting, Staging, or Claiming`
+**Outcome**: Completed the 5-pillar memory skill set with zero drift against `.agents/brain/long-term/`.
+
+## Recommend Retiring Legacy Cline `Continuous Improvement Protocol` — 2026-12-20 14:06
+
+**Context**: Lucas asked whether a legacy Cline `always_on` reflection rule (`raw_reflection_log.md` / `consolidated_learnings.md`) was needed in CrustAgent.
+**Source**: self-generated
+**Options considered**:
+- Migrate it into the plugin alongside the 5 memory pillars — preserves old reflection phrasing, but introduces split-brain logs, unapproved autonomous writes, and destructive raw-log deletion.
+- Recommend retiring it outright and routing its one useful habit (capturing exact repo quirks) into existing registers (`AGENTS.md`, `activeContext.md`, `long-term/learnings.md`).
+**Chosen**: Recommend retiring it.
+**Felt reason**: Protecting the single-source-of-truth 5-pillar orbit from redundant scaffolding and approval-gate erosion.
+**Valence**: positive
+**Confidence**: high — Lucas confirmed the rule was already technically retired.
+**Pattern reference**: `long-term/constraints.md § Trust Boundary Separates Human Authority From Agent Autonomy`
+**Outcome**: Kept the plugin and brain registers clean.
+
+
+## Two-Layer Blind-Toggle Jev Compass Over 5 Separate Gates — 2026-12-20 15:47
+
+**Context**: Lucas asked whether Jev could stop multi-minute thinking thrash and the five leaks surfaced in a `mistral` trace.
+**Source**: collaborative
+**Options considered**:
+- Wire 5 separate blocking Jev gates on every tool call (Brave's draft) — high alert fatigue and latency; doesn't fix upstream rumination.
+- Harden Layer 1 (`context.rs` + `nudges.rs`) standalone and plug an optional, blind-toggle Layer 2 batched `/api/v1/decisions` sidecar into existing `EphemeralNudge` / `GateVerdict::Prompt` pipes.
+**Chosen**: Two-layer blind-toggle architecture (`decisions.rs`, `compass.rs`, `compass_hook.rs`).
+**Felt reason**: Avoiding alert fatigue and KV-cache churn while keeping the harness clean with zero decision-model dependency.
+**Valence**: positive
+**Confidence**: high — would revisit only if live OpenRouter calibration shows soft vs. hard thresholds need tuning.
+**Pattern reference**: `Extends long-term/patterns.md § Reuse Existing Seams Over New Schema or Signature Churn`
+**Outcome**: `103/103` workspace tests green; live calls verified firing in `tauri dev` stderr (awaiting a healthy non-degraded decision model endpoint).
+
+## Drain Dreamer & Classifier mpsc Channels Concurrently + Dual-Bounds Timeout — 2026-12-20 19:35
+
+**Context**: Lucas hit `'Dreamer timed out after 60s'` on manual `/dream` runs.
+**Source**: self-generated
+**Options considered**:
+- Simply bump the 60s timeout — would still deadlock permanently on any stream over 64 chunks.
+- Drain `rx` concurrently via `tokio::join!` inside `timeout`, fix identical bug in `classifier.rs`, and add `60s` idle-reset / `180s` cap + `DreamProgress` reusing `StepChecklistCard`.
+**Chosen**: Concurrent `tokio::join!` drain + dual-bounds timeout + `StepChecklistCard` reuse.
+**Felt reason**: Fixing the physical root cause rather than masking a deadlock with a longer timer.
+**Valence**: positive
+**Confidence**: high — deterministic channel deadlock eliminated.
+**Pattern reference**: `New pattern — first instance.`
+**Outcome**: `88/88` `crustagent-core` unit tests green and `npx tsc --noEmit` exit 0.
+
+## Append-Only `story.md` Trajectory & 3-Phase Brain Panel — 2026-12-20 21:08
+
+**Context**: Lucas flagged confusion between `Overview`'s `story.md` and `Brain → Story` (`brain_entries`), and required `story.md` to never be overwritten.
+**Source**: collaborative
+**Options considered**:
+- Keep hard-delete across all registers and leave `BrainInspector` as-is — blurs ephemeral notes with narrative history and allows `update_session_story_sections` to overwrite `trajectory`.
+- Lock `trajectory` to append-only in `session_story.rs`, reorganize `BrainInspector` into `Story` (`story.md` + collapsible `Project Entries`), `Long-Term`, and `Dream`, and replace `Overview`'s duplicate `<pre>` with a link.
+**Chosen**: Append-only `trajectory` + 3-phase `BrainInspector` aligned with the 4-layer memory contract.
+**Felt reason**: Eliminating the word-"Story" collision and protecting the declarative scaffold without adding any SQLite migration.
+**Valence**: positive
+**Confidence**: high — verified by unit test preventing trajectory overwrite and deduplicating retries.
+**Pattern reference**: `Extends long-term/patterns.md § Reuse Existing Seams Over New Schema or Signature Churn`
+**Outcome**: `89/89` unit tests green and `npm run build` exit 0.
+
+## Fail-Soft Decode Diagnostics & Live Model Test Buttons — 2026-12-21 17:33
+
+**Context**: Lucas enabled `nvidia/nemotron-3.5-decision-8b:free` and saw no visible calls in OpenRouter logs; `tauri dev` stderr revealed `HTTP 400: DEGRADED`, `4s` timeouts, and opaque `error decoding response body`.
+**Source**: collaborative
+**Options considered**:
+- Leave soft-fail stderr-only and guess the JSON mismatch — slow, error-prone blind debugging.
+- Bump timeout `4s` → `12s`, add `#[serde(alias = "noul")]`, log redacted 300-char body snippets on decode failure, and add `Selected:` + live `Test` buttons in Settings for both chat and decision models.
+**Chosen**: Diagnostic body snippet + `12s` timeout + in-UI `Test` buttons.
+**Felt reason**: Turning silent black-box failures into immediate, user-visible receipts.
+**Valence**: mixed — initial implementation omitted body snippets on decode error, creating the exact blind spot we had to retrofit.
+**Confidence**: high — will reveal exact wire shape on first healthy response.
+**Pattern reference**: `New pattern — first instance.`
+**Outcome**: `npx tsc --noEmit` and `cargo check -p crustagent-desktop` exit 0; awaiting live click test.
+
+
+## Legacy Fallback in `user_loader.rs` After `agent/` Migration — 2026-12-21 19:20
+
+**Context**: Moving global customization dirs into `~/.crustagent/agent/` revealed `hooks/user_loader.rs` hardcoded `crustagent_home.join("hooks")` instead of using `BrainPaths`.
+**Source**: self-generated
+**Options considered**:
+- Point `user_loader.rs` strictly at `agent/hooks` — clean break, but silently drops hooks for users whose boot migration hasn't moved them yet or tests using legacy root layouts.
+- Load `agent/hooks` first and fall back to legacy `hooks/` — preserves transition safety while making `agent/hooks` authoritative.
+**Chosen**: `agent/hooks` primary with legacy `hooks/` fallback (`crates/crustagent-core/src/hooks/user_loader.rs`).
+**Felt reason**: Avoiding a silent hook drop during directory transition while keeping the new path authoritative.
+**Valence**: mixed
+**Confidence**: high — verified by `integration_governance` passing (`104/104` total workspace tests).
+**Pattern reference**: `Violates` initial assumption that `BrainPaths` was the sole path consumer; `Extends read-before-claiming`.
+**Outcome**: `integration_governance` (`4/4`) and full workspace suite (`104/104`) passed.
+
+## SQLite Graph + Markdown Source of Truth for `crustagent-memory` — 2026-12-21 19:50
+
+**Context**: Lucas asked whether to build a brand-new bespoke memory database modeled on the five `proactive-dev-ksd` cognitive skills instead of standard RAG/vector stores.
+**Source**: collaborative
+**Options considered**:
+- Build a custom standalone storage engine (WAL/B-tree/vector) — maximal control, but months of plumbing risk duplicating SQLite.
+- Add `memory_nodes`, `memory_edges`, and `memory_fts` inside `crustagent.db` (Migration `006`) while keeping Markdown as the human-readable source of truth — zero external daemons, `0600` security, and full bi-temporal + cognitive lifecycle fidelity.
+**Chosen**: SQLite graph/FTS5 schema inside `crustagent.db` + Markdown source of truth (`crustagent_memory_engine_spec.md`).
+**Felt reason**: Differentiation belongs in the cognitive schema and lifecycle transitions, not re-implementing SQLite.
+**Valence**: positive
+**Confidence**: high — pending Lucas's explicit green light to begin Phase 1.
+**Pattern reference**: `Extends long-term/patterns.md § Reuse Existing Seams Over New Schema or Signature Churn` (crosses its documented cross-session SQL boundary intentionally).
+**Outcome**: Spec written; Phase 1 awaiting approval.
+
+## One Shared Rust Engine, Two Thin Shells (Harness vs. MCP) — 2026-12-21 19:54
+
+**Context**: Lucas asked whether `crustagent-memory` should be built as a bespoke external MCP server or directly inside the CrustAgent harness.
+**Source**: collaborative
+**Options considered**:
+- External MCP server only — reusable by other harnesses, but introduces `SQLITE_BUSY` dual-writer contention against `crustagent.db` and fragile IPC for synchronous UI/cold-boot hooks.
+- Harness-only internal DB — simplest runtime, but locks `proactive-dev-ksd` out of sharing the engine in other harnesses.
+- One shared Rust engine (`crustagent-core::memory`, later extracted to `crates/crustagent-memory`) wrapped by two thin shells: in-process `crustagent.db` + optional `crustagent-memory-mcp` over isolated per-workspace `memory.db`.
+**Chosen**: Shared Rust engine, two thin shells (build inside `crustagent-core::memory` first; split MCP binary only after Phase 1–2 prove out).
+**Felt reason**: Eliminates split-brain and duplicated cognitive rules while avoiding premature crate/MCP sprawl before Phase 1 works.
+**Valence**: positive
+**Confidence**: high — would only revisit if Rust compilation coupling made `crustagent-memory` extraction urgent sooner.
+**Pattern reference**: `Extends long-term/patterns.md § Reuse Existing Seams Over New Schema or Signature Churn`.
+**Outcome**: Proposed to Lucas; awaiting go-ahead for Phase 1.

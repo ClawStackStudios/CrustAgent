@@ -67,11 +67,14 @@ export function TerminalPtyView({ pty }: TerminalPtyViewProps) {
     }
 
     const fitAndResize = () => {
+      if (el.clientWidth < 16 || el.clientHeight < 16) return;
       try {
         fitAddon.fit();
-        void ipc.ptyResize(pty.pty_id, term.cols, term.rows);
+        if (term.cols >= 10 && term.rows >= 5) {
+          void ipc.ptyResize(pty.pty_id, term.cols, term.rows);
+        }
       } catch {
-        // container may be 0px while hidden
+        // container may be resizing or unmounted
       }
     };
     window.requestAnimationFrame(fitAndResize);

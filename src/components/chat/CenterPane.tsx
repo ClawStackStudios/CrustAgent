@@ -150,9 +150,14 @@ export function CenterPane() {
     if (pending.length > 0) {
       useArtifactCommentsStore.getState().clearComments(convId);
     }
+    const store = useChatStreamStore.getState();
+    const optimisticId = store.appendOptimisticUserMessage(convId, payload);
     try {
       await ipc.sendMessage(convId, payload, selectedModelId || null);
     } catch (e) {
+      if (optimisticId) {
+        useChatStreamStore.getState().removeOptimisticMessage(convId, optimisticId);
+      }
       useChatStreamStore.setState((s) => ({
         errorByConv: { ...s.errorByConv, [convId!]: { code: 'SEND_ERROR', message: formatIpcError(e), retryable: false } },
       }));
@@ -344,9 +349,9 @@ export function CenterPane() {
                 </div>
               ))}
 
-              {/* Proactive step checklist card */}
-              {steps.length > 0 && (
-                <StepChecklistCard steps={steps} isStreaming={Boolean(liveTurn)} />
+              {/* Live step checklist card (persists inside its own MessageTurn once complete) */}
+              {liveTurn && steps.length > 0 && (
+                <StepChecklistCard steps={steps} isStreaming />
               )}
 
               {/* Active streaming turn (isolated hot render path) */}
@@ -509,6 +514,10 @@ export function CenterPane() {
         selectedModelId={selectedModelId}
         usage={usage}
         compactionThresholdPct={settings.compaction_threshold_pct}
+        reasoningEffort={settings.reasoning_effort ?? 'default'}
+        onChangeReasoningEffort={(effort) => {
+          void useSettingsStore.getState().updateSettings({ reasoning_effort: effort });
+        }}
         onSelectModel={handleSelectModel}
         onSend={handleSend}
         onCancel={() => {

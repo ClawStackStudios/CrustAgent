@@ -51,6 +51,13 @@ export interface NudgeBanner {
   kind: string;
 }
 
+export interface DreamProgressState {
+  model_id: string;
+  steps: import('./useStepsStore').StepItem[];
+  chars_received: number;
+  running: boolean;
+}
+
 interface ChatStreamState {
   detailsByConv: Record<string, ConversationDetail>;
   liveTurnsByConv: Record<string, LiveTurnState>;
@@ -60,9 +67,12 @@ interface ChatStreamState {
   nudgeByConv: Record<string, NudgeBanner | null>;
   compactingByConv: Record<string, string | null>;
   errorByConv: Record<string, IpcError | null>;
+  dreamProgress: DreamProgressState | null;
   selectionSeq: number;
 
   hydrateConversation: (convId: string) => Promise<void>;
+  appendOptimisticUserMessage: (convId: string, content: string) => string | null;
+  removeOptimisticMessage: (convId: string, tempId: string) => void;
   applyBufferedDeltas: (batch: BufferedDeltas[]) => void;
   handleEvent: (ev: HarnessEvent, onArtifact: (convId: string) => void, onBrain: (wsId: string) => void, onRefreshConvs: () => void) => void;
   dismissNudge: (convId: string) => void;
@@ -91,6 +101,7 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
   nudgeByConv: {},
   compactingByConv: {},
   errorByConv: {},
+  dreamProgress: null,
   selectionSeq: 0,
 
   hydrateConversation: async (convId) => {
@@ -458,6 +469,17 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
         void useBrainPanelStore.getState().loadAgentEdits(ev.conversation_id);
         break;
 
+      case 'dream_progress':
+        set({
+          dreamProgress: {
+            model_id: ev.model_id,
+            steps: ev.steps,
+            chars_received: ev.chars_received,
+            running: ev.running,
+          },
+        });
+        break;
+
       case 'turn_completed':
         set((s) => {
           const next = { ...s.liveTurnsByConv };
@@ -485,6 +507,53 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
 
   dismissNudge: (convId) =>
     set((s) => ({ nudgeByConv: { ...s.nudgeByConv, [convId]: null } })),
+
+  appendOptimisticUserMessage: (convId, content) => {
+    const tempId = `optimistic-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    let inserted = false;
+    set((s) => {
+      const detail = s.detailsByConv[convId];
+      if (!detail) return s;
+      const lastSeq = detail.messages.length > 0 ? detail.messages[detail.messages.length - 1].seq : 0;
+      const optimistic: MessageRecord = {
+        id: tempId,
+        conversation_id: convId,
+        seq: lastSeq + 1,
+        role: 'user',
+        content,
+        reasoning: null,
+        tool_calls_json: null,
+        tool_call_id: null,
+        prompt_tokens: null,
+        completion_tokens: null,
+        status: 'complete',
+        created_at: new Date().toISOString(),
+      };
+      inserted = true;
+      return {
+        detailsByConv: {
+          ...s.detailsByConv,
+          [convId]: { ...detail, messages: [...detail.messages, optimistic] },
+        },
+      };
+    });
+    return inserted ? tempId : null;
+  },
+
+  removeOptimisticMessage: (convId, tempId) =>
+    set((s) => {
+      const detail = s.detailsByConv[convId];
+      if (!detail) return s;
+      return {
+        detailsByConv: {
+          ...s.detailsByConv,
+          [convId]: {
+            ...detail,
+            messages: detail.messages.filter((m) => m.id !== tempId),
+          },
+        },
+      };
+    }),
 
   clearError: (convId) =>
     set((s) => ({ errorByConv: { ...s.errorByConv, [convId]: null } })),

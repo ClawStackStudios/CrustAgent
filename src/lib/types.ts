@@ -67,7 +67,15 @@ export interface ModelInfo {
   is_free: boolean;
 }
 
+export interface ModelTestResult {
+  ok: boolean;
+  model_id: string;
+  latency_ms: number;
+  detail: string;
+}
+
 export type ClassifierMode = 'auto' | 'manual';
+export type ReasoningEffort = 'default' | 'off' | 'low' | 'medium' | 'high';
 export type ArtifactKind = 'general' | 'task_list' | 'walkthrough' | 'plan';
 export type GoalStatus = 'inactive' | 'active' | 'paused' | 'completed' | 'cancelled';
 export type PlanMode = 'inactive' | 'locked' | 'awaiting_proceed';
@@ -153,6 +161,9 @@ export interface AppSettings {
   plan_review_policy?: PlanReviewPolicy;
   max_goal_continuations?: number;
   dreamer?: DreamerConfig;
+  decision_model_enabled?: boolean;
+  decision_model_id?: string | null;
+  reasoning_effort?: ReasoningEffort;
 }
 
 export interface BuiltinNudgeDescriptor {
@@ -536,4 +547,6 @@ export type HarnessEvent =
   | { type: 'compaction_completed'; conversation_id: string; checkpoint: CompactionCheckpointRecord; new_token_estimate: number }
   | { type: 'usage_updated'; conversation_id: string; turn_id: string; seq: number; prompt_tokens: number; completion_tokens: number; total_tokens: number; context_limit: number; is_estimate: boolean }
   | { type: 'turn_completed'; conversation_id: string; turn_id: string; seq: number; status: string; final_message_id: string | null; usage: TokenUsage | null }
-  | { type: 'turn_error'; conversation_id: string; turn_id: string; seq: number; error: IpcError };
+  | { type: 'turn_error'; conversation_id: string; turn_id: string; seq: number; error: IpcError }
+  | { type: 'dream_progress'; model_id: string; steps: import('../state/useStepsStore').StepItem[]; chars_received: number; running: boolean }
+  | { type: 'dream_report_ready'; proposal_count: number };

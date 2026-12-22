@@ -22,6 +22,7 @@ use crustagent_core::error::{CoreError, RedactedError};
 use crustagent_core::events::{EventSink, HarnessEvent};
 use crustagent_core::gate::GateCoordinator;
 use crustagent_core::loop_engine::LoopEngine;
+use crustagent_core::openrouter::decisions::DecisionsClient;
 use crustagent_core::openrouter::models::ModelInfo;
 use crustagent_core::openrouter::{LlmClient, OpenRouterClient};
 use crustagent_core::security::keyring::SecretStore;
@@ -142,11 +143,13 @@ pub struct AppState {
     pub redactor: Arc<Redactor>,
     pub secrets: Arc<dyn SecretStore>,
     pub llm: Arc<dyn LlmClient>,
+    pub decisions: Arc<dyn DecisionsClient>,
     pub gate: GateCoordinator,
     pub terminals: ActiveTerminalRegistry,
     pub loop_engine: LoopEngine,
     pub event_sink: Arc<TauriChannelSink>,
     pub models_cache: RwLock<Vec<ModelInfo>>,
+    pub decision_models_cache: RwLock<Vec<ModelInfo>>,
     pub shutdown_token: CancellationToken,
     shutdown_started: AtomicBool,
     pub dream_running: AtomicBool,
@@ -160,8 +163,10 @@ impl AppState {
 
         let secrets: Arc<dyn SecretStore> =
             Arc::new(HybridSecretStore::new(&paths, redactor.clone()));
-        let llm: Arc<dyn LlmClient> =
+        let openrouter =
             Arc::new(OpenRouterClient::new(secrets.clone(), redactor.clone()).map_err(|e| e.to_string())?);
+        let llm: Arc<dyn LlmClient> = openrouter.clone();
+        let decisions: Arc<dyn DecisionsClient> = openrouter;
         let brain = BrainService::new(db.clone(), paths.clone(), redactor.clone());
         let gate = GateCoordinator::new(db.clone());
         let terminals = ActiveTerminalRegistry::default();
@@ -178,10 +183,18 @@ impl AppState {
             redactor.clone(),
             event_sink.clone(),
             shutdown_token.clone(),
-        );
+        )
+        .with_decisions(decisions.clone());
 
         let cached_models: Vec<ModelInfo> = db
             .get_setting_json("openrouter_models_cache")
+            .ok()
+            .flatten()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default();
+
+        let cached_decision_models: Vec<ModelInfo> = db
+            .get_setting_json("openrouter_decision_models_cache")
             .ok()
             .flatten()
             .and_then(|s| serde_json::from_str(&s).ok())
@@ -209,11 +222,13 @@ impl AppState {
             redactor,
             secrets,
             llm,
+            decisions,
             gate,
             terminals,
             loop_engine,
             event_sink,
             models_cache: RwLock::new(cached_models),
+            decision_models_cache: RwLock::new(cached_decision_models),
             shutdown_token,
             shutdown_started: AtomicBool::new(false),
             dream_running: AtomicBool::new(false),

@@ -10,6 +10,7 @@ import {
 import type { VaultUnlockMode } from '../../lib/types';
 import { useSettingsStore } from '../../state/useSettingsStore';
 import { StatusPill } from '../shared/StatusPill';
+import { DecisionModelSection } from './DecisionModelSection';
 import { ModelCatalogSection } from './ModelCatalogSection';
 
 export function OpenRouterTab() {
@@ -418,6 +419,9 @@ export function OpenRouterTab() {
 
       {/* Model Catalog */}
       <ModelCatalogSection />
+
+      {/* Decision Models */}
+      <DecisionModelSection />
     </div>
   );
 }

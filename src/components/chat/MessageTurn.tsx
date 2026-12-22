@@ -1,8 +1,10 @@
 import { memo, useMemo, useState } from 'react';
 import { Check, Copy } from 'lucide-react';
 import type { MessageRecord, ToolRunRecord } from '../../lib/types';
+import type { StepItem } from '../../state/useStepsStore';
 import { MarkdownView } from '../shared/MarkdownView';
 import { FilesChangedPill } from './FilesChangedPill';
+import { StepChecklistCard } from './StepChecklistCard';
 import { ThinkingAccordion } from './ThinkingAccordion';
 import { type ActivityToolItem, TurnActivityAccordion } from './TurnActivityAccordion';
 
@@ -11,6 +13,25 @@ interface MessageTurnProps {
   toolRuns: ToolRunRecord[];
   isCompactionBoundary?: boolean;
   onReview?: () => void;
+}
+
+function extractTurnSteps(toolRuns: ToolRunRecord[]): StepItem[] {
+  for (let i = toolRuns.length - 1; i >= 0; i--) {
+    const tr = toolRuns[i];
+    if (tr.tool_name !== 'update_steps') continue;
+    for (const raw of [tr.result_json, tr.args_json]) {
+      if (!raw) continue;
+      try {
+        const parsed = JSON.parse(raw) as { steps?: StepItem[] };
+        if (Array.isArray(parsed.steps) && parsed.steps.length > 0) {
+          return parsed.steps;
+        }
+      } catch {
+        // ignore malformed json
+      }
+    }
+  }
+  return [];
 }
 
 function formatRelativeTime(iso: string): string {
@@ -47,19 +68,9 @@ export const MessageTurn = memo(function MessageTurn({
       })),
     [toolRuns],
   );
+  const turnSteps = useMemo(() => extractTurnSteps(toolRuns), [toolRuns]);
 
   if (message.role === 'tool') return null;
-
-  if (message.role === 'user') {
-    return (
-      <div className="space-y-3">
-        <div className="ml-auto max-w-[85%] rounded-2xl border border-[#262c36] bg-[#161b22] px-4 py-2.5 text-[13.5px] leading-relaxed text-slate-100 whitespace-pre-wrap break-words">
-          {message.content}
-        </div>
-        {isCompactionBoundary && <CompactionDivider />}
-      </div>
-    );
-  }
 
   const handleCopy = () => {
     void navigator.clipboard.writeText(message.content).then(() => {
@@ -70,11 +81,40 @@ export const MessageTurn = memo(function MessageTurn({
 
   const relTime = formatRelativeTime(message.created_at);
 
+  if (message.role === 'user') {
+    return (
+      <div className="space-y-1.5">
+        <div className="ml-auto max-w-[85%] rounded-2xl border border-[#262c36] bg-[#161b22] px-4 py-2.5 text-[13.5px] leading-relaxed text-slate-100 whitespace-pre-wrap break-words">
+          {message.content}
+        </div>
+        <div className="flex items-center justify-end gap-2 pr-1 text-slate-500">
+          {relTime && <span className="text-[11px]">{relTime}</span>}
+          <button
+            type="button"
+            onClick={handleCopy}
+            title={copied ? 'Copied' : 'Copy message'}
+            aria-label={copied ? 'Copied' : 'Copy message'}
+            className="rounded p-1 transition hover:bg-[#161b22] hover:text-slate-200"
+          >
+            {copied ? (
+              <Check className="h-3.5 w-3.5 text-emerald-400" />
+            ) : (
+              <Copy className="h-3.5 w-3.5" />
+            )}
+          </button>
+        </div>
+        {isCompactionBoundary && <CompactionDivider />}
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-2.5">
       {message.reasoning && <ThinkingAccordion reasoning={message.reasoning} />}
 
       {activityTools.length > 0 && <TurnActivityAccordion tools={activityTools} />}
+
+      {turnSteps.length > 0 && <StepChecklistCard steps={turnSteps} isStreaming={false} />}
 
       {message.content.trim().length > 0 && <MarkdownView content={message.content} />}
 

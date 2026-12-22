@@ -1,16 +1,28 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ArrowUpCircle, Brain, Trash2 } from 'lucide-react';
 import type { BrainEntryRecord, BrainTier } from '../../lib/types';
 import { useBrainPanelStore } from '../../state/useBrainPanelStore';
 import { useWorkbenchStore } from '../../state/useWorkbenchStore';
+import { MarkdownView } from '../shared/MarkdownView';
 import { StatusPill } from '../shared/StatusPill';
+import { CollapsibleSection } from './CollapsibleSection';
 import { DreamTabView } from './DreamTabView';
 
 export function BrainInspector() {
   const activeWsId = useWorkbenchStore((s) => s.activeWorkspaceId);
-  const { brain, busyEntryId, promoteEntry, forgetEntry } = useBrainPanelStore();
+  const activeConvId = useWorkbenchStore((s) => s.activeConversationId);
+  const { brain, sessionStoryMd, loadSessionStory, busyEntryId, promoteEntry, forgetEntry } =
+    useBrainPanelStore();
   const [subTab, setSubTab] = useState<'story' | 'promoted' | 'dream'>('story');
+  const [rawStory, setRawStory] = useState(false);
+  const [entriesOpen, setEntriesOpen] = useState(true);
   const [confirmForgetId, setConfirmForgetId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (activeConvId) {
+      void loadSessionStory(activeConvId);
+    }
+  }, [activeConvId, loadSessionStory]);
 
   if (!activeWsId) {
     return (
@@ -21,13 +33,29 @@ export function BrainInspector() {
     );
   }
 
-  const entries =
-    subTab === 'story' ? brain?.story_entries ?? [] : brain?.promoted_entries ?? [];
-  const tier: BrainTier = subTab === 'story' ? 'story' : 'promoted';
+  const storyEntries = brain?.story_entries ?? [];
+  const promotedEntries = brain?.promoted_entries ?? [];
+
+  const renderEntryCard = (entry: BrainEntryRecord, tier: BrainTier) => (
+    <BrainEntryCard
+      key={entry.id}
+      entry={entry}
+      tier={tier}
+      busy={busyEntryId === entry.id}
+      confirmingForget={confirmForgetId === entry.id}
+      onPromote={() => void promoteEntry(activeWsId, entry.id, entry.summary, entry.content)}
+      onRequestForget={() => setConfirmForgetId(entry.id)}
+      onConfirmForget={async () => {
+        setConfirmForgetId(null);
+        await forgetEntry(tier, activeWsId, entry.id);
+      }}
+      onCancelForget={() => setConfirmForgetId(null)}
+    />
+  );
 
   return (
     <div className="flex h-full flex-col">
-      {/* Sub-toggle */}
+      {/* Phase tabs: Story -> Long-Term -> Dream */}
       <div className="grid grid-cols-3 gap-1 border-b border-[#262c36] p-2">
         <button
           type="button"
@@ -45,11 +73,11 @@ export function BrainInspector() {
           onClick={() => setSubTab('promoted')}
           className={`rounded-md px-2 py-1.5 text-[11px] font-medium transition ${
             subTab === 'promoted'
-              ? 'bg-[#212835] text-slate-100'
+              ? 'bg-[#212835] text-emerald-200'
               : 'text-slate-400 hover:bg-[#191f2a] hover:text-slate-200'
           }`}
         >
-          Promoted
+          Long-Term
         </button>
         <button
           type="button"
@@ -64,54 +92,84 @@ export function BrainInspector() {
         </button>
       </div>
 
-      {/* Entry timeline or Dreamer */}
-      <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto p-3.5">
-        {subTab === 'dream' ? (
-          <DreamTabView />
-        ) : entries.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-[#262c36] p-5 text-center text-xs text-slate-500">
-            {subTab === 'story'
-              ? 'No working trail entries yet. CrustAgent appends here as it traces and verifies your codebase.'
-              : 'No global promoted habits yet. Promote verified entries from any project story.'}
-          </div>
-        ) : (
-          entries.map((entry) => (
-            <BrainEntryCard
-              key={entry.id}
-              entry={entry}
-              tier={tier}
-              busy={busyEntryId === entry.id}
-              confirmingForget={confirmForgetId === entry.id}
-              onPromote={() =>
-                void promoteEntry(activeWsId, entry.id, entry.summary, entry.content)
-              }
-              onRequestForget={() => setConfirmForgetId(entry.id)}
-              onConfirmForget={async () => {
-                setConfirmForgetId(null);
-                await forgetEntry(tier, activeWsId, entry.id);
-              }}
-              onCancelForget={() => setConfirmForgetId(null)}
-            />
-          ))
-        )}
-      </div>
+      {/* Tab body */}
+      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3.5">
+        {subTab === 'dream' && <DreamTabView />}
 
-      {/* Bottom collapsible Global Promoted preview when viewing Project Story */}
-      {subTab === 'story' && (brain?.promoted_entries.length ?? 0) > 0 && (
-        <div className="border-t border-[#262c36] bg-[#0d1117]/70 p-3">
-          <div className="mb-1.5 flex items-center justify-between text-[11px] font-semibold text-slate-300">
-            <span>Global Promoted Habits</span>
-            <span className="font-mono text-[10px] text-slate-500">global/promoted.md</span>
-          </div>
-          <ul className="space-y-1 text-[11px] text-slate-400">
-            {brain!.promoted_entries.slice(-3).map((p) => (
-              <li key={p.id} className="truncate">
-                • {p.summary}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+        {subTab === 'story' && (
+          <>
+            <div className="rounded-lg border border-[#262c36] bg-[#0d1117] p-3">
+              <div className="mb-2 flex items-center justify-between gap-2 border-b border-[#1d222b] pb-1.5">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[11px] font-semibold text-slate-200">Session Story</span>
+                  <span className="font-mono text-[10px] text-slate-500">story.md</span>
+                </div>
+                {sessionStoryMd && (
+                  <div className="inline-flex rounded border border-[#262c36] bg-[#161b22] p-0.5 text-[10px]">
+                    <button
+                      type="button"
+                      onClick={() => setRawStory(false)}
+                      className={`rounded px-1.5 py-0.5 transition ${!rawStory ? 'bg-[#212835] text-slate-100' : 'text-slate-400 hover:text-slate-200'}`}
+                    >
+                      Rendered
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRawStory(true)}
+                      className={`rounded px-1.5 py-0.5 transition ${rawStory ? 'bg-[#212835] text-slate-100' : 'text-slate-400 hover:text-slate-200'}`}
+                    >
+                      Raw
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {!activeConvId ? (
+                <p className="text-xs text-slate-500">Select a conversation to view its story.md.</p>
+              ) : !sessionStoryMd ? (
+                <p className="text-xs text-slate-500">
+                  No session story recorded yet. Append-only entries appear here as the agent works.
+                </p>
+              ) : rawStory ? (
+                <pre className="whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-slate-300">
+                  {sessionStoryMd}
+                </pre>
+              ) : (
+                <MarkdownView content={sessionStoryMd} className="text-xs" />
+              )}
+            </div>
+
+            <CollapsibleSection
+              title="Project Entries"
+              count={storyEntries.length}
+              open={entriesOpen}
+              onToggle={() => setEntriesOpen((o) => !o)}
+            >
+              {storyEntries.length === 0 ? (
+                <div className="rounded-lg border border-dashed border-[#262c36] p-4 text-center text-xs text-slate-500">
+                  No workspace trail entries yet. Promote durable notes to Long-Term or prune noise.
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {storyEntries.map((entry) => renderEntryCard(entry, 'story'))}
+                </div>
+              )}
+            </CollapsibleSection>
+          </>
+        )}
+
+        {subTab === 'promoted' &&
+          (promotedEntries.length === 0 ? (
+            <div className="rounded-lg border border-dashed border-[#262c36] p-5 text-center text-xs text-slate-500">
+              No crystallized Long-Term invariants yet. Promote validated entries across independent
+              sessions into <span className="font-mono text-slate-400">global/promoted.md</span>.
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {promotedEntries.map((entry) => renderEntryCard(entry, 'promoted'))}
+            </div>
+          ))}
+      </div>
     </div>
   );
 }

@@ -202,6 +202,7 @@ pub async fn run_compaction(
         stream: true,
         tools: None,
         usage: None,
+        reasoning: None,
         messages: vec![
             WireMessage {
                 role: "system".to_string(),

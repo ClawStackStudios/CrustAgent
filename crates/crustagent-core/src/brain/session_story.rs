@@ -100,7 +100,17 @@ pub fn update_session_story_sections(
         sections.goal = g.to_string();
     }
     if let Some(t) = trajectory.map(str::trim).filter(|s| !s.is_empty()) {
-        sections.trajectory = t.to_string();
+        if sections.trajectory.trim() == "_No trajectory entries recorded yet._" {
+            sections.trajectory.clear();
+        }
+        if sections.trajectory.is_empty() {
+            sections.trajectory = t.to_string();
+        } else if !sections.trajectory.contains(t) {
+            if !sections.trajectory.ends_with('\n') {
+                sections.trajectory.push('\n');
+            }
+            sections.trajectory.push_str(t);
+        }
     }
     if let Some(o) = open_threads.map(str::trim).filter(|s| !s.is_empty()) {
         sections.open_threads = o.to_string();
@@ -173,5 +183,60 @@ fn extract_section(raw: &str, heading: &str) -> Option<String> {
         Some(lines.join("\n").trim().to_string())
     } else {
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::TempDir;
+
+    #[test]
+    fn update_session_story_sections_appends_trajectory_without_overwrite() {
+        let tmp = TempDir::new().unwrap();
+        let paths = BrainPaths::from_root(tmp.path().to_path_buf());
+        let conv_id = "conv-append-test";
+
+        let _ = update_session_story_sections(
+            &paths,
+            conv_id,
+            "Demo",
+            "2026-12-20T00:00:00Z",
+            None,
+            Some("First goal"),
+            Some("- [2026-12-20] beat 1"),
+            None,
+        )
+        .unwrap();
+
+        let after_second = update_session_story_sections(
+            &paths,
+            conv_id,
+            "Demo",
+            "2026-12-20T00:00:00Z",
+            None,
+            Some("New goal"),
+            Some("- [2026-12-20] beat 2"),
+            None,
+        )
+        .unwrap();
+
+        assert!(!after_second.contains("_No trajectory entries recorded yet._"));
+        assert!(after_second.contains("## Goal\nNew goal"));
+        assert!(after_second.contains("- [2026-12-20] beat 1"));
+        assert!(after_second.contains("- [2026-12-20] beat 2"));
+
+        let after_dup = update_session_story_sections(
+            &paths,
+            conv_id,
+            "Demo",
+            "2026-12-20T00:00:00Z",
+            None,
+            None,
+            Some("- [2026-12-20] beat 2"),
+            None,
+        )
+        .unwrap();
+        assert_eq!(after_dup.matches("- [2026-12-20] beat 2").count(), 1);
     }
 }

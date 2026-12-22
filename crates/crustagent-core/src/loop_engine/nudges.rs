@@ -186,7 +186,7 @@ pub fn select_due_nudges(
             kind = "builtin".to_string();
             names.push("Working Trail Update".to_string());
             parts.push(
-                "Trail check: record a brief causal turning point via `story_append` (`trigger -> action -> consequence`), any prediction error, and explicit `self` vs. `[user]` attribution so a fresh session can pick up cold.".to_string(),
+                "Trail check: record a brief causal turning point via `story_append` (`trigger -> action -> consequence`), any prediction error, explicit `self` vs. `[user]` attribution, and—if you deviated from the plan or spec—the exact rule set aside and the concrete constraint forcing it so a fresh session can pick up cold.".to_string(),
             );
             db.set_nudge_last_fired(&conv.id, "builtin:trail", conv.tool_call_count)?;
         }

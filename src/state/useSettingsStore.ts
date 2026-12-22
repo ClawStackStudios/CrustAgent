@@ -29,6 +29,8 @@ interface SettingsState {
   apiKeyStatus: ApiKeyStatus | null;
   models: ModelInfo[];
   syncingModels: boolean;
+  decisionModels: ModelInfo[];
+  syncingDecisionModels: boolean;
   settings: AppSettings;
   nudges: NudgesPayload;
   webRules: WebPermissionRuleRecord[];
@@ -49,6 +51,7 @@ interface SettingsState {
   lockVault: () => Promise<void>;
   removeApiKey: () => Promise<void>;
   syncModels: (force?: boolean) => Promise<void>;
+  syncDecisionModels: (force?: boolean) => Promise<void>;
   selectModel: (modelId: string, activeConversationId: string | null) => Promise<void>;
   updateSettings: (patch: Partial<AppSettings>) => Promise<void>;
   loadNudges: (workspaceId?: string | null) => Promise<void>;
@@ -74,11 +77,16 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   apiKeyStatus: null,
   models: [],
   syncingModels: false,
+  decisionModels: [],
+  syncingDecisionModels: false,
   settings: {
     default_model_id: null,
     global_permission_mode: 'secure',
     compaction_threshold_pct: 78,
     favorite_model_ids: [],
+    decision_model_enabled: false,
+    decision_model_id: null,
+    reasoning_effort: 'default',
   },
   nudges: { builtin: [], custom: [] },
   webRules: [],
@@ -100,8 +108,12 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
         ipc.listWebRules(null),
       ]);
       set({ apiKeyStatus: keyStatus, settings, nudges, webRules, error: null });
-      const cached = await ipc.listModels(false).catch(() => []);
+      const [cached, cachedDecision] = await Promise.all([
+        ipc.listModels(false).catch(() => []),
+        ipc.listDecisionModels(false).catch(() => []),
+      ]);
       if (cached.length > 0) set({ models: cached });
+      if (cachedDecision.length > 0) set({ decisionModels: cachedDecision });
     } catch (e) {
       set({ error: formatIpcError(e) });
     }
@@ -179,6 +191,24 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       }
     } catch (e) {
       set({ syncingModels: false, error: formatIpcError(e) });
+    }
+  },
+
+  syncDecisionModels: async (force = true) => {
+    set({ syncingDecisionModels: true, error: null });
+    try {
+      const decisionModels = await ipc.listDecisionModels(force);
+      set({ decisionModels, syncingDecisionModels: false });
+      const current = get().settings.decision_model_id;
+      if (!current && decisionModels.length > 0) {
+        const preferred =
+          decisionModels.find((m) => m.id.includes('jev')) ?? decisionModels[0];
+        if (preferred) {
+          await get().updateSettings({ decision_model_id: preferred.id });
+        }
+      }
+    } catch (e) {
+      set({ syncingDecisionModels: false, error: formatIpcError(e) });
     }
   },
 

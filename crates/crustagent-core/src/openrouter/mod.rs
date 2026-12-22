@@ -1,3 +1,4 @@
+pub mod decisions;
 pub mod models;
 pub mod sse;
 
@@ -54,6 +55,14 @@ pub struct WireMessage {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct ReasoningConfig {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct ChatRequest {
     pub model: String,
     pub messages: Vec<WireMessage>,
@@ -62,6 +71,8 @@ pub struct ChatRequest {
     pub tools: Option<Vec<Value>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub usage: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reasoning: Option<ReasoningConfig>,
 }
 
 #[async_trait]
@@ -77,10 +88,10 @@ pub trait LlmClient: Send + Sync {
 }
 
 pub struct OpenRouterClient {
-    http: Client,
-    base_url: String,
+    pub(crate) http: Client,
+    pub(crate) base_url: String,
     secrets: Arc<dyn SecretStore>,
-    redactor: Arc<Redactor>,
+    pub(crate) redactor: Arc<Redactor>,
 }
 
 impl OpenRouterClient {
@@ -128,7 +139,7 @@ impl OpenRouterClient {
         })
     }
 
-    async fn auth_header(&self) -> CoreResult<HeaderValue> {
+    pub(crate) async fn auth_header(&self) -> CoreResult<HeaderValue> {
         let key = self
             .secrets
             .get_api_key()
@@ -141,7 +152,7 @@ impl OpenRouterClient {
         Ok(val)
     }
 
-    fn map_http_error(&self, status: u16, retry_after: Option<u64>, raw_body: &str) -> CoreError {
+    pub(crate) fn map_http_error(&self, status: u16, retry_after: Option<u64>, raw_body: &str) -> CoreError {
         let extracted = serde_json::from_str::<Value>(raw_body)
             .ok()
             .and_then(|v| {
@@ -276,7 +287,7 @@ impl LlmClient for OpenRouterClient {
     }
 }
 
-fn parse_retry_after(headers: &HeaderMap) -> Option<u64> {
+pub(crate) fn parse_retry_after(headers: &HeaderMap) -> Option<u64> {
     headers
         .get("retry-after")
         .and_then(|v| v.to_str().ok())

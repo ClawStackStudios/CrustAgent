@@ -1,4 +1,5 @@
 pub mod compaction;
+pub mod compass_hook;
 pub mod context;
 pub mod goal_loop;
 pub mod nudges;
@@ -41,6 +42,7 @@ use crate::loop_engine::session_lock::{
 };
 use crate::loop_engine::tool_batch::{execute_tool_batch, ToolBatchDeps};
 use crate::openrouter::sse::TokenUsage;
+use crate::openrouter::decisions::DecisionsClient;
 use crate::openrouter::{LlmClient, WireToolCall, WireToolFunction};
 use crate::security::boundary::WorkspaceBoundary;
 use crate::security::redactor::Redactor;
@@ -88,6 +90,7 @@ pub struct LoopEngine {
     paths: BrainPaths,
     brain: BrainService,
     llm: Arc<dyn LlmClient>,
+    decisions: Option<Arc<dyn DecisionsClient>>,
     gate: GateCoordinator,
     terminals: ActiveTerminalRegistry,
     redactor: Arc<Redactor>,
@@ -104,9 +107,14 @@ impl LoopEngine {
         sink: Arc<dyn EventSink>, shutdown_token: CancellationToken,
     ) -> Self {
         Self {
-            db, paths, brain, llm, gate, terminals, redactor, sink,
+            db, paths, brain, llm, decisions: None, gate, terminals, redactor, sink,
             active_turns: Arc::new(Mutex::new(HashMap::new())), shutdown_token,
         }
+    }
+
+    pub fn with_decisions(mut self, decisions: Arc<dyn DecisionsClient>) -> Self {
+        self.decisions = Some(decisions);
+        self
     }
 
     pub fn active_turn_snapshot(&self, conv_id: &str) -> Option<ActiveTurnSnapshot> {
@@ -394,10 +402,19 @@ impl LoopEngine {
                 let extras = build_session_context_extras(
                     &self.db, &self.paths, &ws, &conv, &boundary, invoked_skill.take(),
                 );
-                let (req, est_tokens) = assemble_chat_request_with_extras(
+                let (mut req, est_tokens) = assemble_chat_request_with_extras(
                     model_id, supports_tools && !is_wrap_up, false, &ws, &boundary, mode,
                     &promoted_txt, &story_txt, checkpoint.as_ref(), &verbatim, nudge.as_ref(), Some(&extras),
                 );
+                if let Ok(app_settings) = self.db.load_app_settings() {
+                    req.reasoning = match app_settings.reasoning_effort {
+                        crate::brain::types::ReasoningEffort::Default => None,
+                        crate::brain::types::ReasoningEffort::Off => Some(crate::openrouter::ReasoningConfig { effort: None, enabled: Some(false) }),
+                        crate::brain::types::ReasoningEffort::Low => Some(crate::openrouter::ReasoningConfig { effort: Some("low".into()), enabled: None }),
+                        crate::brain::types::ReasoningEffort::Medium => Some(crate::openrouter::ReasoningConfig { effort: Some("medium".into()), enabled: None }),
+                        crate::brain::types::ReasoningEffort::High => Some(crate::openrouter::ReasoningConfig { effort: Some("high".into()), enabled: None }),
+                    };
+                }
                 self.sink.emit(HarnessEvent::UsageUpdated {
                     conversation_id: conversation_id.to_string(), turn_id: state.turn_id.clone(),
                     seq: state.next_seq(), prompt_tokens: est_tokens, completion_tokens: 0,
@@ -457,21 +474,29 @@ impl LoopEngine {
 
                 let batch_deps = ToolBatchDeps {
                     db: &self.db, paths: &self.paths, brain: &self.brain, llm: &self.llm,
+                    decisions: self.decisions.as_ref(),
                     gate: &self.gate, terminals: &self.terminals, redactor: &self.redactor, sink: &self.sink,
                 };
-                if let Err(err) = execute_tool_batch(
+                match execute_tool_batch(
                     &batch_deps, &ws, &boundary, mode, conversation_id, &asst_msg.id,
                     &tool_calls, state, &mut invalid_arg_strikes,
                 ).await {
-                    if !matches!(err, CoreError::Cancelled)
-                        && record_identical_error_strike(
-                            &self.db, &*self.sink, conversation_id, &err.to_string(),
-                            &mut last_error_sig, &mut error_strikes,
-                        )?
-                    {
-                        return Ok(("paused".into(), Some(asst_msg.id), last_usage));
+                    Ok(compass_nudge) => {
+                        if let Some(cn) = compass_nudge {
+                            pending_stop_nudge = Some(cn);
+                        }
                     }
-                    return Err(err);
+                    Err(err) => {
+                        if !matches!(err, CoreError::Cancelled)
+                            && record_identical_error_strike(
+                                &self.db, &*self.sink, conversation_id, &err.to_string(),
+                                &mut last_error_sig, &mut error_strikes,
+                            )?
+                        {
+                            return Ok(("paused".into(), Some(asst_msg.id), last_usage));
+                        }
+                        return Err(err);
+                    }
                 }
                 last_error_sig = None;
                 error_strikes = 0;

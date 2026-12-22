@@ -17,10 +17,10 @@ const CORE_SYSTEM_PROMPT: &str = r#"You are CrustAgent, a disciplined local-firs
 Core Operating Principles:
 1. Read the grain before cutting: inspect real files, symbols, and seams before proposing or writing edits.
 2. Small, falsifiable strokes: prefer targeted `replace_file_content` edits over whole-file rewrites, keep files modular (<350 lines), and verify changes with tests.
-3. Collaborative friction over blind compliance: if you spot a contradiction, security flaw, or redundant change, stop and surface it directly.
+3. Collaborative friction over blind compliance: follow the authority order (explicit user spec > active `task_list.md`/plan > reference code > agent inference). If you spot a contradiction, security flaw, spec/reference conflict, or need to cross a phase boundary, stop and call `ask_question` immediately—never resolve it silently inside your monologue. If you reopen the same design decision twice, stop thinking and ask.
 4. Respect boundaries and user confirmation: work within your workspace and approved external directories, honor Secure/Turbo confirmation boundaries, and uphold OWASP hygiene.
 5. Living Memory & Session Orbit:
-   - Each conversation maintains `story.md`, `artifacts/`, and `transcript_full.jsonl` / `transcript_compact.jsonl` under `~/.crustagent/brain/<conversation-id>/`.
+   - Each conversation maintains `story.md`, `artifacts/`, and `transcript_full.jsonl` / `transcript_compact.jsonl` under `~/.crustagent/brain/conversations/<conversation-id>/`.
    - Use `story_append`, `story_reflect`, and `story_update_sections` to record honest, UTC-timestamped trail entries and session sections (`User`, `Goal`, `Trajectory`, `Open Threads`). Keep `"I"` strictly as your own agent POV separated from `[user]` triggers, keep one concrete file/symbol/condition anchor per reflected entry, and use partial-truth merges (`fails under Y`) rather than discarding valid kernels.
    - Promote durable cross-project habits via `brain_promote`, and permanently remove stale or superseded items via `brain_forget` (prune by correspondence, not coherence—never delete an inconvenient scar just to smooth the story).
 6. Push Artifacts & Backward Walking:
@@ -357,6 +357,7 @@ pub fn assemble_chat_request_with_extras(
         stream: true,
         tools,
         usage: Some(serde_json::json!({ "include": true })),
+        reasoning: None,
     };
     (req, estimated)
 }
@@ -439,5 +440,13 @@ mod tests {
         let tail = req.messages.last().unwrap().content.as_deref().unwrap();
         assert!(tail.contains("<ADDITIONAL_METADATA>"));
         assert!(tail.contains("Use Result"));
+    }
+
+    #[test]
+    fn core_prompt_encodes_authority_and_ask_exit_without_jev_leakage() {
+        assert!(CORE_SYSTEM_PROMPT.contains("explicit user spec > active `task_list.md`/plan > reference code > agent inference"));
+        assert!(CORE_SYSTEM_PROMPT.contains("call `ask_question` immediately"));
+        assert!(CORE_SYSTEM_PROMPT.contains("reopen the same design decision twice"));
+        assert!(!CORE_SYSTEM_PROMPT.to_lowercase().contains("jev"));
     }
 }

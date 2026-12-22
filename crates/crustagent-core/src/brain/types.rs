@@ -421,6 +421,17 @@ fn default_goal_cap() -> u32 {
 pub use crate::brain::dreamer::{DreamTriggerMode, DreamerConfig};
 pub use crate::gate::classifier::{ClassifierAutoBehavior, PlanReviewPolicy};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ReasoningEffort {
+    #[default]
+    Default,
+    Off,
+    Low,
+    Medium,
+    High,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppSettings {
     pub default_model_id: Option<String>,
@@ -441,6 +452,12 @@ pub struct AppSettings {
     pub max_goal_continuations: u32,
     #[serde(default)]
     pub dreamer: DreamerConfig,
+    #[serde(default)]
+    pub decision_model_enabled: bool,
+    #[serde(default)]
+    pub decision_model_id: Option<String>,
+    #[serde(default)]
+    pub reasoning_effort: ReasoningEffort,
 }
 
 impl Default for AppSettings {
@@ -457,6 +474,9 @@ impl Default for AppSettings {
             plan_review_policy: PlanReviewPolicy::AlwaysAsk,
             max_goal_continuations: default_goal_cap(),
             dreamer: DreamerConfig::default(),
+            decision_model_enabled: false,
+            decision_model_id: None,
+            reasoning_effort: ReasoningEffort::Default,
         }
     }
 }

@@ -3,9 +3,10 @@ use tauri::State;
 use zeroize::Zeroizing;
 
 use crustagent_core::brain::types::{
-    AppSettings, ClassifierConditionRecord, ClassifierMode, CustomNudgeRecord, NudgeCadenceType,
-    PermissionMode,
+    AppSettings, ClassifierConditionRecord, ClassifierMode, CustomNudgeRecord, DreamerConfig,
+    NudgeCadenceType, PermissionMode, ReasoningEffort,
 };
+use crustagent_core::error::CoreError;
 use crustagent_core::gate::classifier::{resolve_option4 as core_resolve_option4, Option4Resolution};
 use crustagent_core::loop_engine::nudges::{builtin_nudge_descriptors, BuiltinNudgeDescriptor};
 use crustagent_core::openrouter::models::ModelInfo;
@@ -104,6 +105,36 @@ pub async fn list_models(
 }
 
 #[tauri::command]
+pub async fn list_decision_models(
+    state: State<'_, AppState>,
+    force_refresh: bool,
+) -> IpcResult<Vec<ModelInfo>> {
+    if !force_refresh {
+        if let Ok(guard) = state.decision_models_cache.read() {
+            if !guard.is_empty() {
+                return Ok(guard.clone());
+            }
+        }
+    }
+
+    let models = state
+        .decisions
+        .fetch_decision_models()
+        .await
+        .map_err(|e| map_err(e, &state.redactor))?;
+
+    if let Ok(json) = serde_json::to_string(&models) {
+        let _ = state
+            .db
+            .set_setting_json("openrouter_decision_models_cache", &json);
+    }
+    if let Ok(mut guard) = state.decision_models_cache.write() {
+        *guard = models.clone();
+    }
+    Ok(models)
+}
+
+#[tauri::command]
 pub fn get_settings(state: State<'_, AppState>) -> IpcResult<AppSettings> {
     state
         .db
@@ -119,6 +150,10 @@ pub struct AppSettingsPatch {
     pub favorite_model_ids: Option<Vec<String>>,
     pub classifier_mode: Option<ClassifierMode>,
     pub classifier_model_id: Option<String>,
+    pub decision_model_enabled: Option<bool>,
+    pub decision_model_id: Option<String>,
+    pub reasoning_effort: Option<ReasoningEffort>,
+    pub dreamer: Option<DreamerConfig>,
 }
 
 #[tauri::command]
@@ -147,6 +182,18 @@ pub fn update_settings(
     }
     if let Some(cm_id) = patch.classifier_model_id {
         settings.classifier_model_id = if cm_id.trim().is_empty() { None } else { Some(cm_id) };
+    }
+    if let Some(enabled) = patch.decision_model_enabled {
+        settings.decision_model_enabled = enabled;
+    }
+    if let Some(dm_id) = patch.decision_model_id {
+        settings.decision_model_id = if dm_id.trim().is_empty() { None } else { Some(dm_id) };
+    }
+    if let Some(effort) = patch.reasoning_effort {
+        settings.reasoning_effort = effort;
+    }
+    if let Some(dreamer) = patch.dreamer {
+        settings.dreamer = dreamer;
     }
     state
         .db
@@ -326,4 +373,135 @@ pub async fn resolve_option4(
         state.shutdown_token.child_token(),
     )
     .await)
+}
+
+#[derive(Debug, Serialize)]
+pub struct ModelTestResult {
+    pub ok: bool,
+    pub model_id: String,
+    pub latency_ms: u64,
+    pub detail: String,
+}
+
+#[tauri::command]
+pub async fn test_chat_model(
+    state: State<'_, AppState>,
+    model_id: String,
+) -> IpcResult<ModelTestResult> {
+    use crustagent_core::openrouter::sse::StreamEvent;
+    use crustagent_core::openrouter::{ChatRequest, WireMessage};
+    use std::time::{Duration, Instant};
+    use tokio::sync::mpsc;
+
+    let trimmed = model_id.trim().to_string();
+    if trimmed.is_empty() {
+        return Err(map_err(CoreError::Validation("Select a model first.".into()), &state.redactor));
+    }
+    let started = Instant::now();
+    let req = ChatRequest {
+        model: trimmed.clone(),
+        stream: true,
+        tools: None,
+        usage: None,
+        reasoning: None,
+        messages: vec![WireMessage {
+            role: "user".into(),
+            content: Some("Reply with exactly: OK".into()),
+            tool_calls: None,
+            tool_call_id: None,
+            reasoning_details: None,
+        }],
+    };
+    let (tx, mut rx) = mpsc::channel(64);
+    let mut text = String::new();
+    let mut reasoning_chars = 0usize;
+    let cancel = state.shutdown_token.child_token();
+    let stream_fut = state.llm.stream_chat(req, cancel.clone(), tx);
+    let drain_fut = async {
+        while let Some(ev) = rx.recv().await {
+            match ev {
+                StreamEvent::TextDelta(t) => text.push_str(&t),
+                StreamEvent::ReasoningDelta(r) => reasoning_chars += r.len(),
+                _ => {}
+            }
+        }
+    };
+    let res = tokio::time::timeout(Duration::from_secs(15), async {
+        tokio::join!(stream_fut, drain_fut).0
+    })
+    .await;
+    let latency_ms = started.elapsed().as_millis() as u64;
+    match res {
+        Ok(Ok(())) => {
+            let preview: String = state.redactor.redact(text.trim()).chars().take(120).collect();
+            let detail = if preview.is_empty() {
+                format!("Connected (no text delta; {reasoning_chars} reasoning chars)")
+            } else {
+                preview
+            };
+            Ok(ModelTestResult { ok: true, model_id: trimmed, latency_ms, detail })
+        }
+        Ok(Err(e)) => Ok(ModelTestResult {
+            ok: false,
+            model_id: trimmed,
+            latency_ms,
+            detail: state.redactor.redact(&e.to_string()),
+        }),
+        Err(_) => {
+            cancel.cancel();
+            Ok(ModelTestResult {
+                ok: false,
+                model_id: trimmed,
+                latency_ms,
+                detail: "Timed out after 15s".into(),
+            })
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn test_decision_model(
+    state: State<'_, AppState>,
+    model_id: String,
+) -> IpcResult<ModelTestResult> {
+    use crustagent_core::openrouter::decisions::{DecisionQuestion, DecisionRequest};
+    use std::collections::HashMap;
+    use std::time::Instant;
+
+    let trimmed = model_id.trim().to_string();
+    if trimmed.is_empty() {
+        return Err(map_err(CoreError::Validation("Select a decision model first.".into()), &state.redactor));
+    }
+    let started = Instant::now();
+    let req = DecisionRequest {
+        model: trimmed.clone(),
+        state: serde_json::json!({ "text": "Health check ping: 2 + 2 equals 4." }),
+        questions: HashMap::from([(
+            "ping".to_string(),
+            DecisionQuestion::Noul {
+                instructions: "Is the arithmetic statement in text true?".into(),
+            },
+        )]),
+    };
+    let res = state
+        .decisions
+        .evaluate_decisions(req, state.shutdown_token.child_token())
+        .await;
+    let latency_ms = started.elapsed().as_millis() as u64;
+    match res {
+        Ok(resp) => {
+            let p = resp.answers.get("ping").and_then(|a| a.as_noul());
+            let detail = match p {
+                Some(v) => format!("noul(ping) = {v:.2}"),
+                None => format!("Decoded OK ({} answer(s))", resp.answers.len()),
+            };
+            Ok(ModelTestResult { ok: true, model_id: trimmed, latency_ms, detail })
+        }
+        Err(e) => Ok(ModelTestResult {
+            ok: false,
+            model_id: trimmed,
+            latency_ms,
+            detail: state.redactor.redact(&e.to_string()),
+        }),
+    }
 }

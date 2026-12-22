@@ -437,7 +437,7 @@ export function OverviewView() {
         )}
       </CollapsibleSection>
 
-      {/* 6. Session story.md */}
+      {/* 6. Session story.md pointer (single home in Brain panel) */}
       <CollapsibleSection
         title="Session Story"
         open={isOpen('story', false)}
@@ -448,17 +448,15 @@ export function OverviewView() {
             onClick={() => setMode('brain')}
             className="text-[11px] text-sky-400 hover:text-sky-300"
           >
-            Inspect Brain
+            Open in Brain →
           </button>
         }
       >
-        {storyMd ? (
-          <pre className="max-h-48 overflow-y-auto whitespace-pre-wrap rounded bg-[#0d1117] p-2.5 font-mono text-[11px] leading-relaxed text-slate-300">
-            {storyMd}
-          </pre>
-        ) : (
-          <p className="text-[11px] text-slate-500">No session story entries recorded yet.</p>
-        )}
+        <p className="text-[11px] text-slate-400">
+          {storyMd
+            ? 'Full append-only session story.md lives in the Brain panel.'
+            : 'No session story entries recorded yet.'}
+        </p>
       </CollapsibleSection>
 
       {/* 7-8. Terminals & Skills Used */}

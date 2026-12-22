@@ -3,7 +3,7 @@ use std::sync::atomic::Ordering;
 use tauri::State;
 
 use crustagent_core::brain::dreamer::{
-    load_latest_dream_report, run_dream_pass, save_dream_report, DreamProposalKind,
+    load_latest_dream_report, run_dream_pass_with_progress, save_dream_report, DreamProposalKind,
     DreamProposalStatus, DreamReport,
 };
 use crustagent_core::brain::story::ReflectUpdate;
@@ -36,7 +36,8 @@ pub async fn run_corpus_dream(
         .db
         .load_app_settings()
         .map_err(|e| map_err(e, &state.redactor))?;
-    let report = run_dream_pass(
+    let sink_p = state.event_sink.clone();
+    let report = run_dream_pass_with_progress(
         &state.db,
         &state.paths,
         &*state.llm,
@@ -44,6 +45,14 @@ pub async fn run_corpus_dream(
         &settings,
         workspace_id.as_deref(),
         state.shutdown_token.child_token(),
+        move |progress| {
+            sink_p.emit(HarnessEvent::DreamProgress {
+                model_id: progress.model_id,
+                steps: progress.steps,
+                chars_received: progress.chars_received,
+                running: progress.running,
+            });
+        },
     )
     .await
     .map_err(|e| map_err(e, &state.redactor))?;

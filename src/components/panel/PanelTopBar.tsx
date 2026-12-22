@@ -21,9 +21,9 @@ const MODE_BUTTONS: Array<{
   activeClass: string;
   Icon: typeof LayoutList;
 }> = [
-  { mode: 'overview', label: 'Overview (Wave 4)', activeClass: 'bg-[#212835] text-sky-300', Icon: LayoutList },
-  { mode: 'review', label: 'Review Git Diff (Wave 4)', activeClass: 'bg-[#212835] text-emerald-300', Icon: FileDiff },
-  { mode: 'terminal', label: 'Terminal Stream (Wave 4)', activeClass: 'bg-[#212835] text-amber-300', Icon: Terminal },
+  { mode: 'overview', label: 'Overview', activeClass: 'bg-[#212835] text-sky-300', Icon: LayoutList },
+  { mode: 'review', label: 'Review Git Diff', activeClass: 'bg-[#212835] text-emerald-300', Icon: FileDiff },
+  { mode: 'terminal', label: 'Terminal Stream', activeClass: 'bg-[#212835] text-amber-300', Icon: Terminal },
   { mode: 'brain', label: 'Living Brain & Story', activeClass: 'bg-[#212835] text-violet-300', Icon: Brain },
 ];
 

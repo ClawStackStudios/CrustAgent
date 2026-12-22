@@ -63,28 +63,33 @@ impl BrainPaths {
         self.crustagent_home().join("AGENTS.md")
     }
 
+    /// Dedicated agent customization root: `~/.crustagent/agent/`.
+    pub fn agent_dir(&self) -> PathBuf {
+        self.crustagent_home().join("agent")
+    }
+
     pub fn global_rules_dir(&self) -> PathBuf {
-        self.crustagent_home().join("rules")
+        self.agent_dir().join("rules")
     }
 
     pub fn global_skills_dir(&self) -> PathBuf {
-        self.crustagent_home().join("skills")
+        self.agent_dir().join("skills")
     }
 
     pub fn global_plugins_dir(&self) -> PathBuf {
-        self.crustagent_home().join("plugins")
+        self.agent_dir().join("plugins")
     }
 
     pub fn global_workflows_dir(&self) -> PathBuf {
-        self.crustagent_home().join("workflows")
+        self.agent_dir().join("workflows")
     }
 
     pub fn global_hooks_dir(&self) -> PathBuf {
-        self.crustagent_home().join("hooks")
+        self.agent_dir().join("hooks")
     }
 
     pub fn global_plugin_data_dir(&self) -> PathBuf {
-        self.crustagent_home().join("plugin-data")
+        self.agent_dir().join("plugin-data")
     }
 
     pub fn global_config_json_path(&self) -> PathBuf {
@@ -131,9 +136,14 @@ impl BrainPaths {
         self.project_dir(workspace_id).join("myStory.md")
     }
 
-    /// Per-conversation working brain: `~/.crustagent/brain/<conversation-id>/`.
+    /// Container for per-conversation working brains: `~/.crustagent/brain/conversations/`.
+    pub fn conversations_dir(&self) -> PathBuf {
+        self.root.join("conversations")
+    }
+
+    /// Per-conversation working brain: `~/.crustagent/brain/conversations/<conversation-id>/`.
     pub fn conversation_dir(&self, conversation_id: &str) -> PathBuf {
-        self.root.join(conversation_id)
+        self.conversations_dir().join(conversation_id)
     }
 
     pub fn conversation_story_path(&self, conversation_id: &str) -> PathBuf {
@@ -165,6 +175,21 @@ impl BrainPaths {
     pub fn bootstrap(&self) -> CoreResult<()> {
         let home = self.crustagent_home();
         ensure_real_dir(&home)?;
+        ensure_real_dir(&self.agent_dir())?;
+
+        // Migrate legacy root-level agent dirs (`~/.crustagent/<name>`) into `~/.crustagent/agent/<name>`
+        // BEFORE creating empty destination directories so populated dirs rename cleanly.
+        for name in ["rules", "skills", "plugins", "workflows", "hooks", "plugin-data"] {
+            let src = home.join(name);
+            let dst = self.agent_dir().join(name);
+            if src.is_dir()
+                && !dst.exists()
+                && !fs::symlink_metadata(&src).map(|m| m.file_type().is_symlink()).unwrap_or(false)
+            {
+                let _ = fs::rename(&src, &dst);
+            }
+        }
+
         ensure_real_dir(&self.global_rules_dir())?;
         ensure_real_dir(&self.global_skills_dir())?;
         ensure_real_dir(&self.global_plugins_dir())?;
@@ -174,21 +199,26 @@ impl BrainPaths {
         ensure_real_dir(&self.root)?;
         ensure_real_dir(&self.global_dir())?;
         ensure_real_dir(&self.projects_dir())?;
+        ensure_real_dir(&self.conversations_dir())?;
 
-        // Migrate any legacy `brain/conversations/<id>` directories to `brain/<id>`.
-        let legacy_convs = self.root.join("conversations");
-        if legacy_convs.is_dir() && !fs::symlink_metadata(&legacy_convs).map(|m| m.file_type().is_symlink()).unwrap_or(false) {
-            if let Ok(entries) = fs::read_dir(&legacy_convs) {
-                for entry in entries.flatten() {
-                    let src = entry.path();
-                    if src.is_dir() {
-                        if let Some(name) = src.file_name() {
-                            let dst = self.root.join(name);
-                            if !dst.exists() {
-                                let _ = fs::rename(&src, &dst);
-                            }
-                        }
-                    }
+        // Migrate any loose UUID conversation directories from `brain/<uuid>` into `brain/conversations/<uuid>`.
+        if let Ok(entries) = fs::read_dir(&self.root) {
+            for entry in entries.flatten() {
+                let src = entry.path();
+                if !src.is_dir()
+                    || fs::symlink_metadata(&src).map(|m| m.file_type().is_symlink()).unwrap_or(false)
+                {
+                    continue;
+                }
+                let Some(name_str) = src.file_name().and_then(|n| n.to_str()) else {
+                    continue;
+                };
+                if uuid::Uuid::parse_str(name_str).is_err() {
+                    continue;
+                }
+                let dst = self.conversations_dir().join(name_str);
+                if !dst.exists() {
+                    let _ = fs::rename(&src, &dst);
                 }
             }
         }

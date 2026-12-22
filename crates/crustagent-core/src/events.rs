@@ -199,6 +199,12 @@ pub enum HarnessEvent {
         seq: u64,
         error: RedactedError,
     },
+    DreamProgress {
+        model_id: String,
+        steps: Vec<crate::tools::steps::StepItem>,
+        chars_received: usize,
+        running: bool,
+    },
     DreamReportReady {
         proposal_count: usize,
     },

@@ -6,6 +6,7 @@ import { useWorkbenchStore } from '../../state/useWorkbenchStore';
 
 export function BackgroundTasksBadge({ conversationId }: { conversationId: string | null }) {
   const tasksById = useTerminalTasksStore((s) => s.tasksById);
+  const selectTask = useTerminalTasksStore((s) => s.selectTask);
   const setMode = useBrainPanelStore((s) => s.setMode);
   const setRightPanelOpen = useWorkbenchStore((s) => s.setRightPanelOpen);
   const [open, setOpen] = useState(false);
@@ -47,6 +48,7 @@ export function BackgroundTasksBadge({ conversationId }: { conversationId: strin
                 key={t.task_id}
                 type="button"
                 onClick={() => {
+                  selectTask(t.task_id);
                   setMode('terminal');
                   setRightPanelOpen(true);
                   setOpen(false);
