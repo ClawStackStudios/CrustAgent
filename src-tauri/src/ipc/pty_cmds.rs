@@ -7,7 +7,7 @@ use crustagent_core::tools::pty_session::PtySnapshot;
 use crate::ipc::{map_err, AppState, IpcResult};
 
 #[tauri::command]
-pub fn pty_spawn(
+pub async fn pty_spawn(
     state: State<'_, AppState>,
     workspace_id: String,
     conversation_id: Option<String>,

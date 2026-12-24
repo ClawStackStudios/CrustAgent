@@ -1,9 +1,11 @@
 pub mod indexer;
 pub mod lifecycle;
 pub mod lifecycle_types;
+pub mod short_term;
 pub mod store;
 mod store_row;
 pub mod types;
+pub mod wake_pass;
 
 pub use indexer::index_layout;
 pub use lifecycle::{
@@ -12,14 +14,23 @@ pub use lifecycle::{
 pub use lifecycle_types::{
     DreamPassReport, ForgetOutcome, SilentRecoveryHit, StoryEncodeInput, WakeDecision, WakeOutcome,
 };
+pub use short_term::{
+    focus_evict, focus_list, focus_upsert, FocusChunk, FocusSlotStatus, FocusUpsertResult,
+    DEFAULT_FOCUS_CAPACITY,
+};
 pub use store::MemoryStore;
 pub use types::{
     BrainLayout, EdgeRelation, IndexStats, MemoryEdge, MemoryHit, MemoryNode, MemoryRegister,
     MemoryTier, MemoryValence, RetrievalState, SourceOrigin,
 };
+pub use wake_pass::{
+    run_wake_pass, run_wake_pass_for_unwoven, WakeCandidate, WakeConfidence, WakePassReport,
+};
 
 #[cfg(test)]
 mod lifecycle_tests;
+#[cfg(test)]
+mod wake_short_term_tests;
 
 #[cfg(test)]
 mod tests {

@@ -132,8 +132,7 @@ pub fn plugin_data_dir(paths: &BrainPaths, plugin_name: &str) -> PathBuf {
         })
         .collect();
     paths
-        .crustagent_home()
-        .join("plugin-data")
+        .global_plugin_data_dir()
         .join(if safe_name.is_empty() { "plugin" } else { &safe_name })
 }
 

@@ -74,7 +74,11 @@ pub fn load_all_runtime_hooks(paths: &BrainPaths, workspace_root: &Path) -> Vec<
 
 fn is_allowed_hook_path(paths: &BrainPaths, workspace_root: &Path, canon_target: &Path) -> bool {
     let home = paths.crustagent_home();
-    let mut allowed_roots = vec![home.join("hooks"), workspace_root.join(".crustagent").join("hooks")];
+    let mut allowed_roots = vec![
+        paths.global_hooks_dir(),
+        home.join("hooks"),
+        workspace_root.join(".crustagent").join("hooks"),
+    ];
     for p in discover_plugins(paths, workspace_root) {
         if p.enabled && p.allow_hooks {
             allowed_roots.push(PathBuf::from(p.root_path));
