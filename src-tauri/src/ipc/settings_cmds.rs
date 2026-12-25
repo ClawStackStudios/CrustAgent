@@ -4,7 +4,7 @@ use zeroize::Zeroizing;
 
 use crustagent_core::brain::types::{
     AppSettings, ClassifierConditionRecord, ClassifierMode, CustomNudgeRecord, DreamerConfig,
-    NudgeCadenceType, PermissionMode, ReasoningEffort,
+    GitAttributionConfig, NudgeCadenceType, PermissionMode, ReasoningEffort,
 };
 use crustagent_core::error::CoreError;
 use crustagent_core::gate::classifier::{resolve_option4 as core_resolve_option4, Option4Resolution};
@@ -154,6 +154,7 @@ pub struct AppSettingsPatch {
     pub decision_model_id: Option<String>,
     pub reasoning_effort: Option<ReasoningEffort>,
     pub dreamer: Option<DreamerConfig>,
+    pub git_attribution: Option<GitAttributionConfig>,
 }
 
 #[tauri::command]
@@ -194,6 +195,11 @@ pub fn update_settings(
     }
     if let Some(dreamer) = patch.dreamer {
         settings.dreamer = dreamer;
+    }
+    if let Some(mut attr) = patch.git_attribution {
+        attr.author_name = crustagent_core::tools::git_attribution::sanitize_trailer_token(&attr.author_name);
+        attr.author_email = crustagent_core::tools::git_attribution::sanitize_trailer_token(&attr.author_email);
+        settings.git_attribution = attr;
     }
     state
         .db

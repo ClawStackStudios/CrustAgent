@@ -432,6 +432,44 @@ pub enum ReasoningEffort {
     High,
 }
 
+fn default_true() -> bool {
+    true
+}
+
+fn default_attribution_name() -> String {
+    "CrustAgent".to_string()
+}
+
+fn default_attribution_email() -> String {
+    "372530285+CrustAgent@users.noreply.github.com".to_string()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct GitAttributionConfig {
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default = "default_attribution_name")]
+    pub author_name: String,
+    #[serde(default = "default_attribution_email")]
+    pub author_email: String,
+    #[serde(default)]
+    pub include_model: bool,
+    #[serde(default = "default_true")]
+    pub two_phase_format: bool,
+}
+
+impl Default for GitAttributionConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            author_name: default_attribution_name(),
+            author_email: default_attribution_email(),
+            include_model: false,
+            two_phase_format: true,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppSettings {
     pub default_model_id: Option<String>,
@@ -458,6 +496,8 @@ pub struct AppSettings {
     pub decision_model_id: Option<String>,
     #[serde(default)]
     pub reasoning_effort: ReasoningEffort,
+    #[serde(default)]
+    pub git_attribution: GitAttributionConfig,
 }
 
 impl Default for AppSettings {
@@ -477,6 +517,7 @@ impl Default for AppSettings {
             decision_model_enabled: false,
             decision_model_id: None,
             reasoning_effort: ReasoningEffort::Default,
+            git_attribution: GitAttributionConfig::default(),
         }
     }
 }

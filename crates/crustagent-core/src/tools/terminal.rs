@@ -153,6 +153,35 @@ pub async fn exec_run_command_with_id<F>(
 where
     F: Fn(&str) + Send + Sync + 'static,
 {
+    exec_run_command_with_id_env(
+        command_id,
+        command,
+        canonical_cwd,
+        timeout_secs,
+        parent_cancel,
+        registry,
+        redactor,
+        &[],
+        on_chunk,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn exec_run_command_with_id_env<F>(
+    command_id: String,
+    command: &str,
+    canonical_cwd: &Path,
+    timeout_secs: Option<u64>,
+    parent_cancel: CancellationToken,
+    registry: &ActiveTerminalRegistry,
+    redactor: &Redactor,
+    extra_env: &[(String, String)],
+    on_chunk: F,
+) -> CoreResult<Value>
+where
+    F: Fn(&str) + Send + Sync + 'static,
+{
     if !canonical_cwd.is_dir() {
         return Err(CoreError::Validation(format!(
             "command cwd '{}' is not an existing directory",
@@ -172,7 +201,7 @@ where
         id: command_id.clone(),
     };
 
-    let mut cmd = build_shell_command(command, canonical_cwd);
+    let mut cmd = build_shell_command(command, canonical_cwd, extra_env);
     let mut child = cmd.spawn()?;
     let pid = child.id();
 
@@ -259,7 +288,7 @@ where
     }))
 }
 
-fn build_shell_command(command: &str, cwd: &Path) -> Command {
+fn build_shell_command(command: &str, cwd: &Path, extra_env: &[(String, String)]) -> Command {
     #[cfg(unix)]
     let mut cmd = {
         let mut c = Command::new("sh");
@@ -287,6 +316,11 @@ fn build_shell_command(command: &str, cwd: &Path) -> Command {
         if upper == "OPENROUTER_API_KEY" || upper.starts_with("CRUSTAGENT_") {
             cmd.env_remove(&k);
         }
+    }
+
+    // Apply scoped per-command overrides (e.g. git attribution GIT_CONFIG_*)
+    for (k, v) in extra_env {
+        cmd.env(k, v);
     }
 
     #[cfg(unix)]

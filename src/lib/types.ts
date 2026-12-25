@@ -149,6 +149,14 @@ export interface DreamReport {
   proposals: DreamProposal[];
 }
 
+export interface GitAttributionConfig {
+  enabled: boolean;
+  author_name: string;
+  author_email: string;
+  include_model: boolean;
+  two_phase_format: boolean;
+}
+
 export interface AppSettings {
   default_model_id: string | null;
   global_permission_mode: PermissionMode;
@@ -164,6 +172,7 @@ export interface AppSettings {
   decision_model_enabled?: boolean;
   decision_model_id?: string | null;
   reasoning_effort?: ReasoningEffort;
+  git_attribution?: GitAttributionConfig;
 }
 
 export interface BuiltinNudgeDescriptor {

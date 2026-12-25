@@ -11,7 +11,7 @@ use crate::error::{CoreError, CoreResult};
 use crate::events::{EventSink, HarnessEvent};
 use crate::security::redactor::Redactor;
 use crate::tools::task_registry::{TaskOwner, TaskStatus};
-use crate::tools::terminal::{exec_run_command_with_id, ActiveTerminalRegistry};
+use crate::tools::terminal::{exec_run_command_with_id_env, ActiveTerminalRegistry};
 use crate::tools::ToolContext;
 
 const MAX_WAIT_MS: u64 = 10_000;
@@ -86,6 +86,13 @@ where
         timeout_secs
     };
 
+    let extra_env = crate::tools::git_attribution::resolve_env_for_run(
+        &ctx.git_attribution,
+        ctx.active_model_id,
+        ctx.session_intent,
+        &ctx.redactor,
+    );
+
     if let Some(ms) = wait_ms {
         let clamped_wait = ms.min(MAX_WAIT_MS);
         return run_detached(
@@ -99,6 +106,7 @@ where
             ctx.terminals.clone(),
             ctx.redactor.clone(),
             ctx.event_sink.clone(),
+            extra_env,
             on_terminal_chunk,
         )
         .await;
@@ -108,7 +116,7 @@ where
     let sink = ctx.event_sink.clone();
     let tid = task_id.clone();
     let on_chunk = Arc::new(on_terminal_chunk);
-    let out = exec_run_command_with_id(
+    let out = exec_run_command_with_id_env(
         task_id.clone(),
         command,
         &canonical_cwd,
@@ -116,6 +124,7 @@ where
         task_cancel,
         ctx.terminals,
         &ctx.redactor,
+        &extra_env,
         move |chunk| {
             on_chunk(chunk);
             reg.tasks().append_output(&tid, chunk);
@@ -146,6 +155,7 @@ async fn run_detached<FC>(
     reg: ActiveTerminalRegistry,
     redactor: Arc<Redactor>,
     sink: Arc<dyn EventSink>,
+    extra_env: Vec<(String, String)>,
     on_terminal_chunk: FC,
 ) -> CoreResult<Value>
 where
@@ -161,7 +171,7 @@ where
         let tid_c = tid_bg.clone();
         let reg_c = reg_bg.clone();
         let sink_c = sink_bg.clone();
-        let res = exec_run_command_with_id(
+        let res = exec_run_command_with_id_env(
             tid_bg.clone(),
             &command,
             &cwd,
@@ -169,6 +179,7 @@ where
             task_cancel,
             &reg_bg,
             &redactor,
+            &extra_env,
             move |chunk| {
                 on_chunk(chunk);
                 reg_c.tasks().append_output(&tid_c, chunk);

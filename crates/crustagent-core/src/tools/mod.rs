@@ -5,6 +5,7 @@ pub mod brain_tools;
 pub mod fs_multi_replace;
 pub mod fs_read;
 pub mod fs_write;
+pub mod git_attribution;
 pub mod git_diff;
 pub mod persistent_shell;
 pub mod pty_session;
@@ -89,6 +90,9 @@ pub struct ToolContext<'a> {
     pub classifier_auto_behavior: crate::gate::classifier::ClassifierAutoBehavior,
     pub classifier_model_id: Option<&'a str>,
     pub classifier_policy_prompt: Option<&'a str>,
+    pub git_attribution: crate::brain::types::GitAttributionConfig,
+    pub active_model_id: Option<&'a str>,
+    pub session_intent: Option<&'a str>,
     pub llm: &'a Arc<dyn LlmClient>,
     pub saved_prefixes: &'a [String],
     pub web_rules: &'a [WebPermissionRuleRecord],
@@ -375,6 +379,12 @@ where
     let run_persistent = args.get("run_persistent").and_then(Value::as_bool).unwrap_or(false);
     let requested_tid = args.get("terminal_id").and_then(Value::as_str);
     let output = if run_persistent || requested_tid.is_some() {
+        let extra_env = crate::tools::git_attribution::resolve_env_for_run(
+            &ctx.git_attribution,
+            ctx.active_model_id,
+            ctx.session_intent,
+            &ctx.redactor,
+        );
         ctx.terminals
             .shells()
             .run_in_session(
@@ -385,6 +395,7 @@ where
                 args.get("timeout_secs").and_then(Value::as_u64),
                 ctx.cancel.clone(),
                 &ctx.redactor,
+                &extra_env,
                 on_terminal_chunk,
             )
             .await?

@@ -3,6 +3,7 @@ import { Cpu, Globe, Shield } from 'lucide-react';
 import type { ClassifierAutoBehavior, PermissionMode, PlanReviewPolicy } from '../../lib/types';
 import { useSettingsStore } from '../../state/useSettingsStore';
 import { useWorkbenchStore } from '../../state/useWorkbenchStore';
+import { GitAttributionSection } from './GitAttributionSection';
 
 export function GeneralSettingsTab() {
   const { settings, models, updateSettings, setActiveTab, webRules } = useSettingsStore();
@@ -194,6 +195,8 @@ export function GeneralSettingsTab() {
           </select>
         </div>
       </section>
+
+      <GitAttributionSection />
     </div>
   );
 }

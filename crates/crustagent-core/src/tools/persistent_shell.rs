@@ -48,6 +48,7 @@ impl PersistentShellRegistry {
         timeout_secs: Option<u64>,
         cancel: CancellationToken,
         redactor: &Redactor,
+        extra_env: &[(String, String)],
         on_chunk: F,
     ) -> CoreResult<Value>
     where
@@ -76,8 +77,15 @@ impl PersistentShellRegistry {
         }
 
         let marker = format!("{SENTINEL_PREFIX}{}__:", Uuid::new_v4().simple());
+        let env_prefix = crate::tools::git_attribution::wrap_persistent_env_prefix(extra_env);
+        let env_unset = if extra_env.is_empty() {
+            String::new()
+        } else {
+            let keys: Vec<&str> = extra_env.iter().map(|(k, _)| k.as_str()).collect();
+            format!("unset {}\n", keys.join(" "))
+        };
         let wrapped = format!(
-            "{{ {command}\n}} 2>&1\n__ca_ec=$?\nprintf '\\n{marker}%d\\n' \"$__ca_ec\"\n"
+            "{env_prefix}{{ {command}\n}} 2>&1\n__ca_ec=$?\n{env_unset}printf '\\n{marker}%d\\n' \"$__ca_ec\"\n"
         );
         if let Err(e) = guard.stdin.write_all(wrapped.as_bytes()).await {
             drop(guard);
@@ -290,21 +298,21 @@ mod tests {
         let redactor = Redactor::new();
 
         let r1 = reg
-            .run_in_session("conv-a", None, "export FOO=hello && cd nested", tmp.path(), Some(10), CancellationToken::new(), &redactor, |_| {})
+            .run_in_session("conv-a", None, "export FOO=hello && cd nested", tmp.path(), Some(10), CancellationToken::new(), &redactor, &[], |_| {})
             .await
             .unwrap();
         let tid = r1["terminal_id"].as_str().unwrap().to_string();
         assert_eq!(r1["exit_code"], 0);
 
         let r2 = reg
-            .run_in_session("conv-a", Some(&tid), "echo $FOO:$(basename \"$PWD\")", tmp.path(), Some(10), CancellationToken::new(), &redactor, |_| {})
+            .run_in_session("conv-a", Some(&tid), "echo $FOO:$(basename \"$PWD\")", tmp.path(), Some(10), CancellationToken::new(), &redactor, &[], |_| {})
             .await
             .unwrap();
         assert_eq!(r2["output"].as_str().unwrap().trim(), "hello:nested");
 
         // Cross-conversation access rejected as NotFound
         let err = reg
-            .run_in_session("conv-b", Some(&tid), "echo nope", tmp.path(), Some(10), CancellationToken::new(), &redactor, |_| {})
+            .run_in_session("conv-b", Some(&tid), "echo nope", tmp.path(), Some(10), CancellationToken::new(), &redactor, &[], |_| {})
             .await;
         assert!(matches!(err, Err(CoreError::NotFound(_))));
         reg.kill_all();
