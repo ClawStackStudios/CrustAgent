@@ -2,7 +2,7 @@
 
 A lean, local-first desktop AI pair-programming harness built with **Tauri 2.0**, **Rust**, and **React/TypeScript**.
 
-**CrustAgent** reverse-engineers and distills the *core pair-programming loop* of Google's Antigravity harness—focusing on the human–agent working relationship, tight trust boundaries, and durable session continuity rather than feature bloat.
+**CrustAgent** is built around the *core pair-programming loop*—focusing on the human–agent working relationship, tight trust boundaries, and durable session continuity rather than feature bloat.
 
 > **Status:** Active pre-release development toward **Milestone `v0.0.0.1` (MVP)**.
 

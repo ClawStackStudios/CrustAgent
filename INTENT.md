@@ -1,6 +1,6 @@
 # CrustAgent — INTENT.md
 
-> **Core Thesis:** Reverse-engineer and distill the *essential pair-programming loop* of Google's Antigravity harness into a lean, secure, local-first desktop application—focused on the human–agent working relationship rather than feature bloat.
+> **Core Thesis:** Build the *essential pair-programming loop* into a lean, secure, local-first desktop application—focused on the human–agent working relationship rather than feature bloat.
 
 ---
 
@@ -130,7 +130,7 @@ Every file path is **canonicalized** (resolving `..` and symlinks) before any ch
 
 ## 6. The Brain System (`~/.crustagent/brain/`)
 
-Mirrors Antigravity's brain directory architecture while making the **Story** the central invariant of the harness.
+Organizes persistent state under a dedicated brain directory layout with the **Story** as the central invariant of the harness.
 
 ### On-Disk Structure
 ```text

@@ -191,7 +191,7 @@ pub fn exec_write_artifact_full(
         push_to_user,
     )?;
 
-    // Write companion `<filename>.metadata.json` sidecar (Antigravity pattern)
+    // Write companion `<filename>.metadata.json` sidecar
     let sidecar_name = format!("{filename}.metadata.json");
     let sidecar_path = canonical_dir.join(&sidecar_name);
     let sidecar_json = serde_json::to_string_pretty(&json!({
