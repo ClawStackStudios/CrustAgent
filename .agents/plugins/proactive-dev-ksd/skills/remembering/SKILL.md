@@ -138,11 +138,13 @@ git diff --stat <hash1>..<hash2>
 
 The `/forget` workflow compresses dissolved brain entries
 into MindSeed seeds in `.agents/brain/dissolved.md`. Each seed has
-a git commit hash. Use it to recover the full original:
+a git commit hash inside the standalone `.agents/brain/` Git repo.
+Use it to recover the full original:
 
 ```bash
-git show <hash>:.agents/brain/<file>.md
+git -C .agents/brain show <hash>:<file>.md
 ```
+*(Legacy single-repo fallback if `.agents/brain/.git` does not exist: `git show <hash>:.agents/brain/<file>.md`.)*
 
 This recovers the entire file as it existed at that commit. Search
 within it for the dissolved entry. The seed's label tells you
@@ -167,8 +169,9 @@ git log -G "<regex pattern>" --oneline
 ### 9. See the full history of the brain
 
 ```bash
-git log --oneline -- .agents/brain/
+git -C .agents/brain log --oneline
 ```
+*(Legacy single-repo fallback: `git log --oneline -- .agents/brain/`.)*
 
 Every brain update is a commit. Walk this list backward
 to see the project's intellectual history — when decisions were
@@ -228,8 +231,8 @@ content. The content lives in git.
 # Find the seed
 cat .agents/brain/dissolved.md | grep "<label>"
 
-# Recover full original using seed's git hash
-git show <hash>:.agents/brain/<file>.md
+# Recover full original using seed's git hash (standalone brain repo)
+git -C .agents/brain show <hash>:<file>.md
 ```
 
 Recovered traces are **transient by default** (they stay silent in `.agents/brain/dissolved.md` after answering). If the user explicitly wants to re-integrate a recovered entry into the active brain, route it through `/wake` as a **linked, subordinate cross-reference** so current `.agents/brain/activeContext.md` and `.agents/brain/long-term/` always retain priority over outdated framing.

@@ -12,7 +12,7 @@ Run the bundled deterministic scaffolder (never overwrites existing files):
 python3 ../../scripts/brain_init.py --workspace <repo_path> --dry-run
 python3 ../../scripts/brain_init.py --workspace <repo_path>
 ```
-This creates the exact 8 root cognitive registers (`.agents/brain/{activeContext,myStory,myStory_archive,decisionsMade,dreamLog,dreamLearnings,dreamConsolidation,dissolved}.md`) and 4 cortical LTM registers (`.agents/brain/long-term/{patterns,decisions,learnings,constraints}.md`).
+This creates the exact 8 root cognitive registers (`.agents/brain/{activeContext,myStory,myStory_archive,decisionsMade,dreamLog,dreamLearnings,dreamConsolidation,dissolved}.md`), 4 cortical LTM registers (`.agents/brain/long-term/{patterns,decisions,learnings,constraints}.md`), initializes `.agents/brain/.git` with an initial baseline commit, and ensures `.agents/brain/` is ignored in the project's `.gitignore` so brain history versions independently from project code.
 
 ## Mode B — Migrate Legacy `.agents/memory-bank/` → `.agents/brain/`
 ### Prerequisites

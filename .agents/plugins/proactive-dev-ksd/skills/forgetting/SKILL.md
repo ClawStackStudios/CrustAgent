@@ -23,17 +23,17 @@ Actively release stale, superseded, redundant, or already-promoted temporal entr
 | Register | Behavior | Self | Knowledge | Context | **Capacity** |
 | Review Surface | `learning_proposal.md` | `story_report.md` | `dream_report.md` | `wake_report.md` | **Bespoke branch commit (`git show <hash>`)** |
 
-## Prerequisites & Strict Git Boundaries
-Because `forgetter` writes and commits autonomously in isolation, all three Git safety gates are **hard aborts**:
-- `.agents/brain/` exists and is tracked in Git (`git ls-files .agents/brain/` non-empty). If not tracked, exit and ask user to track `.agents/brain/` in Git first.
-- **Clean Worktree:** Run `git status --porcelain`. If dirty, reply `"Git worktree is dirty. Commit or stash your changes before forgetting."` and exit.
-- **Bespoke Branch:** Run `git branch --show-current`. If on `main` or an active feature branch, reply `"Forgetting must be done on a bespoke branch to isolate the dissolution commit. Checkout a new branch (e.g., git checkout -b chore/forget-pass), run /forget, and merge it back."` and exit.
+## Prerequisites & Strict Brain-Repo Git Boundaries
+`.agents/brain/` is versioned in its **own self-contained local Git repo** (`git -C .agents/brain ...`), isolated from the project repo's branches and worktree. Because `forgetter` writes and commits autonomously in isolation, all three brain-repo Git safety gates are **hard aborts**:
+- `.agents/brain/` is an initialized Git repo (`git -C .agents/brain rev-parse --is-inside-work-tree`). If missing, exit and ask the user to run `scripts/brain_init.py` first.
+- **Clean Brain Worktree:** Run `git -C .agents/brain status --porcelain`. If dirty, reply `"Brain Git worktree (.agents/brain/) is dirty. Commit or stash brain changes before forgetting."` and exit.
+- **Bespoke Brain Branch:** Run `git -C .agents/brain branch --show-current`. If on `main` or `master`, reply `"Forgetting must run on a bespoke branch inside .agents/brain/. Run: git -C .agents/brain checkout -b chore/forget-pass, then run /forget and merge it back."` and exit.
 - At least one qualifying entry exists (Phase 2).
 
 ---
 
 ## Phase 1: Ingest (Isolated Inside `forgetter`)
-Read core registers in `.agents/brain/` (`activeContext.md`, `myStory.md`, `decisionsMade.md`, optional legacy `decision-log.md`, `.agents/brain/long-term/{patterns,decisions,learnings,constraints}.md`, `dissolved.md` if present). Run `git log --oneline -- .agents/brain/` to establish the commit baseline.
+Read core registers in `.agents/brain/` (`activeContext.md`, `myStory.md`, `decisionsMade.md`, optional legacy `decision-log.md`, `.agents/brain/long-term/{patterns,decisions,learnings,constraints}.md`, `dissolved.md` if present). Run `git -C .agents/brain log --oneline` to establish the commit baseline.
 
 ---
 
@@ -61,7 +61,7 @@ Scan `.agents/brain/activeContext.md` and `.agents/brain/myStory.md` for entries
 ---
 
 ## Phase 3: Compress, Apply & Commit (Isolated Inside `forgetter`)
-1. For each qualifying entry, capture its file's last full commit (`git log --oneline -1 -- .agents/brain/[file]`) and compress into a 1-sentence MindSeed index entry:
+1. For each qualifying entry, capture its file's last full commit inside the brain repo (`git -C .agents/brain log --oneline -1 -- [file].md`) and compress into a 1-sentence MindSeed index entry:
    ```markdown
    - **[short label]** | [file].md | [original date]
      [One dense sentence: what it was, zero filler.]
@@ -69,10 +69,10 @@ Scan `.agents/brain/activeContext.md` and `.agents/brain/myStory.md` for entries
    ```
 2. Remove silenced entries from `.agents/brain/activeContext.md` and/or `.agents/brain/myStory.md` via targeted edits (preserving headers, skeletons, and replacement text for superseded entries — never full-file overwrite).
 3. Append compressed seeds to `.agents/brain/dissolved.md` under `## [YYYY-MM-DD] — Dissolution Pass` (create with header if missing).
-4. Commit cleanly on the bespoke branch:
+4. Commit cleanly on the bespoke brain branch:
    ```bash
-   git add .agents/brain/
-   git commit -m "forget: silence [n] entries into git-anchored seeds"
+   git -C .agents/brain add -A
+   git -C .agents/brain commit -m "forget: silence [n] entries into git-anchored seeds"
    ```
 
 ---
@@ -80,18 +80,18 @@ Scan `.agents/brain/activeContext.md` and `.agents/brain/myStory.md` for entries
 ## Phase 4: Opaque Return Receipt (Zero Content Leak)
 Return **only** an opaque operational receipt to the waking parent agent — **never** include forgotten entry titles, original passages, or MindSeed text:
 ```text
-Forgetting pass complete on branch `<branch>` (commit `<short-hash>`):
+Forgetting pass complete on brain branch `<branch>` (commit `<short-hash>`):
 - Temporal entries silenced (`activeContext.md`): [n]
 - Aged consolidated story chapters silenced (`myStory.md`): [m]
 - Active context released: ~[x] words | `dissolved.md` seeds: [before] → [after]
-- Human review / revert: `git show <short-hash>` (merge branch when satisfied, or drop branch to undo).
+- Human review / revert: `git -C .agents/brain show <short-hash>` (merge brain branch when satisfied, or drop branch to undo).
 ```
 
 ---
 
 ## Cue-Triggered Retrieval (On-Demand Only)
 Never auto-load `.agents/brain/dissolved.md`. Only access it when the user explicitly asks about a past topic:
-1. Search `.agents/brain/dissolved.md` for the matching seed and recover the full original via `git show [hash]:.agents/brain/[file].md`.
+1. Search `.agents/brain/dissolved.md` for the matching seed and recover the full original from the standalone brain repo via `git -C .agents/brain show [hash]:[file].md`.
 2. **Transient by default:** Present the recovered text with its original date and file as historical context; do NOT auto-restore it into active files (it remains silent after the query).
 3. **Asymmetric re-integration (no outdated overwrite):** If the user asks to bring it back, check it against current `.agents/brain/activeContext.md` and `.agents/brain/long-term/` first. Re-integrate via `/wake` as a **linked, subordinate cross-reference** (adaptive differentiation) so current knowledge retains priority over outdated context.
 
