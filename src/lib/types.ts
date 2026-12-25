@@ -34,7 +34,9 @@ export interface IpcError {
 }
 
 export interface AppInfo {
+  name: string;
   version: string;
+  license: string;
   brain_dir: string;
   platform: string;
 }

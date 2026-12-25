@@ -20,6 +20,7 @@ export type SettingsTab =
   | 'nudges'
   | 'customizations'
   | 'background'
+  | 'about'
   | 'project';
 
 interface SettingsState {

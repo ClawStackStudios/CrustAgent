@@ -1,7 +1,8 @@
-import { Folder, FolderLock, KeyRound, Layers, Moon, Shield, Sliders, Sparkles } from 'lucide-react';
+import { Folder, FolderLock, Info, KeyRound, Layers, Moon, Shield, Sliders, Sparkles } from 'lucide-react';
 import { useSettingsStore, type SettingsTab } from '../../state/useSettingsStore';
 import { useWorkbenchStore } from '../../state/useWorkbenchStore';
 import { ModalShell } from '../shared/ModalShell';
+import { AboutHarnessTab } from './AboutHarnessTab';
 import { AllowedDirsEditor } from './AllowedDirsEditor';
 import { BackgroundAgentTab } from './BackgroundAgentTab';
 import { CustomizationsTab } from './CustomizationsTab';
@@ -19,6 +20,7 @@ const TABS: { id: SettingsTab; label: string; icon: typeof KeyRound }[] = [
   { id: 'nudges', label: 'Custom Nudges', icon: Sparkles },
   { id: 'customizations', label: 'Customizations', icon: Layers },
   { id: 'background', label: 'Background Agent', icon: Moon },
+  { id: 'about', label: 'About Harness', icon: Info },
 ];
 
 export function SettingsModal() {
@@ -111,6 +113,7 @@ export function SettingsModal() {
           {activeTab === 'nudges' && <NudgesTab />}
           {activeTab === 'customizations' && <CustomizationsTab />}
           {activeTab === 'background' && <BackgroundAgentTab />}
+          {activeTab === 'about' && <AboutHarnessTab />}
           {activeTab === 'project' && selectedProjectId && (
             <ProjectDetailTab workspaceId={selectedProjectId} />
           )}

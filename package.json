@@ -1,7 +1,8 @@
 {
   "name": "crustagent",
   "private": true,
-  "version": "0.0.1",
+  "version": "0.0.0-alpha.1",
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "dev": "vite",

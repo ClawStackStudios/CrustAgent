@@ -2,6 +2,7 @@
 name = "crustagent-desktop"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 description = "CrustAgent native Tauri 2.0 desktop shell"
 
 [lib]
