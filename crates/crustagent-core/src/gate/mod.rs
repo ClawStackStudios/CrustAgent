@@ -1,8 +1,13 @@
 pub mod classifier;
 pub mod compass;
+pub mod gephyros;
+pub mod gephyros_types;
 pub mod policy;
 pub mod prefix;
 pub mod safety_floor;
+
+#[cfg(test)]
+mod gephyros_tests;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
