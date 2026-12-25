@@ -64,8 +64,8 @@ missed.
 - If expanding an existing plan: the existing plan file must be
   provided or located.
 - For complex plans (touching >5 files or >2 architectural layers):
-  the agent must read the relevant `systemPatterns.md` and
-  `techContext.md` entries before drafting.
+  the agent must read `.agents/brain/activeContext.md` and
+  `.agents/brain/long-term/{patterns,constraints}.md` (if present) before drafting.
 
 ## Phase 0: Self-Prompt (Complex Plans Only)
 
@@ -90,11 +90,10 @@ functions, clear scope), skip Phase 0.
 Read:
 - The user's request (or existing plan to expand)
 - All files the plan will touch (full text, not just signatures)
-- `systemPatterns.md` — what patterns are already established
-- `techContext.md` — what the stack constrains
-- `activeContext.md` — what's currently in flight
-- `long-term/patterns.md` — what's already ratified (don't re-derive)
-- `long-term/constraints.md` — what's already been tried and broke
+- `.agents/brain/activeContext.md` — what's currently in flight
+- `.agents/brain/long-term/patterns.md` — what's already ratified (don't re-derive)
+- `.agents/brain/long-term/constraints.md` — what's already been tried and broke
+- `.agents/brain/long-term/decisions.md` & `learnings.md` — durable framings & sensitivities (if present)
 
 Build a model of:
 - What exists now
@@ -227,7 +226,7 @@ Create `deep_plan_<feature>_YYYY_MM_DD_HHmm.md` (and optionally sync canonical `
 - **The GOAL**: [Explicit definition of the desired outcome and 'done']
 
 ## 2. RECALL & HISTORICAL GROUNDING
-- **Prior KIs & Redlines**: [Relevant invariants from testOracle.md, systemPatterns.md, and long-term memory]
+- **Prior KIs & Redlines**: [Relevant invariants from `.agents/brain/long-term/{patterns,constraints}.md`]
 - **Recent Plans Inspected**: [Insights/implications from N most recent implementation plans]
 - **Decisions Already Made**: [Decisions already ratified that must not be re-litigated]
 - **Patterns Repeated / Guarded**: [Active patterns being respected or guarded against violation]

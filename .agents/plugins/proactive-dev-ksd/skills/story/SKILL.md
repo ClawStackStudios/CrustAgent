@@ -7,7 +7,7 @@ description: Write the agent's autobiographical narrative for the current sessio
 Write the agent's first-person autobiographical narrative (`.agents/brain/myStory.md`) and decision record (`.agents/brain/decisionsMade.md`) for the current session or specified period. Propose both in a Story Report artifact; write nothing until approved.
 
 ## Cognitive Seed: Prefrontal Waking Self (Conway's SMS)
-- **Three-tier architecture:** `activeContext.md` + session goals (**Working Self**) ↔ `long-term/patterns.md` + consolidated `myStory.md` (**Autobiographical Knowledge**) ↔ `DRAFT`s + `decisionsMade.md` (**Episodic Traces**, transitory unless conceptually embedded).
+- **Three-tier architecture:** `.agents/brain/activeContext.md` + session goals (**Working Self**) ↔ `.agents/brain/long-term/patterns.md` + consolidated `.agents/brain/myStory.md` (**Autobiographical Knowledge**) ↔ `DRAFT`s + `.agents/brain/decisionsMade.md` (**Episodic Traces**, transitory unless conceptually embedded).
 - **PFC online (linear, causal, metacognitive)** vs. Dreamer (PFC offline, associative). Story gives `/dream` a *self* to dream from.
 - **Strict self/user boundary (source monitoring):** Memories carry no innate source tag — run a slow, systematic check against cognitive-operation traces (*did I deliberate and originate this, or accept the human's framing?*). `"I"` is *always* the agent; guard against motivated misattribution.
 - **Reconsolidating, not frozen:** `/story` encodes high-detail hippocampal `DRAFT`s; `/dream` runs cortical consolidation (Phase 2b) and prediction-error-gated reconsolidation (Phase 6).
@@ -28,7 +28,7 @@ Write the agent's first-person autobiographical narrative (`.agents/brain/myStor
 ---
 
 ## Phase 1: Ingest
-Read session history (or specified period) plus any existing `.agents/brain/` registers: `myStory.md`, `decisionsMade.md`, `decision-log.md`, `activeContext.md`, and `long-term/patterns.md`.
+Read session history (or specified period) plus any existing `.agents/brain/` registers: `myStory.md`, `decisionsMade.md`, optional legacy `decision-log.md`, `activeContext.md`, and `.agents/brain/long-term/patterns.md`.
 Extract: **ask vs. actual** (detours, hesitations, failures), **choices + viable alternatives**, **continuity** to prior entries, and **script fit** against established patterns.
 
 ---
@@ -41,7 +41,7 @@ Carve experience into scenes before drafting prose:
    - **2 (medium):** Meaningful decision with real alternative, or pattern continuation.
    - **1 (low):** Routine confirmation; no deviation.
    - **Tag-and-capture:** A `salience 3` turning point may rescue its immediately adjacent setup/aftermath beat (`+captured`) when that mundane detail explains *why* the turning point hit.
-3. **Script Match (against `long-term/patterns.md`):**
+3. **Script Match (against `.agents/brain/long-term/patterns.md`):**
    - `Instantiates [label]` | `Extends [label]` | `Violates [label]` *(auto-salience 3)* | `Novel` *(auto-salience 3)*.
    - *If `patterns.md` does not exist yet:* tag candidate patterns without flagging every beat as `Novel` noise.
 4. **Causal Skeleton:** Output numbered one-sentence beats in causal order (`1. [trigger] → I did [action] → [consequence]`). Phase 2a must follow this order without omitting beats (uncaptured salience-1 beats may fold into one clause).
@@ -93,6 +93,8 @@ Record every meaningful choice **made by the agent** (`salience ≥ 2`). Do not 
 **Valence**: [positive | negative | mixed | neutral]
 **Confidence**: [high | medium | low] — [what would change this]
 **Pattern reference**: [`long-term/patterns.md § [label]` | `Extends [label]` | `Violates [label]` | `New pattern — first instance.`]
+**Relational signature**: [Structural pattern tag — what broke against what boundary, e.g., `bounded-channel-drain-deadlock` or `unverified-identifier-guess`, for cross-domain scar retrieval.]
+**Contrast** *(when surprised/corrected)*: [Attempted `X` → failed because `Y` → did `Z` (leave blank if no mismatch).]
 **Outcome** (filled later, if known): [Actual result, or leave blank.]
 ```
 

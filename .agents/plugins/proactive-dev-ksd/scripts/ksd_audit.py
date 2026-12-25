@@ -23,6 +23,7 @@ from hook_common import (
     LOC_HARD_CEILING,
     LOC_SOFT_WARN,
     MAX_NESTING_DEPTH,
+    check_brain_contract,
     find_secrets,
     measure_max_nesting,
     probe_cognitive_memory,
@@ -60,7 +61,7 @@ def _scan_code_file(fpath: Path, rel: str, acc: dict[str, Any]) -> None:
 
 
 def _scan_brain_hygiene(workspace: Path) -> list[str]:
-    findings: list[str] = []
+    findings: list[str] = check_brain_contract(workspace)
     brain_dir = workspace / ".agents" / "brain"
     if not brain_dir.is_dir():
         return findings
@@ -131,7 +132,7 @@ def render_markdown(report: dict[str, Any]) -> str:
         lines.append(
             f"- **4-Pillar Memory Orbit:** {c['unconsolidated_drafts']} `DRAFT`(s) | "
             f"{c['unwoven_dream_learnings']} unwoven / {c['parked_dream_learnings']} parked learnings | "
-            f"{c['dissolved_seeds']} silent seed(s) | isolated subagents: {subagents}"
+            f"{c['dissolved_seeds']} silent seed(s) | `long-term/`: {c['ltm_count']}/4 | isolated subagents: {subagents}"
         )
     if report["loc_over_300"]:
         lines.append("\n## Files Over 300 LOC Ceiling (Separate Concerns)")

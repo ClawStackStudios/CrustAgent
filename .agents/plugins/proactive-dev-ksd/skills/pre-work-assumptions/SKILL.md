@@ -2,9 +2,9 @@
 name: pre-work-assumptions
 description: >-
   Runs a 3-rung pre-cut ladder of the most always-useful invariables before starting
-  single-phase work (Boundary & Verified Ground, Invariable & Downstream Seam, Care &
-  Pride Bar), and escalates to the full 19-rung ladder in craft-loop-19-rung whenever
-  complexity crosses more than one phase of work.
+  single-phase work (Boundary & Verified Ground + Predict First, Invariable & Scar
+  Retrieval, Care & Pride Bar + Precision-Weighted PE), and escalates to the full
+  19-rung ladder in craft-loop-19-rung whenever complexity crosses more than one phase.
 ---
 
 # Pre-Work Assumptions — The 3-Rung Pre-Cut Ladder (`/pre-work-assumptions`)
@@ -20,12 +20,14 @@ description: >-
 
 ## The 3-Rung Pre-Cut Ladder
 
-### Rung 1 — Boundary & Verified Ground *(In-Scope / Out-of-Scope / Witnessed vs. Assumed)*
+### Rung 1 — Boundary, Verified Ground & Prediction First *(Witnessed vs. Assumed)*
 - **Boundary:** State what this phase changes and what is explicitly **out of scope**.
 - **Ground Truth:** Separate what you have *actually witnessed* (file bodies, schemas, live outputs) from what you are merely *assuming* (names, memory, stale docs, ambiguous intent).
+- **Predict first *(errorful generation, Metcalfe & Guadagno 2009)*:** Before querying prior solutions, write a 1-line candidate hypothesis/approach (`"I predict [approach] will [outcome]"`). Comparing real receipts against that prediction turns silent surprises into dense learning signal.
 
-### Rung 2 — Invariable & Downstream Seam *(What Must Hold / What Breaks First)*
+### Rung 2 — Invariable, Scar Retrieval & Downstream Seam *(What Breaks First)*
 - **Invariable:** Name the deepest non-negotiable constraint that must hold regardless of implementation (security boundary, wire/data contract, fail-loud rule).
+- **Scar retrieval & simulation *(Jensen, Hennequin & Mattar 2024; Gentner 1983; Chi et al. 1989)*:** When confidence drops or the cut is hard to reverse, retrieve **2–3 relevant past scars** from `.agents/brain/long-term/` or `decisionsMade.md` by **relational signature** (*what breaks against what boundary*, not surface file names). Map `source → target` explicitly and state `"this works because [principle]"`. Skip simulation on routine fast paths.
 - **Riskiest Assumption & 3-Stroke Load:** Look at the immediate downstream seams (callers, state, UI, tests) and ask: *"If my riskiest assumption is wrong, what breaks first — and can I verify it in 10 seconds before writing code?"* Verify cheaply now, or ask one sharp `Option A vs. Option B` question.
 
 ### Rung 3 — Care & Pride Bar *(What Clean Completion Looks Like)*
@@ -34,10 +36,14 @@ description: >-
 
 ---
 
-## Closing the Loop
-When the phase lands, hold the finished diff up against these 3 rungs using [`post-work-reflection`](../post-work-reflection/SKILL.md).
+## Closing the Loop (Precision-Weighted PE & Contrast)
+When the phase lands, hold the finished diff and live receipts up against these 3 rungs using [`post-work-reflection`](../post-work-reflection/SKILL.md):
+- **Signal vs. noise *(HGF / McGuire & Nassar 2014)*:** Compare actual receipt against your Rung 1 prediction. Treat repeated structural mismatches (**regime shift**) as update-worthy; do **not** rewrite rules over one-off flaky noise.
+- **Store the contrast (for `/story`):** If surprised or corrected, capture `{attempted X → failed because Y → did Z | relational signature}` in `decisionsMade.md` so future Rung 2 retrievals transfer across domains.
 
 ## Anti-Patterns to Refuse
 - **Single-swath monolith sweeps:** Never jam a multi-phase change into one unphased edit blast; slice into phases and escalate to the 19-rung ladder.
 - **Building on inferred names:** Never assume what a function or module does without reading its body.
+- **Parametric planning over scars:** Don't hallucinate confident plans when a retrieved past scar already shows where this boundary breaks.
+- **Over-updating on flaky noise:** Don't rewrite schemas or rules from a single transient failure.
 - **Bureaucracy on small cuts:** Keep the 3 rungs tight and load-bearing — a craftsman's sighting check, never a wall of prose.

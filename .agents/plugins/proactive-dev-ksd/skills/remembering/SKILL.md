@@ -137,11 +137,11 @@ git diff --stat <hash1>..<hash2>
 ### 7. Recover from the dissolved.md seeds
 
 The `/forget` workflow compresses dissolved brain entries
-into MindSeed seeds in `brain/dissolved.md`. Each seed has
+into MindSeed seeds in `.agents/brain/dissolved.md`. Each seed has
 a git commit hash. Use it to recover the full original:
 
 ```bash
-git show <hash>:brain/<file>.md
+git show <hash>:.agents/brain/<file>.md
 ```
 
 This recovers the entire file as it existed at that commit. Search
@@ -229,11 +229,10 @@ content. The content lives in git.
 cat .agents/brain/dissolved.md | grep "<label>"
 
 # Recover full original using seed's git hash
-git show <hash>:brain/<file>.md
+git show <hash>:.agents/brain/<file>.md
 ```
 
-If the user wants to re-integrate a recovered entry into the
-active brain, that is a `/wake` operation.
+Recovered traces are **transient by default** (they stay silent in `.agents/brain/dissolved.md` after answering). If the user explicitly wants to re-integrate a recovered entry into the active brain, route it through `/wake` as a **linked, subordinate cross-reference** so current `.agents/brain/activeContext.md` and `.agents/brain/long-term/` always retain priority over outdated framing.
 
 ## Constraints
 

@@ -3,8 +3,8 @@
 1. Records pending tool call by stepIdx so PostToolUse can correlate edits & verification commands.
 2. Mechanically blocks direct writes into `.git/` metadata.
 3. Mechanically blocks full-file Overwrite clobbering of existing append-only brain registers
-   (`myStory.md`, `myStory_archive.md`, `decisionsMade.md`, `dreamLog.md`, `dreamLearnings.md`,
-   `dreamConsolidation.md`, `dissolved.md`).
+   (`myStory.md`, `myStory_archive.md`, `decisionsMade.md`, `decision-log.md`, `dreamLog.md`,
+   `dreamLearnings.md`, `dreamConsolidation.md`, `dissolved.md`, and `long-term/*.md`).
 4. Mechanically blocks accidental secret keys written into `.agents/brain/` files.
 5. Escalates destructive shell commands (`rm -rf /`, `git push --force main`, `git reset --hard`)
    to `force_ask` so the user explicitly confirms.

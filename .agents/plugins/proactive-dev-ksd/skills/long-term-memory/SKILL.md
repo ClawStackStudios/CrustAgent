@@ -16,7 +16,7 @@ I maintain `.agents/brain/long-term/` as crystallized cortical memory — not a 
 | `constraints.md` | Boundary history — what broke when violated and why the wall stays up. |
 
 ## Consolidation (Spaced Invariance, Not Massed Repetition)
-- **Promotion threshold:** `≥3` independent validations across distinct tasks/sessions in `decision-log.md` or `decisionsMade.md` (run via `/dream`). Single-session repetition is early-LTP noise — spacing across varied contexts is what strips incidental detail and selects the true invariant.
+- **Promotion threshold:** `≥3` independent validations across distinct tasks/sessions in `.agents/brain/decisionsMade.md` (and optional legacy `decision-log.md`, run via `/dream`). Single-session repetition is early-LTP noise — spacing across varied contexts is what strips incidental detail and selects the true invariant.
 - **Transformation, not copy:** Compress the validated arc into a shaped entry; replace the temporal brain copy with a pointer (`→ Consolidated to long-term/[file].md § [label]`).
 - **Do not consolidate** unstable/changing patterns, single-session hits, or plain facts (those belong in the temporal brain).
 

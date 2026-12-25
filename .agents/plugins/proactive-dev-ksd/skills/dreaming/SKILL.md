@@ -14,15 +14,15 @@ Run an offline consolidation pass over `.agents/brain/` registers (temporal Brai
 - **Perspective boundary:** `"I"` is strictly the agent; never collapse user directives or preferences into agent habits.
 
 ## Prerequisites
-- `.agents/brain/` exists with ≥1 active register: temporal brain (`activeContext.md`, `progress.md`) **OR** story (`myStory.md` with `DRAFT` entries or `≥3` consolidated entries).
-- Optional registers (read if present): `decision-log.md`, `decisionsMade.md`, and `long-term/{patterns,decisions,learnings,constraints}.md`.
-- **Shallow mode:** If `decision-log.md` is absent or has `<3` entries, skip promotion gate and decay scan (story consolidation/reconsolidation still run if `myStory.md` qualifies). Note in report.
+- `.agents/brain/` exists with ≥1 active register: `.agents/brain/activeContext.md` **OR** `.agents/brain/myStory.md` (with `DRAFT` entries or `≥3` consolidated entries).
+- Optional registers (read if present): `.agents/brain/decisionsMade.md`, optional legacy `.agents/brain/decision-log.md`, and `.agents/brain/long-term/{patterns,decisions,learnings,constraints}.md`.
+- **Shallow mode:** If the combined entry count across `.agents/brain/decisionsMade.md` (and optional legacy `decision-log.md`) is `<3`, skip promotion gate and decay scan (story consolidation/reconsolidation still run if `myStory.md` qualifies). Note in report.
 - If nothing qualifies, reply `"Nothing to dream about yet."` and exit.
 
 ---
 
 ## Phase 1: Ingest (Honor Waking Tags)
-Read all existing files in `.agents/brain/` (temporal brain, `decision-log.md`, `myStory.md`, `decisionsMade.md`, `long-term/*.md`).
+Read all existing core registers in `.agents/brain/` (`activeContext.md`, `myStory.md`, `decisionsMade.md`, optional legacy `decision-log.md`, and `.agents/brain/long-term/{patterns,decisions,learnings,constraints}.md`).
 Build a model of current state, timeline, episodic choices, autobiographical arcs, and ratified LTM. Treat waking tags from `/story` (`salience 3`, `Violates`/`Novel`, `negative`/`mixed` valence) and recent activity (`last 7 days = 2×`) as pre-sleep priority marks.
 
 ---
@@ -32,7 +32,7 @@ Operate on raw/waking-tagged registers for high-fidelity sorting:
 1. **Competitive down-selection (Salience & Decay):** Scale unpinned traces down proportionally; circuits reinforced across `≥2` files/sessions, active decisions, or waking `salience 3` stay **hot** (reinforce). In LTM (skip `pinned: true`): no refs + `30–90d` → **cooling**; `>90d` → **cold**.
 2. **Invariant extraction:** Identify load-bearing truths that hold regardless of current state.
 3. **ACC conflict detection:** Where files disagree or a newer trace contradicts an older belief/pattern, tag the weaker competitor for REM resolution (`Merge` vs. `Prune`).
-4. **Promotion gate:** Count independent validations across `decision-log.md` and `decisionsMade.md` (skip `pinned: true`): `≥3` → **promotable**; `<3` → **accumulating** (note weight).
+4. **Promotion gate:** Count independent validations across `.agents/brain/decisionsMade.md` (and optional legacy `decision-log.md`, skipping `pinned: true`): `≥3` → **promotable**; `<3` → **accumulating** (note weight).
 5. **Story consolidation (`DRAFT` → Cortical):** Per `../story/SKILL.md` Phase 2b, compress each `## [YYYY-MM-DD] — DRAFT` in `myStory.md` into `150–400` words (strip file/line/tool noise; keep causal chain, felt reasons, failures, pattern links; over-represent `negative`/`mixed` valence) and queue raw draft verbatim for `myStory_archive.md`.
 
 ---

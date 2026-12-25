@@ -28,7 +28,7 @@ Integrate unwoven entries from `.agents/brain/dreamLearnings.md` into the active
 ## Phase 1: Ingest
 Read:
 - `.agents/brain/dreamLearnings.md` — all unwoven (and re-checkable `parked`) entries
-- Existing temporal brain files: `.agents/brain/activeContext.md`, `.agents/brain/project/{systemPatterns,progress,techContext,productContext}.md` (read what exists)
+- Existing temporal working memory: `.agents/brain/activeContext.md`
 - `.agents/brain/long-term/{patterns,decisions,learnings,constraints}.md` (if present) — to avoid duplicating ratified entries and to run conflict arbitration
 
 Flag any entry from a dream `>30 days` old: `"Stale. Verify this is still relevant before weaving."`
@@ -45,11 +45,7 @@ For each eligible entry in `dreamLearnings.md`, run three gates:
    - **Discard** *(low precision / purely narrative smoke)* → mark `woven: n/a | reason: low-precision / narrative-only`.
 
 2. **Target File Routing:**
-   - `activeContext.md`: active state, current priors, and **prospective priming** (salience watchpoints, primed problem frame / REM *"what-if"* hypotheses, downscaled vs. reinforced habits).
-   - `project/systemPatterns.md`: architectural patterns, invariants, structural truths.
-   - `project/techContext.md`: tooling, stack, environment realities.
-   - `project/productContext.md`: product decisions, user-facing constraints.
-   - `project/progress.md`: status shifts, milestone implications.
+   - `.agents/brain/activeContext.md`: active state, current priors, architectural watchpoints, and **prospective priming** (salience watchpoints, primed problem frame / REM *"what-if"* hypotheses, downscaled vs. reinforced habits). *(External `project/` world-model routing is deferred from the core cognitive contract.)*
 
 3. **Conflict Arbitration (vs. `.agents/brain/long-term/`):**
    - **Blocked by pinned (`pinned: true`):** Do NOT propose the edit. Flag `"Blocked by pinned entry: long-term/[file].md § [label]."`

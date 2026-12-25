@@ -57,9 +57,9 @@ but in *capability*.
 
 ## Prerequisites
 
-- `brain/myStory.md` must exist with at least 2 entries
-- `brain/decisionsMade.md` must exist with at least 3 entries
-- `brain/decision-log.md` must exist
+- `.agents/brain/myStory.md` must exist with at least 2 entries
+- `.agents/brain/decisionsMade.md` must exist with at least 3 entries
+- Optional legacy `.agents/brain/decision-log.md` (read if present, never required)
 - `.agents/skills/` and/or `.agents/rules/` must exist
   (if neither exists, skip the rule/skill audit and note it in the report)
 - The project must be in a git repo (to read actual diffs)
@@ -71,10 +71,10 @@ at least twice before /reflect can find a delta." and exit.
 ## Phase 1: Ingest
 
 Read:
-- `brain/myStory.md` — the self-model (what the agent thinks it did)
-- `brain/decisionsMade.md` — the stated reasons and confidence levels
-- `brain/decision-log.md` — the episodic events
-- `brain/activeContext.md` — current state
+- `.agents/brain/myStory.md` — the self-model (what the agent thinks it did)
+- `.agents/brain/decisionsMade.md` — the stated reasons and confidence levels
+- Optional legacy `.agents/brain/decision-log.md` — episodic events (if present)
+- `.agents/brain/activeContext.md` — current state
 - `.agents/skills/` — all skill files (full text)
 - `.agents/rules/` — all rule files (full text)
 - `git log --oneline -20` — recent commits
@@ -228,7 +228,7 @@ over-confident when [condition]."]
 **Proposed fix**:
 - [ ] New rule: `[filename].md`
 - [ ] Update skill: `[filename].md`
-- [ ] New long-term entry: `long-term/[file].md § [label]`
+- [ ] New long-term entry: `.agents/brain/long-term/[file].md § [label]`
 - [ ] Brain update: `[file].md`
 
 ## Brain Updates

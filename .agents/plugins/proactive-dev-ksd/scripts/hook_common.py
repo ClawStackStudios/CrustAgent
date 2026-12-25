@@ -22,10 +22,29 @@ from code_metrics import (
 STATE_ROOT = Path("/tmp/proactive-dev-ksd")
 BRAIN_BLOAT_BYTES = 60_000
 
+CORE_BRAIN_ROOT_FILES = (
+    "activeContext.md",
+    "myStory.md",
+    "myStory_archive.md",
+    "decisionsMade.md",
+    "dreamLog.md",
+    "dreamLearnings.md",
+    "dreamConsolidation.md",
+    "dissolved.md",
+)
+
+CORE_LTM_FILES = (
+    "patterns.md",
+    "decisions.md",
+    "learnings.md",
+    "constraints.md",
+)
+
 APPEND_ONLY_BRAIN_FILES = {
     "myStory.md",
     "myStory_archive.md",
     "decisionsMade.md",
+    "decision-log.md",
     "dreamLog.md",
     "dreamLearnings.md",
     "dreamConsolidation.md",
@@ -157,6 +176,8 @@ def is_brain_path(file_path: str) -> bool:
 
 def is_append_only_brain_file(file_path: str) -> bool:
     norm = file_path.replace("\\", "/")
+    if "/.agents/brain/long-term/" in norm and norm.endswith(".md"):
+        return True
     return "/.agents/brain/" in norm and Path(norm).name in APPEND_ONLY_BRAIN_FILES
 
 
@@ -196,6 +217,29 @@ def _read_text_safe(path: Path) -> str:
         return ""
 
 
+def check_brain_contract(workspace: Path) -> list[str]:
+    """Check for case-drift filenames or rogue `.agents/brain/dreams/` directory."""
+    brain = workspace / ".agents" / "brain"
+    if not brain.is_dir():
+        return []
+    issues: list[str] = []
+    if (brain / "dreams").is_dir():
+        issues.append("CONTRACT: rogue `.agents/brain/dreams/` dir found (dream*.md belongs in `.agents/brain/` root).")
+
+    expected_root = {f.lower(): f for f in CORE_BRAIN_ROOT_FILES}
+    for entry in sorted(brain.iterdir()):
+        if entry.is_file() and entry.name.lower() in expected_root and entry.name != expected_root[entry.name.lower()]:
+            issues.append(f"CONTRACT: `.agents/brain/{entry.name}` has wrong casing (expected `{expected_root[entry.name.lower()]}`).")
+
+    ltm = brain / "long-term"
+    if ltm.is_dir():
+        expected_ltm = {f.lower(): f for f in CORE_LTM_FILES}
+        for entry in sorted(ltm.iterdir()):
+            if entry.is_file() and entry.name.lower() in expected_ltm and entry.name != expected_ltm[entry.name.lower()]:
+                issues.append(f"CONTRACT: `.agents/brain/long-term/{entry.name}` has wrong casing (expected `{expected_ltm[entry.name.lower()]}`).")
+    return issues
+
+
 def probe_cognitive_memory(workspace: Path) -> dict[str, Any]:
     """Inspect 4-pillar cognitive memory readiness WITHOUT loading silent engram content."""
     brain = workspace / ".agents" / "brain"
@@ -209,6 +253,8 @@ def probe_cognitive_memory(workspace: Path) -> dict[str, Any]:
         "has_active_context": False,
         "has_decisions_made": False,
         "has_long_term": False,
+        "ltm_count": 0,
+        "missing_ltm": [],
         "subagents": [],
     }
     if not brain.is_dir():
@@ -231,7 +277,12 @@ def probe_cognitive_memory(workspace: Path) -> dict[str, Any]:
 
     info["has_active_context"] = (brain / "activeContext.md").is_file()
     info["has_decisions_made"] = (brain / "decisionsMade.md").is_file()
-    info["has_long_term"] = (brain / "long-term").is_dir()
+    ltm_dir = brain / "long-term"
+    info["has_long_term"] = ltm_dir.is_dir()
+    if ltm_dir.is_dir():
+        missing = [f for f in CORE_LTM_FILES if not (ltm_dir / f).is_file()]
+        info["ltm_count"] = len(CORE_LTM_FILES) - len(missing)
+        info["missing_ltm"] = missing
 
     ws_agents = workspace / ".agents" / "agents"
     bundled_agents = Path(__file__).resolve().parent.parent / "agents"

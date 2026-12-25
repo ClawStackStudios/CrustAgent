@@ -42,14 +42,14 @@ This protocol activates when the user says:
 
 ## Prerequisites
 
-- `brain/navigation-log.md` with at least **5 entries**
+- `.agents/brain/myStory.md` with at least **2 entries**
+- `.agents/brain/decisionsMade.md` with at least **3 entries**
+- `.agents/brain/long-term/` (to avoid re-deriving ratified patterns)
 - At least **2 prior `/learn` outputs** (rules or skills in
   `.agents/rules/` or `.agents/skills/`)
-- `brain/myStory.md` with at least **2 entries**
-- `brain/decisionsMade.md` with at least **3 entries**
-- `brain/long-term/` (to avoid re-deriving ratified patterns)
 
 Optional (improves quality if present):
+- Legacy `.agents/brain/decision-log.md` (read-compatible if present)
 - `deep_plan.md` files with `## Deviations` sections
 - `reflect_report.md` files (prior self-model deltas)
 
@@ -63,14 +63,10 @@ phases, then retry." and exit.
 Read:
 - ALL files in `.agents/rules/` (full text)
 - ALL files in `.agents/skills/` (full text)
-- `brain/navigation-log.md` (ALL entries, not just the
-  sliding window — deep-learn needs the full history)
-- `brain/myStory.md` (all entries)
-- `brain/decisionsMade.md` (all entries)
-- `brain/activeContext.md`
-- `brain/long-term/` (all four files)
-- `brain/project/systemPatterns.md`
-- `brain/project/techContext.md`
+- `.agents/brain/myStory.md` (all entries)
+- `.agents/brain/decisionsMade.md` (all entries, plus optional legacy `.agents/brain/decision-log.md` if present)
+- `.agents/brain/activeContext.md`
+- `.agents/brain/long-term/{patterns,decisions,learnings,constraints}.md`
 - Any `deep_plan.md` files with `## Deviations` sections
 - Any prior `deep_learn_report.md` files (to diff against)
 - Any prior `reflect_report.md` files
@@ -253,7 +249,7 @@ memorize the rules. It *checks the boxes*.
 
 ## Phase 6: Confidence Calibration Audit
 
-From `brain/decisionsMade.md`, build a calibration table:
+From `.agents/brain/decisionsMade.md`, build a calibration table:
 
 | Decision | Stated Confidence | Actual Outcome | Calibration |
 |----------|------------------|----------------|-------------|
@@ -343,8 +339,8 @@ Analyzed [n] failures/corrections from [date range].
 **Bias detected**: [yes/no]. [Description if yes.]
 
 ## What's Already Ratified (Not Re-Derived)
-- [pattern from brain/long-term/patterns.md]
-- [constraint from brain/long-term/constraints.md]
+- [pattern from .agents/brain/long-term/patterns.md]
+- [constraint from .agents/brain/long-term/constraints.md]
 
 ## Stats
 Deep learn passes: [n] | Failures analyzed: [n] | Categories: [n]
@@ -366,7 +362,7 @@ After the user approves the Deep Learn Report (or provides edits):
    (create if missing, overwrite with new version — this file is
    NOT append-only. It's a living document that gets replaced
    each pass).
-5. **Calibration note**: Append to `brain/decisionsMade.md`
+5. **Calibration note**: Append to `.agents/brain/decisionsMade.md`
    as a meta-entry:
    ```
    ## Calibration Note — [date]

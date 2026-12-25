@@ -10,8 +10,8 @@ description: >-
 # 4-Pillar Cognitive Memory, Cold Handoffs & Molting
 
 ## 1. The 4-Pillar Cognitive Memory Equilibrium
-Memory is separated into four distinct cognitive registers bundled inside this plugin:
-- **Skills:** [`story`](../story/SKILL.md), [`dreaming`](../dreaming/SKILL.md), [`waking-up`](../waking-up/SKILL.md), and [`forgetting`](../forgetting/SKILL.md).
+Memory is separated into four distinct cognitive registers bundled inside this plugin, governed by the 12-file **Invariable Brain Contract** in [`references/BRAIN_SOP.md`](./references/BRAIN_SOP.md) (scaffold deterministically in any repo via `python3 ../../scripts/brain_init.py --workspace <repo>`):
+- **Skills:** [`story`](../story/SKILL.md), [`dreaming`](../dreaming/SKILL.md), [`waking-up`](../waking-up/SKILL.md), [`forgetting`](../forgetting/SKILL.md), [`memory`](../memory/SKILL.md), and [`long-term-memory`](../long-term-memory/SKILL.md).
 - **Isolated Sub-Agents:** [`dreamer`](../../agents/dreamer/agent.md) and [`forgetter`](../../agents/forgetter/agent.md). If either sub-agent is not already registered in `<subagents>` in a fresh workspace, register it on-the-fly via `define_subagent` (read-only) using its bundled `agent.md` prompt so the plugin remains 100% self-contained.
 
 1. **`/story` — Self (Waking Encoding, Conway's SMS):**
@@ -26,9 +26,10 @@ Memory is separated into four distinct cognitive registers bundled inside this p
    - Triage unwoven `dreamLearnings.md` via the Inverted-U curve (`Assimilate` | `Accommodate` | `Parallel` | `Discard`).
    - **Conflict Arbitration:** `pinned: true` blocks edits; single uncorroborated insight vs. entrenched LTM parks in limbo (`woven: parked | awaiting: [evidence]`).
    - Write **Prospective Priming** (salience shift, primed frame, habit shift) into `activeContext.md`.
-4. **`/forget` — Capacity (Latent → Silent Engrams via `forgetter` sub-agent):**
-   - **Silent, Never Destroyed:** On a clean worktree + bespoke branch, compress promoted/superseded/stale (`>30d`)/redundant temporal entries into 1-sentence git-anchored seeds in `.agents/brain/dissolved.md`.
-   - **Immunity:** Never dissolve `<7d` entries, `pinned: true`, latest entry per file, `woven: parked`, or append-only registers (`myStory.md`, `myStory_archive.md`, `decisionsMade.md`, `dream*.md`, `long-term/`, `dissolved.md`).
+4. **`/forget` — Capacity (Blind `Latent → Silent` Engrams via autonomous `forgetter` sub-agent):**
+   - **Silent, Never Destroyed:** On a clean worktree + bespoke branch, `forgetter` executes directly in isolation — silencing promoted/superseded/stale (`>30d`)/redundant temporal entries from `activeContext.md` AND aged consolidated chapters from `myStory.md` (`>30d` old and outside the 5 most recent consolidated chapters; never `DRAFT`s; correspondence-gated, never coherence-pruned) into 1-sentence git-anchored seeds in `.agents/brain/dissolved.md`.
+   - **Zero Content Leak to Parent:** `forgetter` commits directly on the bespoke branch and returns **only** an opaque count receipt + `git show <hash>` so the waking parent never sees what was forgotten.
+   - **Immunity:** Never dissolve `<7d` entries, `pinned: true`, latest entry in `activeContext.md`, `DRAFT`s or the 5 most recent consolidated chapters in `myStory.md`, `woven: parked`, or `myStory_archive.md`, `decisionsMade.md`, `dream*.md`, `long-term/`, `dissolved.md`.
    - **Asymmetric Cue Recovery:** Never auto-load `dissolved.md`. Un-silencing via `git show` is transient by default; if brought back, re-integrate via `/wake` as a subordinate cross-reference so current context keeps priority.
 
 ## 2. Cold-Boot Multi-Session Handoff Protocol

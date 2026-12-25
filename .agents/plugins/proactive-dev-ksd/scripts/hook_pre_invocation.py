@@ -53,7 +53,7 @@ def build_cold_boot_brief(workspace: Path) -> str:
         if cog["has_active_context"]:
             anchors.append("`activeContext.md`")
         if cog["has_long_term"]:
-            anchors.append("`long-term/`")
+            anchors.append(f"`long-term/` ({cog['ltm_count']}/4)")
 
     stages_dir = workspace / ".agents" / "skills" / "project" / "stages"
     if stages_dir.is_dir():
