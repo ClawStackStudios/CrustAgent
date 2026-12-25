@@ -1,31 +1,63 @@
-# `proactive-dev-ksd` — Self-Contained Executable Knowledge System Development Plugin
+# `proactive-dev-ksd` — Proactive Developer & Persistent Brain Plugin
 
-Compiled by reverse-engineering **135 conversations** across `CrustAgent`, `HermitCloud`, `ShellGuard*`, `OpenJournal`, `context-engineering`, `ClawKeys`, and `CaraBase`, unified with the 6-pillar neuroscience-grounded cognitive memory loop (`memory` → `/story` → `/dream` → `/wake` → `/forget` + `long-term-memory`) and frozen-weight closed-loop learning (`pre-work-assumptions`: Predict → Scar Retrieval → Structural Map → Contrast).
+A self-contained, zero-dependency Antigravity plugin that turns a coding agent from a passive, session-amnesiac assistant into a **proactive senior developer** with mechanical guardrails and persistent, Git-isolated project memory.
 
-## What It Bundles
+## Why It Exists
+AI coding agents typically fail in two repeatable ways on real projects:
+1. **Fast-and-wrong edits:** Modifying code without reading callers, stopping without running tests, letting files sprawl, or accidentally clobbering history and leaking secrets.
+2. **Session amnesia & context rot:** Forgetting past architectural decisions between sessions — or dumping everything into giant markdown logs that degrade context quality.
+
+`proactive-dev-ksd` solves both with **executable lifecycle hooks** (not just prose rules) and an **optional, self-contained `.agents/brain/` memory repo** that stays completely separate from your project's Git history.
+
+---
+
+## Day-1 Quickstart
+
+### 1. What Works Automatically on Drop-In (No `.agents/brain/` Required)
+Place this folder in `.agents/plugins/proactive-dev-ksd/` (workspace scope) or `~/.gemini/config/plugins/proactive-dev-ksd/` (global). Immediately — with zero setup — the plugin provides:
+- **Cold-boot situational brief:** Injects live Git branch/HEAD/dirty status on turn 1 (zero spam on quiet turns).
+- **Mechanical safety guards (`PreToolUse`):** Blocks direct writes inside `.git/`, blocks secrets written into brain notes, blocks full-file overwrites of append-only logs, and prompts before destructive shell commands (`rm -rf /`, `git reset --hard`, `git push --force main`).
+- **Live craft alerts (`PostToolUse` → `PreInvocation`):** Warns when a **code file** (Markdown/docs excluded) crosses `300` lines or `3` levels of control-flow nesting, and triggers a pause-and-trace reflection after `2+` consecutive failing commands.
+- **1-strike verification gate (`Stop`):** If code files were edited with no passing test/build/audit command afterward, nudges once to verify and self-reflect (zero ceremony on Q&A or docs-only turns; never loops).
+
+### 2. Optional: Enable Persistent Dual-Git Memory (`.agents/brain/`)
+If you want the agent to remember decisions, lessons, and patterns across sessions without polluting your project's Git history, run once in your repo:
+```bash
+python3 .agents/plugins/proactive-dev-ksd/scripts/brain_init.py --workspace .
+```
+This idempotently creates the **12-file Core Brain Contract** (8 root registers + 4 `long-term/*.md` registers), initializes `.agents/brain/` as its **own local Git repository** (`git -C .agents/brain ...`), and adds `.agents/brain/` to your project's `.gitignore`.
+
+### 3. The 4 Day-to-Day Workflows That Matter Most
+You don't need to memorize all 19 skills — start with these four:
+- **Before non-trivial work:** `/pre-work-assumptions` (3-rung pre-cut check; escalates to the 19-rung ladder in `craft-loop-19-rung` if work spans >1 phase).
+- **Before claiming done:** `/post-work-reflection` (care-and-pride audit) or `/blind-audit` (isolated adversarial check backed by SHA-256 `evidence.py` receipts).
+- **End of a meaningful session:** `/story` (records what happened and why in `myStory.md` + `decisionsMade.md`).
+- **Periodic memory maintenance:** `/dream` (isolated `dreamer` consolidates drafts & promotes `≥3`-validated patterns into `long-term/`) → `/wake` (weaves priorities into `activeContext.md`) → `/forget` (isolated `forgetter` silences old traces into `dissolved.md` on a bespoke brain branch, returning only an opaque count receipt).
+
+---
+
+## Architecture & Bundled Components
 
 | Component | Path | Role |
 | :--- | :--- | :--- |
-| **Manifest** | `plugin.json` | Antigravity plugin declaration (`v1.1.0`) |
-| **Always-On Seed Rules** | `rules/AGENTS.md` | ~3.6 KB compressed proactive developer invariants (`skill-seed` format) |
-| **Executable Lifecycle Hooks** | `hooks.json` + `scripts/hook_*.py` | Cold-boot situational + cognitive memory brief, `.git/` + append-only register + brain-secret guards, consecutive-failure friction detector, `>300` LOC & `>3` nesting alerts, and 1-strike loop-safe post-edit verification gate |
-| **Executable Audit, Brain & Evidence CLIs** | `scripts/ksd_audit.py` + `scripts/brain_init.py` + `scripts/evidence.py` | Scans any workspace for `>300` LOC violations, `>3` nesting depth, `TODO(uncertainty)` / `shortcut:` markers, 12-file Brain Contract casing/hygiene, secret leaks, and git drift; idempotently scaffolds the 12-file Core Brain; captures/verifies SHA-256 `path:start-end` code evidence receipts |
-| **Isolated Sub-Agents (3)** | `agents/{dreamer,forgetter,blind-auditor}/agent.md` | Read-only offline consolidation (`dreamer`), autonomous blind `Latent → Silent` forgetting (`forgetter`, executes on bespoke branch & returns opaque count receipt), and explicit user-triggered blind adversarial verification (`blind-auditor`). Auto-discovered when symlinked into `.agents/agents/`, or dynamically registered on-the-fly via `define_subagent` in any fresh workspace |
-| **On-Demand Skills (19)** | `skills/*/SKILL.md` | Core KSD (`craft-loop-19-rung`, `destination-verify-audit`, `blind-audit`, `memory-handoff-molt`, `skill-seed-distill`), 6-Pillar Memory (`memory`, `story`, `dreaming`, `waking-up`, `forgetting`, `long-term-memory`, `remembering`, `reflecting`, `migrations`), and Planning/Learning (`planning`, `deep-planning`, `deep-learning`, `pre-work-assumptions`, `post-work-reflection`) |
-| **Automated Test Suites** | `scripts/test_plugin.py` + `scripts/test_metrics_and_audit.py` | Validates all 19 skill frontmatters, bundled agents, `<300` LOC & `<=3` nesting across plugin scripts, hook contracts, append-only clobber guards, 1-strike loop safety, evidence capture/staleness, and CLI auditing |
+| **Manifest** | `plugin.json` | Antigravity plugin declaration (`v0.0.0-alpha.1`) |
+| **Always-On Rules (2)** | `rules/AGENTS.md` + `rules/brain-git-isolation.md` | Compressed senior-developer invariants + strict Project Git vs. Brain Git (`git -C .agents/brain`) separation |
+| **Lifecycle Hooks (4)** | `hooks.json` + `scripts/hook_*.py` | `PreInvocation` cold-boot/delta nudges, `PreToolUse` safety/append-only guards, `PostToolUse` LOC/nesting/failure tracker, 1-strike `Stop` verification gate |
+| **Standalone CLIs (3)** | `scripts/brain_init.py`, `ksd_audit.py`, `evidence.py` | 12-file + dual-Git scaffolder; `<300` LOC / `<=3` nesting / brain-hygiene auditor; SHA-256 code-slice evidence capture & staleness verifier |
+| **Isolated Sub-Agents (3)** | `agents/{dreamer,forgetter,blind-auditor}/agent.md` | Offline consolidation (`dreamer`, read-only), blind autonomous forgetting (`forgetter`, read-write on bespoke brain branch), and unanchored verification (`blind-auditor`, read-only) |
+| **On-Demand Skills (19)** | `skills/*/SKILL.md` | **Craft & Verification:** `pre-work-assumptions`, `craft-loop-19-rung`, `destination-verify-audit`, `post-work-reflection`, `blind-audit`, `planning`, `deep-planning`, `deep-learning`, `skill-seed-distill` · **Memory & Lifecycle:** `memory-handoff-molt`, `memory`, `story`, `dreaming`, `waking-up`, `forgetting`, `long-term-memory`, `remembering`, `reflecting`, `migrations` |
+| **Test Suites (3)** | `scripts/test_{plugin,metrics_and_audit,brain_contract}.py` | Automated tests covering all 19 skills, 3 agents, 2 rules, hook contracts, `<300` LOC / `<=3` nesting enforcement, `evidence.py`, and dual-Git brain contracts |
 
-## Running Verification & Audit
+---
+
+## Verification & Global Promotion
 
 ```bash
-# Run the plugin's self-test suites
+# Run all plugin self-tests
 python3 -m unittest discover -s .agents/plugins/proactive-dev-ksd/scripts -p "test_*.py" -v
 
-# Run the KSD audit CLI against any workspace
+# Audit any workspace (use --strict for CI exit codes)
 python3 .agents/plugins/proactive-dev-ksd/scripts/ksd_audit.py --workspace .
-
-# Idempotently scaffold the 12-file Core Brain Contract in any repo
-python3 .agents/plugins/proactive-dev-ksd/scripts/brain_init.py --workspace .
 ```
 
-## Promoting Globally (Optional)
-This plugin is automatically discovered at **Workspace Priority (#1)** in `.agents/plugins/proactive-dev-ksd/`. To enable it across **all** workspaces on this machine, copy or symlink the folder into `~/.gemini/config/plugins/proactive-dev-ksd/` (and optionally symlink `agents/{dreamer,forgetter}` into `~/.gemini/config/agents/` for native auto-discovery).
+**Global installation (optional):** Copy or symlink this folder into `~/.gemini/config/plugins/proactive-dev-ksd/`. For native sub-agent auto-discovery across all repos, also symlink `agents/{dreamer,forgetter,blind-auditor}` into `~/.gemini/config/agents/` (otherwise skills register them dynamically via `define_subagent`).

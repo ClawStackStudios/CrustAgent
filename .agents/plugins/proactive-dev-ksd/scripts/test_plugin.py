@@ -44,9 +44,10 @@ class TestPluginManifestAndStructure(unittest.TestCase):
         ):
             self.assertIn(key, hooks)
 
-        agents_md = PLUGIN_DIR / "rules" / "AGENTS.md"
-        self.assertTrue(agents_md.is_file())
-        self.assertLess(agents_md.stat().st_size, 24_000)
+        for rule_name in ("AGENTS.md", "brain-git-isolation.md"):
+            rule_file = PLUGIN_DIR / "rules" / rule_name
+            self.assertTrue(rule_file.is_file(), f"Missing plugin rule {rule_name}")
+            self.assertLess(rule_file.stat().st_size, 24_000)
 
         skill_files = sorted((PLUGIN_DIR / "skills").glob("*/SKILL.md"))
         self.assertGreaterEqual(len(skill_files), 18)

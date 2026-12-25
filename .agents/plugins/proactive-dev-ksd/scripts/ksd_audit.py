@@ -129,6 +129,14 @@ def render_markdown(report: dict[str, Any]) -> str:
     ]
     if c["brain_exists"]:
         subagents = ", ".join(c["subagents"]) if c["subagents"] else "none"
+        bg = c.get("brain_git") or {}
+        if bg.get("initialized"):
+            bg_str = f"`{bg.get('branch')}` @ `{bg.get('head')}` ({bg.get('dirty_count', 0)} dirty)"
+        else:
+            bg_str = "uninitialized"
+        lines.append(
+            f"- **Brain Git Repo:** {bg_str} | **Parent-Tracked Leak:** {bool(bg.get('tracked_by_parent'))}"
+        )
         lines.append(
             f"- **4-Pillar Memory Orbit:** {c['unconsolidated_drafts']} `DRAFT`(s) | "
             f"{c['unwoven_dream_learnings']} unwoven / {c['parked_dream_learnings']} parked learnings | "

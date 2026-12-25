@@ -1,16 +1,24 @@
 #!/usr/bin/env python3
-"""Shared utilities, per-conversation state, secret patterns, cognitive memory probes,
-and workspace probes for the proactive-dev-ksd executable plugin. Stdlib-only.
+"""Shared hook I/O, per-conversation state, secret patterns, and path guards
+for the proactive-dev-ksd executable plugin. Stdlib-only.
 """
 from __future__ import annotations
 
 import json
 import re
-import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
+from brain_probe import (
+    CORE_BRAIN_ROOT_FILES,
+    CORE_LTM_FILES,
+    check_brain_contract,
+    probe_brain_git,
+    probe_cognitive_memory,
+    run_git_probe,
+)
 from code_metrics import (
     LOC_HARD_CEILING,
     LOC_SOFT_WARN,
@@ -19,26 +27,8 @@ from code_metrics import (
     measure_max_nesting,
 )
 
-STATE_ROOT = Path("/tmp/proactive-dev-ksd")
+STATE_ROOT = Path(tempfile.gettempdir()) / "proactive-dev-ksd"
 BRAIN_BLOAT_BYTES = 60_000
-
-CORE_BRAIN_ROOT_FILES = (
-    "activeContext.md",
-    "myStory.md",
-    "myStory_archive.md",
-    "decisionsMade.md",
-    "dreamLog.md",
-    "dreamLearnings.md",
-    "dreamConsolidation.md",
-    "dissolved.md",
-)
-
-CORE_LTM_FILES = (
-    "patterns.md",
-    "decisions.md",
-    "learnings.md",
-    "constraints.md",
-)
 
 APPEND_ONLY_BRAIN_FILES = {
     "myStory.md",
@@ -59,8 +49,10 @@ CODE_EXTENSIONS = {
 
 VERIFY_CMD_RE = re.compile(
     r"\b(cargo\s+(test|check|clippy|build)|npm\s+(test|run\s+(test|build|lint|check|typecheck))"
-    r"|pnpm\s+(test|build|lint)|yarn\s+(test|build|lint)|vitest|jest|pytest|unittest"
-    r"|tsc\b|eslint|ruff|mypy|go\s+(test|build|vet)|gradle|gradlew|ksd_audit\.py|test_plugin\.py)\b",
+    r"|pnpm\s+(test|build|lint)|yarn\s+(test|build|lint)|bun\s+test|deno\s+test"
+    r"|make\s+(test|check|build)|just\s+(test|check|build)|dotnet\s+test|mvn\s+test"
+    r"|vitest|jest|pytest|unittest|tsc\b|eslint|ruff|mypy|go\s+(test|build|vet)"
+    r"|gradle|gradlew|ksd_audit\.py|test_plugin\.py|test_metrics_and_audit\.py|test_brain_contract\.py)\b",
     re.IGNORECASE,
 )
 
@@ -77,11 +69,6 @@ DESTRUCTIVE_CMD_PATTERNS = [
     ("Force push to protected branch", re.compile(r"\bgit\s+push\b.*(?:--force|-f)\b.*\b(main|master)\b")),
     ("Hard git reset", re.compile(r"\bgit\s+reset\s+--hard\b")),
 ]
-
-DRAFT_HEADING_RE = re.compile(r"^##\s+\[\d{4}-\d{2}-\d{2}\]\s+[—-]\s+DRAFT\b", re.MULTILINE)
-WOVEN_DONE_RE = re.compile(r"\bwoven:\s*(true|n/a)\b", re.IGNORECASE)
-WOVEN_PARKED_RE = re.compile(r"\bwoven:\s*parked\b", re.IGNORECASE)
-DISSOLVED_SEED_RE = re.compile(r"^\s*git:\s*[0-9a-f]{6,40}\b", re.MULTILINE | re.IGNORECASE)
 
 
 def read_stdin_json() -> dict[str, Any]:
@@ -190,104 +177,3 @@ def find_secrets(text: str) -> list[str]:
     if not text:
         return []
     return [label for label, pat in SECRET_PATTERNS if pat.search(text)]
-
-
-def run_git_probe(workspace: Path, args: list[str], timeout: float = 2.0) -> str | None:
-    try:
-        res = subprocess.run(
-            ["git", *args],
-            cwd=str(workspace),
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-        )
-        if res.returncode == 0:
-            return res.stdout.strip()
-    except Exception:
-        pass
-    return None
-
-
-def _read_text_safe(path: Path) -> str:
-    if not path.is_file():
-        return ""
-    try:
-        return path.read_text(encoding="utf-8", errors="replace")
-    except Exception:
-        return ""
-
-
-def check_brain_contract(workspace: Path) -> list[str]:
-    """Check for case-drift filenames or rogue `.agents/brain/dreams/` directory."""
-    brain = workspace / ".agents" / "brain"
-    if not brain.is_dir():
-        return []
-    issues: list[str] = []
-    if (brain / "dreams").is_dir():
-        issues.append("CONTRACT: rogue `.agents/brain/dreams/` dir found (dream*.md belongs in `.agents/brain/` root).")
-
-    expected_root = {f.lower(): f for f in CORE_BRAIN_ROOT_FILES}
-    for entry in sorted(brain.iterdir()):
-        if entry.is_file() and entry.name.lower() in expected_root and entry.name != expected_root[entry.name.lower()]:
-            issues.append(f"CONTRACT: `.agents/brain/{entry.name}` has wrong casing (expected `{expected_root[entry.name.lower()]}`).")
-
-    ltm = brain / "long-term"
-    if ltm.is_dir():
-        expected_ltm = {f.lower(): f for f in CORE_LTM_FILES}
-        for entry in sorted(ltm.iterdir()):
-            if entry.is_file() and entry.name.lower() in expected_ltm and entry.name != expected_ltm[entry.name.lower()]:
-                issues.append(f"CONTRACT: `.agents/brain/long-term/{entry.name}` has wrong casing (expected `{expected_ltm[entry.name.lower()]}`).")
-    return issues
-
-
-def probe_cognitive_memory(workspace: Path) -> dict[str, Any]:
-    """Inspect 4-pillar cognitive memory readiness WITHOUT loading silent engram content."""
-    brain = workspace / ".agents" / "brain"
-    info: dict[str, Any] = {
-        "brain_exists": brain.is_dir(),
-        "story_bytes": 0,
-        "unconsolidated_drafts": 0,
-        "unwoven_dream_learnings": 0,
-        "parked_dream_learnings": 0,
-        "dissolved_seeds": 0,
-        "has_active_context": False,
-        "has_decisions_made": False,
-        "has_long_term": False,
-        "ltm_count": 0,
-        "missing_ltm": [],
-        "subagents": [],
-    }
-    if not brain.is_dir():
-        return info
-
-    story = brain / "myStory.md"
-    if story.is_file():
-        info["story_bytes"] = story.stat().st_size
-        info["unconsolidated_drafts"] = len(DRAFT_HEADING_RE.findall(_read_text_safe(story)))
-
-    dl_txt = _read_text_safe(brain / "dreamLearnings.md")
-    for sec in re.split(r"(?m)^##\s+", dl_txt)[1:]:
-        if WOVEN_PARKED_RE.search(sec):
-            info["parked_dream_learnings"] += 1
-        elif not WOVEN_DONE_RE.search(sec):
-            info["unwoven_dream_learnings"] += 1
-
-    dissolved_txt = _read_text_safe(brain / "dissolved.md")
-    info["dissolved_seeds"] = len(DISSOLVED_SEED_RE.findall(dissolved_txt))
-
-    info["has_active_context"] = (brain / "activeContext.md").is_file()
-    info["has_decisions_made"] = (brain / "decisionsMade.md").is_file()
-    ltm_dir = brain / "long-term"
-    info["has_long_term"] = ltm_dir.is_dir()
-    if ltm_dir.is_dir():
-        missing = [f for f in CORE_LTM_FILES if not (ltm_dir / f).is_file()]
-        info["ltm_count"] = len(CORE_LTM_FILES) - len(missing)
-        info["missing_ltm"] = missing
-
-    ws_agents = workspace / ".agents" / "agents"
-    bundled_agents = Path(__file__).resolve().parent.parent / "agents"
-    for name in ("dreamer", "forgetter"):
-        if (ws_agents / name / "agent.md").is_file() or (bundled_agents / name / "agent.md").is_file():
-            info["subagents"].append(name)
-
-    return info

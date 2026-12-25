@@ -12,7 +12,7 @@ description: >-
 ## 1. The 4-Pillar Cognitive Memory Equilibrium
 Memory is separated into four distinct cognitive registers bundled inside this plugin, governed by the 12-file **Invariable Brain Contract** in [`references/BRAIN_SOP.md`](./references/BRAIN_SOP.md) (scaffold deterministically in any repo via `python3 ../../scripts/brain_init.py --workspace <repo>`):
 - **Skills:** [`story`](../story/SKILL.md), [`dreaming`](../dreaming/SKILL.md), [`waking-up`](../waking-up/SKILL.md), [`forgetting`](../forgetting/SKILL.md), [`memory`](../memory/SKILL.md), and [`long-term-memory`](../long-term-memory/SKILL.md).
-- **Isolated Sub-Agents:** [`dreamer`](../../agents/dreamer/agent.md) and [`forgetter`](../../agents/forgetter/agent.md). If either sub-agent is not already registered in `<subagents>` in a fresh workspace, register it on-the-fly via `define_subagent` (read-only) using its bundled `agent.md` prompt so the plugin remains 100% self-contained.
+- **Isolated Sub-Agents:** [`dreamer`](../../agents/dreamer/agent.md) (`read-only`) and [`forgetter`](../../agents/forgetter/agent.md) (`read-write`, runs on a bespoke brain branch). If either sub-agent is not already registered in `<subagents>` in a fresh workspace, register it on-the-fly via `define_subagent` (`EnableWriteTools: false` for `dreamer`; `EnableWriteTools: true` for `forgetter`) using its bundled `agent.md` prompt so the plugin remains 100% self-contained.
 
 1. **`/story` — Self (Waking Encoding, Conway's SMS):**
    - **Strict Source Monitoring:** `"I"` is *strictly* the agent. Separate external user triggers (`[user]`) from self-generated cognitive operations (`I` deliberated/chose/erred).

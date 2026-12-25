@@ -1,15 +1,21 @@
 #!/usr/bin/env python3
-"""Idempotent deterministic scaffolder for the 12-file Invariable Brain Contract.
+"""Idempotent deterministic scaffolder for the 12-file Invariable Brain Contract
+and its self-contained local Git repository (`.agents/brain/.git`).
+
 Creates missing `.agents/brain/` root registers (8) and `.agents/brain/long-term/`
-registers (4) with canonical headers. Never overwrites existing files.
+registers (4) with canonical headers, initializes `.agents/brain/` as its own local
+Git repo (making an initial baseline commit if empty), and adds `.agents/brain/` to
+the project's `.gitignore` so brain history stays isolated from the project repo.
+Never overwrites existing files.
 
 Usage:
-  python3 brain_init.py --workspace /path/to/repo [--dry-run] [--json]
+  python3 brain_init.py --workspace /path/to/repo [--dry-run] [--no-git] [--json]
 """
 from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -53,7 +59,8 @@ BRAIN_TEMPLATES: dict[str, str] = {
     "dissolved.md": (
         "# Dissolved\n\n"
         "> Compressed silent-engram index of released temporal entries (`Latent → Silent`). "
-        "Full originals live in Git history via commit hash. NEVER auto-load; retrieve on explicit cue only.\n"
+        "Full originals live in `.agents/brain/` Git history via commit hash. "
+        "NEVER auto-load; retrieve on explicit cue only.\n"
     ),
     "long-term/patterns.md": (
         "# Ratified System Patterns\n\n"
@@ -78,7 +85,55 @@ BRAIN_TEMPLATES: dict[str, str] = {
 }
 
 
-def init_brain(workspace: Path, dry_run: bool = False) -> dict[str, Any]:
+def _git(cwd: Path, args: list[str]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(["git", *args], cwd=str(cwd), capture_output=True, text=True, timeout=10)
+
+
+def _ensure_parent_gitignore(workspace: Path, dry_run: bool) -> bool:
+    """Ensure `.agents/brain/` is ignored in the project's `.gitignore`."""
+    gi = workspace / ".gitignore"
+    existing = gi.read_text(encoding="utf-8", errors="replace") if gi.is_file() else ""
+    if any(ln.strip() in (".agents/brain/", ".agents/brain") for ln in existing.splitlines()):
+        return False
+    if dry_run:
+        return True
+    prefix = "" if (not existing or existing.endswith("\n")) else "\n"
+    gi.write_text(
+        existing + prefix + "\n# Local agent brain (self-contained Git repo)\n.agents/brain/\n",
+        encoding="utf-8",
+    )
+    return True
+
+
+def _ensure_brain_git_repo(brain_root: Path, dry_run: bool) -> dict[str, Any]:
+    """Initialize `.agents/brain/` as a standalone local Git repo with a baseline commit."""
+    has_git = (brain_root / ".git").exists()
+    if dry_run:
+        return {"git_initialized": not has_git, "baseline_committed": not has_git}
+
+    brain_root.mkdir(parents=True, exist_ok=True)
+    initialized_now = False
+    if not has_git:
+        res = _git(brain_root, ["init", "-b", "main"])
+        if res.returncode != 0:
+            _git(brain_root, ["init"])
+        initialized_now = True
+
+    has_head = _git(brain_root, ["rev-parse", "--verify", "HEAD"]).returncode == 0
+    baseline_committed = False
+    if not has_head:
+        _git(brain_root, ["add", "-A"])
+        commit = _git(brain_root, [
+            "-c", "user.name=Brain Init",
+            "-c", "user.email=brain@local",
+            "commit", "-m", "chore(brain): initial baseline snapshot",
+        ])
+        baseline_committed = commit.returncode == 0
+
+    return {"git_initialized": initialized_now, "baseline_committed": baseline_committed}
+
+
+def init_brain(workspace: Path, dry_run: bool = False, with_git: bool = True) -> dict[str, Any]:
     brain_root = workspace / ".agents" / "brain"
     created: list[str] = []
     skipped: list[str] = []
@@ -93,19 +148,27 @@ def init_brain(workspace: Path, dry_run: bool = False) -> dict[str, Any]:
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(content, encoding="utf-8")
 
+    gitignore_updated = _ensure_parent_gitignore(workspace, dry_run=dry_run) if with_git else False
+    git_state = _ensure_brain_git_repo(brain_root, dry_run=dry_run) if with_git else {
+        "git_initialized": False, "baseline_committed": False,
+    }
+
     return {
         "workspace": str(workspace),
         "dry_run": dry_run,
         "total_contract_files": len(BRAIN_TEMPLATES),
         "created": created,
         "skipped_existing": skipped,
+        "gitignore_updated": gitignore_updated,
+        **git_state,
     }
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Idempotently scaffold the 12-file Core Brain Contract.")
+    parser = argparse.ArgumentParser(description="Idempotently scaffold the 12-file Core Brain & local Git repo.")
     parser.add_argument("--workspace", default=".", help="Workspace root path")
-    parser.add_argument("--dry-run", action="store_true", help="Report files that would be created without writing")
+    parser.add_argument("--dry-run", action="store_true", help="Report actions without writing")
+    parser.add_argument("--no-git", action="store_true", help="Skip initializing .agents/brain/.git and .gitignore")
     parser.add_argument("--json", action="store_true", help="Emit JSON output")
     args = parser.parse_args()
 
@@ -114,7 +177,7 @@ def main() -> None:
         sys.stderr.write(f"Workspace not found: {ws}\n")
         sys.exit(2)
 
-    result = init_brain(ws, dry_run=args.dry_run)
+    result = init_brain(ws, dry_run=args.dry_run, with_git=not args.no_git)
     if args.json:
         print(json.dumps(result, indent=2))
         return
@@ -123,6 +186,10 @@ def main() -> None:
     print(f"[Brain Init | {mode}] {ws.name}: {len(result['created'])} created, {len(result['skipped_existing'])} existing.")
     for item in result["created"]:
         print(f"  + {item}")
+    if result["git_initialized"]:
+        print("  + .agents/brain/.git (standalone local brain repo)")
+    if result["gitignore_updated"]:
+        print("  + .gitignore (.agents/brain/ ignored from project repo)")
 
 
 if __name__ == "__main__":

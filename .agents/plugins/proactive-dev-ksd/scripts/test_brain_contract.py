@@ -26,6 +26,11 @@ class TestBrainContract(unittest.TestCase):
             first = init_brain(root, dry_run=False)
             self.assertEqual(len(first["created"]), 12)
             self.assertEqual(len(first["skipped_existing"]), 0)
+            self.assertTrue(first["git_initialized"])
+            self.assertTrue(first["baseline_committed"])
+            self.assertTrue(first["gitignore_updated"])
+            self.assertTrue((root / ".agents" / "brain" / ".git").is_dir())
+            self.assertIn(".agents/brain/", (root / ".gitignore").read_text(encoding="utf-8"))
 
             sentinel = "# Custom Story\nKeep me intact.\n"
             (root / ".agents" / "brain" / "myStory.md").write_text(sentinel, encoding="utf-8")
@@ -33,6 +38,8 @@ class TestBrainContract(unittest.TestCase):
             second = init_brain(root, dry_run=False)
             self.assertEqual(len(second["created"]), 0)
             self.assertEqual(len(second["skipped_existing"]), 12)
+            self.assertFalse(second["git_initialized"])
+            self.assertFalse(second["gitignore_updated"])
             self.assertEqual((root / ".agents" / "brain" / "myStory.md").read_text(encoding="utf-8"), sentinel)
 
     def test_ltm_overwrite_guard_and_cold_boot_ltm_count(self) -> None:
@@ -49,6 +56,8 @@ class TestBrainContract(unittest.TestCase):
             })
             msg = inv["injectSteps"][0]["ephemeralMessage"]
             self.assertIn("`long-term/` (4/4)", msg)
+            self.assertIn("Brain Git:", msg)
+            self.assertIn("(clean)", msg)
 
             deny = run_hook("hook_pre_tool_use.py", {
                 "conversationId": conv,
@@ -81,6 +90,24 @@ class TestBrainContract(unittest.TestCase):
             self.assertTrue(any("rogue `.agents/brain/dreams/`" in f for f in findings))
             self.assertTrue(any("mystory.md" in f for f in findings))
             self.assertTrue(any("Patterns.md" in f for f in findings))
+
+    def test_parent_repo_brain_leak_flagged_by_audit_and_boot(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            subprocess.run(["git", "init"], cwd=tmp, capture_output=True, check=True)
+            init_brain(root, with_git=False)
+            subprocess.run(["git", "add", ".agents/brain/myStory.md"], cwd=tmp, capture_output=True, check=True)
+
+            proc = subprocess.run(
+                [sys.executable, str(SCRIPTS_DIR / "ksd_audit.py"), "--workspace", tmp, "--json"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            self.assertEqual(proc.returncode, 0)
+            data = json.loads(proc.stdout)
+            self.assertTrue(data["cognitive_memory"]["brain_git"]["tracked_by_parent"])
+            self.assertTrue(any("DUAL-GIT:" in f for f in data["brain_findings"]))
 
     def test_plugin_skills_and_agents_have_zero_legacy_or_project_brain_paths(self) -> None:
         forbidden = [
