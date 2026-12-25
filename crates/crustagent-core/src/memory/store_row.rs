@@ -4,6 +4,15 @@ use crate::memory::types::{
     MemoryNode, MemoryRegister, MemoryTier, MemoryValence, RetrievalState, SourceOrigin,
 };
 
+pub(crate) const NODE_COLUMNS: &str = "\
+    id, workspace_id, conversation_id, tier, register, retrieval_state, \
+    source_origin, title, content, salience, valence, script_match, \
+    weight, pinned, woven_state, awaiting_condition, \
+    shaped_mechanism, shaped_breaks_if, shaped_tax, \
+    anchor_path, git_hash, first_observed_at, last_validated_at, \
+    relational_signature, contrast_attempted, contrast_failed_why, \
+    contrast_resolved_with, mapping_note";
+
 pub(crate) fn sanitize_fts_query(raw: &str) -> String {
     raw.split(|c: char| !c.is_alphanumeric() && c != '_')
         .filter(|tok| !tok.is_empty())
@@ -84,5 +93,10 @@ pub(crate) fn row_to_node(r: &Row<'_>) -> rusqlite::Result<MemoryNode> {
         git_hash: r.get(20)?,
         first_observed_at: r.get(21)?,
         last_validated_at: r.get(22)?,
+        relational_signature: r.get(23)?,
+        contrast_attempted: r.get(24)?,
+        contrast_failed_why: r.get(25)?,
+        contrast_resolved_with: r.get(26)?,
+        mapping_note: r.get(27)?,
     })
 }

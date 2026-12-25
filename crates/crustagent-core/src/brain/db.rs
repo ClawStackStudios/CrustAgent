@@ -7,7 +7,38 @@ use rusqlite::{params, Connection};
 use crate::brain::{set_file_0600, BrainPaths};
 use crate::error::{CoreError, CoreResult};
 
-const LATEST_MIGRATION_VERSION: i64 = 8;
+const LATEST_MIGRATION_VERSION: i64 = 9;
+
+const MIGRATION_009_MEMORY_TRANSFER_CONTRAST: &str = r#"
+ALTER TABLE memory_nodes ADD COLUMN relational_signature   TEXT NULL;
+ALTER TABLE memory_nodes ADD COLUMN contrast_attempted     TEXT NULL;
+ALTER TABLE memory_nodes ADD COLUMN contrast_failed_why    TEXT NULL;
+ALTER TABLE memory_nodes ADD COLUMN contrast_resolved_with TEXT NULL;
+ALTER TABLE memory_nodes ADD COLUMN mapping_note           TEXT NULL;
+
+DROP TABLE IF EXISTS memory_fts;
+CREATE VIRTUAL TABLE memory_fts USING fts5(
+    node_id UNINDEXED,
+    title,
+    relational_signature,
+    content,
+    contrast_failed_why,
+    shaped_mechanism,
+    shaped_breaks_if,
+    tokenize = 'unicode61 remove_diacritics 2',
+    prefix = '1 2 3'
+);
+INSERT INTO memory_fts (
+    node_id, title, relational_signature, content,
+    contrast_failed_why, shaped_mechanism, shaped_breaks_if
+)
+SELECT
+    id, title, COALESCE(relational_signature, ''), content,
+    COALESCE(contrast_failed_why, ''),
+    COALESCE(shaped_mechanism, ''),
+    COALESCE(shaped_breaks_if, '')
+FROM memory_nodes;
+"#;
 
 const MIGRATION_008_MEMORY_GRAPH: &str = r#"
 CREATE TABLE IF NOT EXISTS memory_nodes (
@@ -455,6 +486,7 @@ fn run_migrations(conn: &Connection) -> CoreResult<()> {
         (6, "006_permission_presets", MIGRATION_006_PERMISSION_PRESETS),
         (7, "007_automations", MIGRATION_007_AUTOMATIONS),
         (8, "008_memory_graph", MIGRATION_008_MEMORY_GRAPH),
+        (9, "009_memory_transfer_contrast", MIGRATION_009_MEMORY_TRANSFER_CONTRAST),
     ];
 
     for &(version, name, sql) in migrations {

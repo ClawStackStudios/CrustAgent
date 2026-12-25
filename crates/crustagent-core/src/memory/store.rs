@@ -1,7 +1,7 @@
 use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::error::CoreResult;
-use crate::memory::store_row::{row_to_node, sanitize_fts_query, state_gain_str};
+use crate::memory::store_row::{row_to_node, sanitize_fts_query, state_gain_str, NODE_COLUMNS};
 use crate::memory::types::{MemoryEdge, MemoryHit, MemoryNode};
 
 pub struct MemoryStore<'a> {
@@ -14,19 +14,11 @@ impl<'a> MemoryStore<'a> {
     }
 
     pub fn upsert_node(&self, node: &MemoryNode) -> CoreResult<()> {
-        self.conn.execute(
-            "INSERT INTO memory_nodes (
-                id, workspace_id, conversation_id, tier, register, retrieval_state,
-                source_origin, title, content, salience, valence, script_match,
-                weight, pinned, woven_state, awaiting_condition,
-                shaped_mechanism, shaped_breaks_if, shaped_tax,
-                anchor_path, git_hash, first_observed_at, last_validated_at
-            ) VALUES (
-                ?1, ?2, ?3, ?4, ?5, ?6,
-                ?7, ?8, ?9, ?10, ?11, ?12,
-                ?13, ?14, ?15, ?16,
-                ?17, ?18, ?19,
-                ?20, ?21, ?22, ?23
+        let sql = format!(
+            "INSERT INTO memory_nodes ({NODE_COLUMNS}) VALUES (
+                ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12,
+                ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22,
+                ?23, ?24, ?25, ?26, ?27, ?28
             )
             ON CONFLICT(id) DO UPDATE SET
                 workspace_id = excluded.workspace_id,
@@ -49,7 +41,15 @@ impl<'a> MemoryStore<'a> {
                 shaped_tax = excluded.shaped_tax,
                 anchor_path = excluded.anchor_path,
                 git_hash = excluded.git_hash,
-                last_validated_at = excluded.last_validated_at",
+                last_validated_at = excluded.last_validated_at,
+                relational_signature = excluded.relational_signature,
+                contrast_attempted = excluded.contrast_attempted,
+                contrast_failed_why = excluded.contrast_failed_why,
+                contrast_resolved_with = excluded.contrast_resolved_with,
+                mapping_note = excluded.mapping_note"
+        );
+        self.conn.execute(
+            &sql,
             params![
                 node.id,
                 node.workspace_id,
@@ -74,6 +74,11 @@ impl<'a> MemoryStore<'a> {
                 node.git_hash,
                 node.first_observed_at,
                 node.last_validated_at,
+                node.relational_signature,
+                node.contrast_attempted,
+                node.contrast_failed_why,
+                node.contrast_resolved_with,
+                node.mapping_note,
             ],
         )?;
 
@@ -82,12 +87,16 @@ impl<'a> MemoryStore<'a> {
             params![node.id],
         )?;
         self.conn.execute(
-            "INSERT INTO memory_fts (node_id, title, content, shaped_mechanism, shaped_breaks_if)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
+            "INSERT INTO memory_fts (
+                node_id, title, relational_signature, content,
+                contrast_failed_why, shaped_mechanism, shaped_breaks_if
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             params![
                 node.id,
                 node.title,
+                node.relational_signature.as_deref().unwrap_or(""),
                 node.content,
+                node.contrast_failed_why.as_deref().unwrap_or(""),
                 node.shaped_mechanism.as_deref().unwrap_or(""),
                 node.shaped_breaks_if.as_deref().unwrap_or(""),
             ],
@@ -129,30 +138,16 @@ impl<'a> MemoryStore<'a> {
     }
 
     pub fn get_node(&self, id: &str) -> CoreResult<Option<MemoryNode>> {
+        let sql = format!("SELECT {NODE_COLUMNS} FROM memory_nodes WHERE id = ?1");
         self.conn
-            .query_row(
-                "SELECT id, workspace_id, conversation_id, tier, register, retrieval_state,
-                        source_origin, title, content, salience, valence, script_match,
-                        weight, pinned, woven_state, awaiting_condition,
-                        shaped_mechanism, shaped_breaks_if, shaped_tax,
-                        anchor_path, git_hash, first_observed_at, last_validated_at
-                 FROM memory_nodes WHERE id = ?1",
-                params![id],
-                row_to_node,
-            )
+            .query_row(&sql, params![id], row_to_node)
             .optional()
             .map_err(Into::into)
     }
 
     pub fn list_nodes(&self) -> CoreResult<Vec<MemoryNode>> {
-        let mut stmt = self.conn.prepare(
-            "SELECT id, workspace_id, conversation_id, tier, register, retrieval_state,
-                    source_origin, title, content, salience, valence, script_match,
-                    weight, pinned, woven_state, awaiting_condition,
-                    shaped_mechanism, shaped_breaks_if, shaped_tax,
-                    anchor_path, git_hash, first_observed_at, last_validated_at
-             FROM memory_nodes",
-        )?;
+        let sql = format!("SELECT {NODE_COLUMNS} FROM memory_nodes");
+        let mut stmt = self.conn.prepare(&sql)?;
         let rows = stmt.query_map([], row_to_node)?;
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }

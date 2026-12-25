@@ -133,6 +133,11 @@ fn index_markdown_file(
     for (title, body) in split_h2_sections(&raw) {
         let pinned = parse_pinned(&body);
         let weight = parse_weight(&body);
+        let relational_signature = parse_field(&body, "**Relational signature**:");
+        let contrast_attempted = parse_field(&body, "**Contrast attempted**:");
+        let contrast_failed_why = parse_field(&body, "**Contrast failed why**:");
+        let contrast_resolved_with = parse_field(&body, "**Contrast resolved with**:");
+        let mapping_note = parse_field(&body, "**Mapping note**:");
         let is_draft = title.contains("DRAFT");
         let tier = if is_draft { MemoryTier::Draft } else { spec.tier };
         let state = if pinned { RetrievalState::Permastore } else { spec.default_state };
@@ -157,6 +162,11 @@ fn index_markdown_file(
             shaped_mechanism: None,
             shaped_breaks_if: None,
             shaped_tax: None,
+            relational_signature,
+            contrast_attempted,
+            contrast_failed_why,
+            contrast_resolved_with,
+            mapping_note,
             anchor_path: Some(spec.anchor.to_string()),
             git_hash: None,
             first_observed_at: now.to_string(),
@@ -206,6 +216,16 @@ fn parse_weight(body: &str) -> f64 {
     let rest = body[idx + "**weight**:".len()..].trim_start();
     let num: String = rest.chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
     num.parse::<f64>().unwrap_or(0.0)
+}
+
+fn parse_field(body: &str, label: &str) -> Option<String> {
+    let line = body.lines().find_map(|l| l.trim_start().strip_prefix(label))?;
+    let val = line.trim().trim_matches('`').trim();
+    if val.is_empty() {
+        None
+    } else {
+        Some(val.to_string())
+    }
 }
 
 fn deterministic_id(anchor: &str, title: &str) -> String {

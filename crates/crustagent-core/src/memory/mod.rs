@@ -64,6 +64,11 @@ mod tests {
                 shaped_mechanism: Some("Prevents backpressure deadlock.".into()),
                 shaped_breaks_if: Some("Unbounded channel.".into()),
                 shaped_tax: Some("Two concurrent futures.".into()),
+                relational_signature: Some("bounded-channel-drain-deadlock".into()),
+                contrast_attempted: Some("Bump timeout from 60s to 180s".into()),
+                contrast_failed_why: Some("Producer blocks forever on full channel buffer".into()),
+                contrast_resolved_with: Some("Drain rx concurrently with tokio::join!".into()),
+                mapping_note: Some("dreamer stream -> classifier stream".into()),
                 anchor_path: Some("long-term/patterns.md".into()),
                 git_hash: None,
                 first_observed_at: "2026-12-21T00:00:00Z".into(),
@@ -141,6 +146,66 @@ mod tests {
             assert!(hits[0].pinned);
             assert_eq!(hits[0].retrieval_state, "permastore");
             assert!((hits[0].weight - 11.0).abs() < f64::EPSILON);
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn migration_009_relational_signature_and_contrast_fts() {
+        let db = BrainDb::open_in_memory().unwrap();
+        db.with_conn(|conn| {
+            let store = MemoryStore::new(conn);
+            let node = MemoryNode {
+                id: "node-contrast".into(),
+                workspace_id: None,
+                conversation_id: None,
+                tier: MemoryTier::Ltm,
+                register: MemoryRegister::Learning,
+                retrieval_state: RetrievalState::Hot,
+                source_origin: SourceOrigin::AgentSelf,
+                title: "Async IPC Command".into(),
+                content: "Declare Tokio-spawning Tauri commands async.".into(),
+                salience: 3,
+                valence: MemoryValence::Negative,
+                script_match: Some("novel".into()),
+                weight: 2.0,
+                pinned: false,
+                woven_state: None,
+                awaiting_condition: None,
+                shaped_mechanism: Some("Runs inside Tauri Tokio reactor.".into()),
+                shaped_breaks_if: Some("No async runtime work inside command.".into()),
+                shaped_tax: Some("Async fn signature.".into()),
+                relational_signature: Some("sync-ipc-outside-tokio-reactor".into()),
+                contrast_attempted: Some("Add WebKitGTK fitAddon guard".into()),
+                contrast_failed_why: Some("Panics with missing reactor context on tokio spawn".into()),
+                contrast_resolved_with: Some("Flip pub fn pty_spawn to pub async fn pty_spawn".into()),
+                mapping_note: Some("run_corpus_dream -> pty_spawn".into()),
+                anchor_path: Some("decisionsMade.md".into()),
+                git_hash: Some("240a2a4".into()),
+                first_observed_at: "2026-12-23T00:00:00Z".into(),
+                last_validated_at: "2026-12-23T00:00:00Z".into(),
+            };
+            store.upsert_node(&node)?;
+
+            let loaded = store.get_node("node-contrast")?.expect("node must round-trip");
+            assert_eq!(loaded.relational_signature.as_deref(), Some("sync-ipc-outside-tokio-reactor"));
+            assert_eq!(loaded.contrast_attempted.as_deref(), Some("Add WebKitGTK fitAddon guard"));
+            assert_eq!(loaded.contrast_resolved_with.as_deref(), Some("Flip pub fn pty_spawn to pub async fn pty_spawn"));
+            assert_eq!(loaded.mapping_note.as_deref(), Some("run_corpus_dream -> pty_spawn"));
+
+            // Search strictly by relational_signature and contrast_failed_why.
+            // FTS5 unicode61 treats `-` and `_` identically as token separators.
+            let by_sig = store.search_fts("sync_ipc_outside_tokio_reactor", 5)?;
+            assert_eq!(by_sig.len(), 1);
+            assert_eq!(by_sig[0].id, "node-contrast");
+            let by_sig_tok = store.search_fts("reactor", 5)?;
+            assert_eq!(by_sig_tok.len(), 1);
+            assert_eq!(by_sig_tok[0].id, "node-contrast");
+
+            let by_contrast = store.search_fts("Panics", 5)?;
+            assert_eq!(by_contrast.len(), 1);
+            assert_eq!(by_contrast[0].id, "node-contrast");
             Ok(())
         })
         .unwrap();
