@@ -2,12 +2,11 @@ import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Brain, Search, Sparkles, X } from 'lucide-react';
 import type { BrainEntryRecord, BrainTier } from '../../../lib/types';
-import { CollapsibleSection } from '../CollapsibleSection';
 import { DreamTabView } from '../DreamTabView';
 import { BrainEntryCard } from './BrainEntryCard';
 import { REGION_VIBES } from './brainVibes';
 import type { BrainRegion, StoryChapter } from './memoryDotLayout';
-import { StoryChapterCards } from './StoryChapterCards';
+import { MemoryRiver } from './MemoryRiver';
 
 interface DreamCloudDrawerProps {
   region: BrainRegion;
@@ -15,6 +14,7 @@ interface DreamCloudDrawerProps {
   activeWsId: string;
   activeConvId: string | null;
   sessionStoryMd: string | null;
+  projectStoryMd: string;
   chapters: StoryChapter[];
   storyEntries: BrainEntryRecord[];
   promotedEntries: BrainEntryRecord[];
@@ -30,6 +30,7 @@ export function DreamCloudDrawer({
   focusedId,
   activeConvId,
   sessionStoryMd,
+  projectStoryMd,
   chapters,
   storyEntries,
   promotedEntries,
@@ -39,7 +40,6 @@ export function DreamCloudDrawer({
   onPromote,
   onForget,
 }: DreamCloudDrawerProps) {
-  const [entriesOpen, setEntriesOpen] = useState(true);
   const [confirmForgetId, setConfirmForgetId] = useState<string | null>(null);
   const [query, setQuery] = useState('');
 
@@ -55,22 +55,7 @@ export function DreamCloudDrawer({
     setQuery('');
   }, [region]);
 
-  useEffect(() => {
-    if (focusedId && storyEntries.some((entry) => entry.id === focusedId)) {
-      setEntriesOpen(true);
-    }
-  }, [focusedId, storyEntries]);
-
   const normalizedQuery = query.trim().toLowerCase();
-
-  const filteredChapters = useMemo(() => {
-    if (!normalizedQuery) return chapters;
-    return chapters.filter(
-      (ch) =>
-        ch.title.toLowerCase().includes(normalizedQuery) ||
-        ch.body.toLowerCase().includes(normalizedQuery),
-    );
-  }, [chapters, normalizedQuery]);
 
   const filteredStoryEntries = useMemo(() => {
     if (!normalizedQuery) return storyEntries;
@@ -197,7 +182,11 @@ export function DreamCloudDrawer({
         )}
 
         {/* Airy scrollable content */}
-        <div className="relative min-h-0 flex-1 overflow-y-auto px-6 py-5">
+        <div
+          className={`relative min-h-0 flex-1 px-6 py-5 ${
+            region === 'hippocampus' ? 'flex flex-col overflow-hidden' : 'overflow-y-auto'
+          }`}
+        >
           {region === 'dream' && (
             <div className="mx-auto max-w-2xl">
               <DreamTabView />
@@ -205,32 +194,16 @@ export function DreamCloudDrawer({
           )}
 
           {region === 'hippocampus' && (
-            <div className="mx-auto max-w-2xl space-y-5">
-              <StoryChapterCards
-                activeConvId={activeConvId}
-                sessionStoryMd={sessionStoryMd}
-                chapters={filteredChapters}
-                highlightedId={focusedId}
-              />
-              <CollapsibleSection
-                title="Project Entries"
-                count={filteredStoryEntries.length}
-                open={entriesOpen}
-                onToggle={() => setEntriesOpen((o) => !o)}
-              >
-                {filteredStoryEntries.length === 0 ? (
-                  <div className="rounded-2xl border border-dashed border-violet-300/20 p-5 text-center text-xs text-slate-400">
-                    {normalizedQuery
-                      ? 'No memory entries match that filter.'
-                      : 'No workspace trail entries yet. Promote durable notes to Long-Term or prune noise.'}
-                  </div>
-                ) : (
-                  <div className="space-y-3">
-                    {filteredStoryEntries.map((entry) => renderEntryCard(entry, 'story'))}
-                  </div>
-                )}
-              </CollapsibleSection>
-            </div>
+            <MemoryRiver
+              activeConvId={activeConvId}
+              sessionStoryMd={sessionStoryMd}
+              projectStoryMd={projectStoryMd}
+              sessionChapters={chapters}
+              storyEntries={filteredStoryEntries}
+              query={query}
+              highlightedId={focusedId}
+              renderEntryCard={(entry) => renderEntryCard(entry, 'story')}
+            />
           )}
 
           {region === 'cortex' &&

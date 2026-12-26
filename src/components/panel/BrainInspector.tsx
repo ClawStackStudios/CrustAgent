@@ -115,6 +115,7 @@ export function BrainInspector() {
           activeWsId={activeWsId}
           activeConvId={activeConvId}
           sessionStoryMd={sessionStoryMd}
+          projectStoryMd={brain?.story_markdown ?? ''}
           chapters={chapters}
           storyEntries={storyEntries}
           promotedEntries={promotedEntries}
