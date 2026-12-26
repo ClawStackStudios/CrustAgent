@@ -129,6 +129,10 @@ export const ipc = {
     invoke<ConversationSummary>('fork_conversation', { conversationId, upToMessageId }),
   archiveConversation: (conversationId: string) =>
     invoke<string>('archive_conversation', { conversationId }),
+  listArchivedWorkspaceConversations: (query?: string) =>
+    invoke<WorkspaceConversationsGroup[]>('list_archived_workspace_conversations', {
+      query: query ?? null,
+    }),
   recallArchivedConversation: (conversationId: string) =>
     invoke<ConversationSummary>('recall_archived_conversation', { conversationId }),
   deleteConversation: (conversationId: string) =>

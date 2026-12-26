@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle, ArrowDown, FolderPlus, KeyRound, Lock, Sparkles, Unlock, X,
+  AlertTriangle, ArchiveRestore, ArrowDown, FolderPlus, KeyRound, Lock, Sparkles, Unlock, X,
 } from 'lucide-react';
 import { formatIpcError, ipc } from '../../lib/ipc';
 import type { SkillSummary } from '../../lib/types';
@@ -8,6 +8,7 @@ import {
   formatArtifactCommentsPrefix,
   useArtifactCommentsStore,
 } from '../../state/useArtifactCommentsStore';
+import { useArchiveStore } from '../../state/useArchiveStore';
 import { useBrainPanelStore } from '../../state/useBrainPanelStore';
 import { useChatStreamStore } from '../../state/useChatStreamStore';
 import { useSettingsStore } from '../../state/useSettingsStore';
@@ -33,6 +34,14 @@ export function CenterPane() {
     workspaces, activeWorkspaceId, activeConversationId,
     setRightPanelOpen, addWorkspaceViaDialog, createNewChat,
   } = useWorkbenchStore();
+  const archivedByWorkspace = useArchiveStore((s) => s.archivedByWorkspace);
+  const restoreArchived = useArchiveStore((s) => s.restoreArchived);
+  const isActiveArchived = Boolean(
+    activeConversationId &&
+      Object.values(archivedByWorkspace).some((list) =>
+        list.some((item) => item.record.id === activeConversationId),
+      ),
+  );
   const { apiKeyStatus, models, settings, error: settingsError, openModal, selectModel, unlockVault } = useSettingsStore();
   const {
     detailsByConv, liveTurnsByConv, pendingGatesByConv, usageByConv, nudgeByConv,
@@ -505,26 +514,42 @@ export function CenterPane() {
         </div>
       )}
 
-      <ComposerDock
-        disabled={composerDisabled}
-        isStreaming={Boolean(liveTurn)}
-        isCompacting={Boolean(compactStage)}
-        models={models}
-        skills={skills}
-        selectedModelId={selectedModelId}
-        usage={usage}
-        compactionThresholdPct={settings.compaction_threshold_pct}
-        reasoningEffort={settings.reasoning_effort ?? 'default'}
-        onChangeReasoningEffort={(effort) => {
-          void useSettingsStore.getState().updateSettings({ reasoning_effort: effort });
-        }}
-        onSelectModel={handleSelectModel}
-        onSend={handleSend}
-        onCancel={() => {
-          if (activeConversationId) void ipc.cancelTurn(activeConversationId);
-        }}
-        onCompact={handleCompact}
-      />
+      {isActiveArchived && activeConversationId ? (
+        <div className="mx-auto w-full max-w-3xl shrink-0 px-4 pb-4 pt-2">
+          <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#262c36] bg-[#131820] px-4 py-3 text-xs text-slate-300">
+            <span>Restore chat to continue conversation</span>
+            <button
+              type="button"
+              onClick={() => void restoreArchived(activeConversationId)}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-sky-500/20 px-3.5 py-1.5 text-xs font-medium text-sky-200 transition hover:bg-sky-500/30"
+            >
+              <ArchiveRestore className="h-3.5 w-3.5" />
+              <span>Restore</span>
+            </button>
+          </div>
+        </div>
+      ) : (
+        <ComposerDock
+          disabled={composerDisabled}
+          isStreaming={Boolean(liveTurn)}
+          isCompacting={Boolean(compactStage)}
+          models={models}
+          skills={skills}
+          selectedModelId={selectedModelId}
+          usage={usage}
+          compactionThresholdPct={settings.compaction_threshold_pct}
+          reasoningEffort={settings.reasoning_effort ?? 'default'}
+          onChangeReasoningEffort={(effort) => {
+            void useSettingsStore.getState().updateSettings({ reasoning_effort: effort });
+          }}
+          onSelectModel={handleSelectModel}
+          onSend={handleSend}
+          onCancel={() => {
+            if (activeConversationId) void ipc.cancelTurn(activeConversationId);
+          }}
+          onCompact={handleCompact}
+        />
+      )}
     </main>
   );
 }

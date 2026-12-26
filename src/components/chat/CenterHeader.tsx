@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Archive,
+  ArchiveRestore,
   BookOpen,
+  Copy,
+  Hash,
   Minimize2,
   MoreVertical,
   PanelLeft,
@@ -10,9 +13,9 @@ import {
   SlidersHorizontal,
   Trash2,
 } from 'lucide-react';
+import { useArchiveStore } from '../../state/useArchiveStore';
 import { useBrainPanelStore } from '../../state/useBrainPanelStore';
 import { useWorkbenchStore } from '../../state/useWorkbenchStore';
-import { ArchivedIdModal } from '../sidebar/ArchiveModals';
 
 interface CenterHeaderProps {
   projectName: string | null;
@@ -34,13 +37,18 @@ export function CenterHeader({
     setRightPanelOpen,
     setProjectSettingsOpen,
     renameConversation,
-    archiveConversation,
     deleteConversation,
   } = useWorkbenchStore();
+  const { archivedByWorkspace, archiveWithUndo, restoreArchived } = useArchiveStore();
+  const isArchived = Boolean(
+    conversationId &&
+      Object.values(archivedByWorkspace).some((list) =>
+        list.some((item) => item.record.id === conversationId),
+      ),
+  );
   const setRightTab = useBrainPanelStore((s) => s.setActiveTab);
 
   const [menuOpen, setMenuOpen] = useState(false);
-  const [archivedModalId, setArchivedModalId] = useState<string | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -133,6 +141,28 @@ export function CenterHeader({
                     type="button"
                     onClick={() => {
                       setMenuOpen(false);
+                      if (conversationTitle) void navigator.clipboard.writeText(conversationTitle);
+                    }}
+                    className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-slate-200 hover:bg-[#212835]"
+                  >
+                    <Copy className="h-3.5 w-3.5 text-slate-400" />
+                    Copy Conversation Name
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      if (conversationId) void navigator.clipboard.writeText(conversationId);
+                    }}
+                    className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-slate-200 hover:bg-[#212835]"
+                  >
+                    <Hash className="h-3.5 w-3.5 text-slate-400" />
+                    Copy Conversation ID
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
                       onCompact();
                     }}
                     className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-slate-200 hover:bg-[#212835]"
@@ -157,19 +187,31 @@ export function CenterHeader({
               )}
               {conversationId && (
                 <>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      void archiveConversation(conversationId).then((id) => {
-                        if (id) setArchivedModalId(id);
-                      });
-                    }}
-                    className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-slate-200 hover:bg-[#212835]"
-                  >
-                    <Archive className="h-3.5 w-3.5 text-sky-400" />
-                    Archive Conversation
-                  </button>
+                  {isArchived ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        void restoreArchived(conversationId);
+                      }}
+                      className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-sky-200 hover:bg-sky-500/10"
+                    >
+                      <ArchiveRestore className="h-3.5 w-3.5 text-sky-400" />
+                      Restore Conversation
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        void archiveWithUndo(conversationId, conversationTitle ?? 'Chat');
+                      }}
+                      className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-slate-200 hover:bg-[#212835]"
+                    >
+                      <Archive className="h-3.5 w-3.5 text-sky-400" />
+                      Archive Conversation
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -187,9 +229,6 @@ export function CenterHeader({
           )}
         </div>
       </div>
-      {archivedModalId && (
-        <ArchivedIdModal conversationId={archivedModalId} onClose={() => setArchivedModalId(null)} />
-      )}
     </header>
   );
 }
