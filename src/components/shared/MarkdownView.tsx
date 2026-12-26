@@ -1,8 +1,9 @@
-import { memo, useState } from 'react';
+import { memo, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeHighlight from 'rehype-highlight';
 import { Check, Copy } from 'lucide-react';
+import { CodeBlock, extractNodeText } from './CodeBlock';
 import { MermaidBlock } from './MermaidBlock';
 
 interface MarkdownViewProps {
@@ -24,25 +25,58 @@ function safeUrlTransform(url: string): string {
   return '';
 }
 
-function CopyablePre({ children, rawText }: { children: React.ReactNode; rawText: string }) {
+function quoteTsvCell(raw: string): string {
+  const normalized = raw.replace(/\r?\n/g, '\n').trim();
+  if (/[\t\r\n"]/.test(normalized)) {
+    return `"${normalized.replace(/"/g, '""')}"`;
+  }
+  return normalized;
+}
+
+function CopyableTable({ children }: { children: React.ReactNode }) {
+  const tableRef = useRef<HTMLTableElement | null>(null);
   const [copied, setCopied] = useState(false);
+
+  const handleCopyTsv = () => {
+    const table = tableRef.current;
+    if (!table) return;
+    const lines = Array.from(table.querySelectorAll('tr')).map((row) =>
+      Array.from(row.querySelectorAll('th, td'))
+        .map((cell) => quoteTsvCell((cell as HTMLElement).innerText ?? cell.textContent ?? ''))
+        .join('\t'),
+    );
+    void navigator.clipboard.writeText(lines.join('\n')).then(() => {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    });
+  };
+
   return (
-    <div className="group relative my-2.5 overflow-hidden rounded-lg border border-[#262c36] bg-[#0d1117]">
+    <div className="group relative my-2.5 overflow-hidden rounded-2xl border border-[#262c36]">
       <button
         type="button"
-        onClick={() => {
-          void navigator.clipboard.writeText(rawText);
-          setCopied(true);
-          window.setTimeout(() => setCopied(false), 1500);
-        }}
-        className="absolute right-2 top-2 rounded border border-[#262c36] bg-[#161b22] p-1 text-slate-400 opacity-0 transition hover:text-slate-100 group-hover:opacity-100"
-        title="Copy code"
+        onClick={handleCopyTsv}
+        title={copied ? 'Copied TSV' : 'Copy table as TSV'}
+        aria-label={copied ? 'Copied TSV' : 'Copy table as TSV'}
+        className="absolute right-2 top-1.5 z-10 inline-flex items-center gap-1 rounded-full border border-[#262c36] bg-[#161b22]/95 px-2 py-0.5 text-[10px] font-medium text-slate-300 opacity-0 transition hover:text-white group-hover:opacity-100 focus:opacity-100"
       >
-        {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+        {copied ? (
+          <>
+            <Check className="h-2.5 w-2.5 text-emerald-400" />
+            <span className="text-emerald-300">Copied</span>
+          </>
+        ) : (
+          <>
+            <Copy className="h-2.5 w-2.5" />
+            <span>TSV</span>
+          </>
+        )}
       </button>
-      <pre className="overflow-x-auto p-3 font-mono text-xs leading-relaxed text-slate-200">
-        {children}
-      </pre>
+      <div className="overflow-x-auto">
+        <table ref={tableRef} className="w-full border-collapse text-left text-xs">
+          {children}
+        </table>
+      </div>
     </div>
   );
 }
@@ -74,15 +108,11 @@ export const MarkdownView = memo(function MarkdownView({
           ul: ({ children }) => <ul className="list-disc space-y-1 pl-5">{children}</ul>,
           ol: ({ children }) => <ol className="list-decimal space-y-1 pl-5">{children}</ol>,
           blockquote: ({ children }) => (
-            <blockquote className="border-l-2 border-sky-400/50 pl-3 text-slate-400 italic">
+            <blockquote className="border-l-2 border-sky-400/50 pl-3 italic text-slate-400">
               {children}
             </blockquote>
           ),
-          table: ({ children }) => (
-            <div className="my-2 overflow-x-auto rounded-lg border border-[#262c36]">
-              <table className="w-full border-collapse text-left text-xs">{children}</table>
-            </div>
-          ),
+          table: ({ children }) => <CopyableTable>{children}</CopyableTable>,
           th: ({ children }) => (
             <th className="border-b border-[#262c36] bg-[#161b22] px-3 py-2 font-semibold text-slate-200">
               {children}
@@ -108,21 +138,21 @@ export const MarkdownView = memo(function MarkdownView({
           code: ({ className: codeClass, children }) => {
             const match = /language-([\w-]+)/.exec(codeClass ?? '');
             const lang = match?.[1]?.toLowerCase();
-            const text = String(children).replace(/\n$/, '');
+            const text = extractNodeText(children).replace(/\n$/, '');
             if (lang === 'mermaid') {
               return <MermaidBlock code={text} isStreaming={isStreaming} />;
             }
             if (!codeClass && !text.includes('\n')) {
               return (
-                <code className="rounded bg-[#161b22] px-1.5 py-0.5 font-mono text-[12px] text-sky-300">
+                <code className="rounded-md bg-[#161b22] px-1.5 py-0.5 font-mono text-[12px] text-sky-300">
                   {children}
                 </code>
               );
             }
             return (
-              <CopyablePre rawText={text}>
+              <CodeBlock language={lang} rawText={text}>
                 <code className={codeClass}>{children}</code>
-              </CopyablePre>
+              </CodeBlock>
             );
           },
           pre: ({ children }) => <>{children}</>,
