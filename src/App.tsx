@@ -158,7 +158,7 @@ export function App() {
     <>
       {panelSide === 'right' && !panelExpanded && panelGutter}
       <div
-        style={{ width: panelExpanded ? 'min(68vw, 920px)' : rightWidth }}
+        style={{ width: panelExpanded ? 'min(80vw, 920px)' : `min(${rightWidth}px, 80vw)` }}
         className="h-full shrink-0"
       >
         <RightPanel />

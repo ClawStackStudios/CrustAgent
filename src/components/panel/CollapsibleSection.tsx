@@ -22,13 +22,13 @@ export function CollapsibleSection({
 }: CollapsibleSectionProps) {
   return (
     <section className="mb-2.5 overflow-hidden rounded-xl border border-[#242c3a] bg-[#151c28]/80 shadow-[0_1px_2px_rgba(0,0,0,0.2)] last:mb-0">
-      <div className="flex items-center justify-between gap-2 bg-[#18202e]/60 px-3 py-2">
+      <div className="group flex items-center justify-between gap-2 bg-[#18202e]/60 px-3 py-2">
         <div className="flex min-w-0 items-center gap-1.5">
           <button
             type="button"
             onClick={onToggle}
             aria-expanded={open}
-            className="inline-flex min-w-0 items-center gap-1.5 text-left text-[12px] font-medium tracking-[0.01em] text-slate-200 transition hover:text-white"
+            className="inline-flex min-w-0 items-baseline gap-1.5 text-left text-[12px] font-medium tracking-[0.01em] text-slate-200 transition hover:text-white"
           >
             <span className="truncate">{title}</span>
             {typeof count === 'number' && (
@@ -37,9 +37,9 @@ export function CollapsibleSection({
               </span>
             )}
             {open ? (
-              <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+              <ChevronDown className="h-3.5 w-3.5 shrink-0 self-center text-slate-400 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100" />
             ) : (
-              <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+              <ChevronRight className="h-3.5 w-3.5 shrink-0 self-center text-slate-400 opacity-100" />
             )}
           </button>
           {headerExtra}
