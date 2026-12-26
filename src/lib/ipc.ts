@@ -125,6 +125,8 @@ export const ipc = {
     }),
   renameConversation: (conversationId: string, title: string) =>
     invoke<ConversationRecord>('rename_conversation', { conversationId, title }),
+  forkConversation: (conversationId: string, upToMessageId: string) =>
+    invoke<ConversationSummary>('fork_conversation', { conversationId, upToMessageId }),
   deleteConversation: (conversationId: string) =>
     invoke<void>('delete_conversation', { conversationId }),
   getConversationDetail: (conversationId: string) =>

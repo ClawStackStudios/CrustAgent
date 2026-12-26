@@ -361,6 +361,53 @@ pub fn rename_conversation(
 }
 
 #[tauri::command]
+pub fn fork_conversation(
+    state: State<'_, AppState>,
+    conversation_id: String,
+    up_to_message_id: String,
+) -> IpcResult<ConversationSummary> {
+    let record = state
+        .db
+        .fork_conversation(&conversation_id, &up_to_message_id)
+        .map_err(|e| map_err(e, &state.redactor))?;
+    if let Ok(ws) = state.db.get_workspace(&record.workspace_id) {
+        let _ = crustagent_core::brain::session_story::ensure_session_story_initialized(
+            &state.paths,
+            &record.id,
+            &ws.name,
+            &record.created_at,
+        );
+        let user_name = crustagent_core::brain::history::resolve_effective_user_profile(
+            &state.paths,
+            &record.id,
+        )
+        .map(|p| p.user_name);
+        let _ = crustagent_core::brain::history::upsert_history_entry(
+            &state.paths,
+            &crustagent_core::brain::history::HistoryEntry {
+                id: record.id.clone(),
+                user_name,
+                workspace: ws.root_path,
+                workspace_id: ws.id,
+                title: record.title.clone(),
+                started_at: record.created_at.clone(),
+                last_active_at: record.updated_at.clone(),
+                story_path: state
+                    .paths
+                    .conversation_story_path(&record.id)
+                    .display()
+                    .to_string(),
+            },
+        );
+    }
+    Ok(ConversationSummary {
+        record,
+        has_active_turn: false,
+        pending_gate_count: 0,
+    })
+}
+
+#[tauri::command]
 pub fn delete_conversation(state: State<'_, AppState>, conversation_id: String) -> IpcResult<()> {
     state.loop_engine.cancel_turn(&conversation_id);
     state

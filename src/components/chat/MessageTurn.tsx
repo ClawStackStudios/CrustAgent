@@ -1,7 +1,8 @@
 import { memo, useMemo, useState } from 'react';
-import { Check, Copy } from 'lucide-react';
+import { Check, Copy, GitFork, Loader2 } from 'lucide-react';
 import type { MessageRecord, ToolRunRecord } from '../../lib/types';
 import type { StepItem } from '../../state/useStepsStore';
+import { useWorkbenchStore } from '../../state/useWorkbenchStore';
 import { MarkdownView } from '../shared/MarkdownView';
 import { FilesChangedPill } from './FilesChangedPill';
 import { StepChecklistCard } from './StepChecklistCard';
@@ -55,6 +56,8 @@ export const MessageTurn = memo(function MessageTurn({
   onReview,
 }: MessageTurnProps) {
   const [copied, setCopied] = useState(false);
+  const [forking, setForking] = useState(false);
+  const forkConversation = useWorkbenchStore((s) => s.forkConversation);
 
   const activityTools = useMemo<ActivityToolItem[]>(
     () =>
@@ -80,6 +83,12 @@ export const MessageTurn = memo(function MessageTurn({
     });
   };
 
+  const handleFork = () => {
+    if (forking) return;
+    setForking(true);
+    void forkConversation(message.conversation_id, message.id).finally(() => setForking(false));
+  };
+
   const relTime = formatRelativeTime(message.created_at);
 
   if (message.role === 'user') {
@@ -101,6 +110,20 @@ export const MessageTurn = memo(function MessageTurn({
               <Check className="h-3.5 w-3.5 text-emerald-400" />
             ) : (
               <Copy className="h-3.5 w-3.5" />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={handleFork}
+            disabled={forking}
+            title="Fork conversation from here"
+            aria-label="Fork conversation from here"
+            className="rounded-full p-1.5 transition hover:bg-[#161b22] hover:text-slate-200 disabled:opacity-50"
+          >
+            {forking ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-400" />
+            ) : (
+              <GitFork className="h-3.5 w-3.5" />
             )}
           </button>
         </div>
@@ -140,6 +163,20 @@ export const MessageTurn = memo(function MessageTurn({
               <Check className="h-3.5 w-3.5 text-emerald-400" />
             ) : (
               <Copy className="h-3.5 w-3.5" />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={handleFork}
+            disabled={forking}
+            title="Fork conversation from here"
+            aria-label="Fork conversation from here"
+            className="rounded-full p-1.5 transition hover:bg-[#161b22] hover:text-slate-200 disabled:opacity-50"
+          >
+            {forking ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-400" />
+            ) : (
+              <GitFork className="h-3.5 w-3.5" />
             )}
           </button>
           {relTime && <span className="text-[11px]">{relTime}</span>}
