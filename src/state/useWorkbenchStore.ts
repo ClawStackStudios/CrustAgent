@@ -31,6 +31,8 @@ interface WorkbenchState {
   selectConversation: (conversationId: string | null) => void;
   renameConversation: (conversationId: string, title: string) => Promise<void>;
   forkConversation: (conversationId: string, upToMessageId: string) => Promise<string | null>;
+  archiveConversation: (conversationId: string) => Promise<string | null>;
+  recallArchivedConversation: (conversationId: string) => Promise<string>;
   deleteConversation: (conversationId: string) => Promise<void>;
   setSearchQuery: (q: string) => void;
   toggleLeftSidebar: () => void;
@@ -225,6 +227,39 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       set({ error: formatIpcError(e) });
       return null;
     }
+  },
+
+  archiveConversation: async (conversationId) => {
+    try {
+      const archivedId = await ipc.archiveConversation(conversationId);
+      await get().refreshAllWorkspaceConversations();
+      if (get().activeConversationId === conversationId) {
+        set({ activeConversationId: null });
+      }
+      return archivedId;
+    } catch (e) {
+      set({ error: formatIpcError(e) });
+      return null;
+    }
+  },
+
+  recallArchivedConversation: async (conversationId) => {
+    const restored = await ipc.recallArchivedConversation(conversationId.trim());
+    const wsId = restored.record.workspace_id;
+    set((s) => {
+      const prevList = s.conversationsByWorkspace[wsId] ?? [];
+      const deduped = prevList.filter((c) => c.record.id !== restored.record.id);
+      const nextList = [restored, ...deduped];
+      return {
+        activeWorkspaceId: wsId,
+        conversations: nextList,
+        conversationsByWorkspace: { ...s.conversationsByWorkspace, [wsId]: nextList },
+        collapsedWorkspaces: { ...s.collapsedWorkspaces, [wsId]: false },
+        activeConversationId: restored.record.id,
+        error: null,
+      };
+    });
+    return restored.record.id;
   },
 
   deleteConversation: async (conversationId) => {

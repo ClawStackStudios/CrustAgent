@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  Archive,
   BookOpen,
   Minimize2,
   MoreVertical,
@@ -11,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useBrainPanelStore } from '../../state/useBrainPanelStore';
 import { useWorkbenchStore } from '../../state/useWorkbenchStore';
+import { ArchivedIdModal } from '../sidebar/ArchiveModals';
 
 interface CenterHeaderProps {
   projectName: string | null;
@@ -32,11 +34,13 @@ export function CenterHeader({
     setRightPanelOpen,
     setProjectSettingsOpen,
     renameConversation,
+    archiveConversation,
     deleteConversation,
   } = useWorkbenchStore();
   const setRightTab = useBrainPanelStore((s) => s.setActiveTab);
 
   const [menuOpen, setMenuOpen] = useState(false);
+  const [archivedModalId, setArchivedModalId] = useState<string | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -152,22 +156,40 @@ export function CenterHeader({
                 </button>
               )}
               {conversationId && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    void deleteConversation(conversationId);
-                  }}
-                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-red-300 hover:bg-red-500/10"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  Delete Conversation
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      void archiveConversation(conversationId).then((id) => {
+                        if (id) setArchivedModalId(id);
+                      });
+                    }}
+                    className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-slate-200 hover:bg-[#212835]"
+                  >
+                    <Archive className="h-3.5 w-3.5 text-sky-400" />
+                    Archive Conversation
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      void deleteConversation(conversationId);
+                    }}
+                    className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-red-300 hover:bg-red-500/10"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Delete Permanently
+                  </button>
+                </>
               )}
             </div>
           )}
         </div>
       </div>
+      {archivedModalId && (
+        <ArchivedIdModal conversationId={archivedModalId} onClose={() => setArchivedModalId(null)} />
+      )}
     </header>
   );
 }

@@ -58,6 +58,8 @@ pub fn run() {
             workspace_cmds::create_conversation,
             workspace_cmds::rename_conversation,
             workspace_cmds::fork_conversation,
+            workspace_cmds::archive_conversation,
+            workspace_cmds::recall_archived_conversation,
             workspace_cmds::delete_conversation,
             workspace_cmds::get_conversation_detail,
             workspace_cmds::get_workspace_git_diff,

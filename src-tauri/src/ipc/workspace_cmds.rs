@@ -408,6 +408,31 @@ pub fn fork_conversation(
 }
 
 #[tauri::command]
+pub fn archive_conversation(
+    state: State<'_, AppState>,
+    conversation_id: String,
+) -> IpcResult<String> {
+    state.loop_engine.cancel_turn(&conversation_id);
+    state
+        .db
+        .archive_conversation(&conversation_id)
+        .map_err(|e| map_err(e, &state.redactor))?;
+    Ok(conversation_id)
+}
+
+#[tauri::command]
+pub fn recall_archived_conversation(
+    state: State<'_, AppState>,
+    conversation_id: String,
+) -> IpcResult<ConversationSummary> {
+    let record = state
+        .db
+        .recall_archived_conversation(&conversation_id)
+        .map_err(|e| map_err(e, &state.redactor))?;
+    Ok(summarize_conversation(&state, record))
+}
+
+#[tauri::command]
 pub fn delete_conversation(state: State<'_, AppState>, conversation_id: String) -> IpcResult<()> {
     state.loop_engine.cancel_turn(&conversation_id);
     state

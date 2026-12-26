@@ -8,6 +8,7 @@ pub mod plugins;
 pub mod repo;
 pub mod repo_brain;
 pub mod repo_chat;
+pub mod repo_chat_archive;
 pub mod repo_chat_fork;
 pub mod session_story;
 pub mod story;

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  ArchiveRestore,
   ChevronDown,
   ChevronRight,
   ChevronsDownUp,
@@ -10,9 +11,10 @@ import {
   MessageSquarePlus,
   Search,
   Settings2,
-  Trash2,
   X,
 } from 'lucide-react';
+import { ArchivedIdModal, RecallByIdModal } from './ArchiveModals';
+import { ProjectTreeChatRow } from './ProjectTreeChatRow';
 import { useChatStreamStore } from '../../state/useChatStreamStore';
 import { useSettingsStore } from '../../state/useSettingsStore';
 import { useWorkbenchStore } from '../../state/useWorkbenchStore';
@@ -50,6 +52,7 @@ export function ProjectTree({ filterOpen: externalFilterOpen, onToggleFilter }: 
     setAllWorkspacesCollapsed,
     selectProjectConversation,
     createNewChat,
+    archiveConversation,
     deleteConversation,
     setSearchQuery,
     setProjectSettingsOpen,
@@ -58,6 +61,8 @@ export function ProjectTree({ filterOpen: externalFilterOpen, onToggleFilter }: 
   const liveTurns = useChatStreamStore((s) => s.liveTurnsByConv);
   const pendingGates = useChatStreamStore((s) => s.pendingGatesByConv);
   const [localFilterOpen, setLocalFilterOpen] = useState(false);
+  const [recallOpen, setRecallOpen] = useState(false);
+  const [archivedModalId, setArchivedModalId] = useState<string | null>(null);
 
   const showFilter = externalFilterOpen ?? localFilterOpen;
   const setShowFilter = onToggleFilter ?? setLocalFilterOpen;
@@ -85,6 +90,14 @@ export function ProjectTree({ filterOpen: externalFilterOpen, onToggleFilter }: 
             title="Filter conversations"
           >
             <Search className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setRecallOpen(true)}
+            className="rounded p-1 text-slate-500 transition hover:bg-[#1c2330] hover:text-sky-300"
+            title="Recall archived chat by ID"
+          >
+            <ArchiveRestore className="h-3.5 w-3.5" />
           </button>
           <button
             type="button"
@@ -221,52 +234,21 @@ export function ProjectTree({ filterOpen: externalFilterOpen, onToggleFilter }: 
                         const relTime = formatRelativeTime(item.record.updated_at);
 
                         return (
-                          <div
+                          <ProjectTreeChatRow
                             key={cid}
-                            onClick={() => selectProjectConversation(ws.id, cid)}
-                            className={`group/chat flex cursor-pointer items-center justify-between rounded-md px-2 py-1.5 text-xs transition ${
-                              active
-                                ? 'bg-[#212835] text-slate-100'
-                                : 'text-slate-400 hover:bg-[#191f2a] hover:text-slate-200'
-                            }`}
-                          >
-                            <div className="flex min-w-0 items-center gap-1.5">
-                              {gateCount > 0 ? (
-                                <span
-                                  className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-amber-400"
-                                  title="Waiting for permission gate"
-                                />
-                              ) : isStreaming ? (
-                                <span
-                                  className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-sky-400"
-                                  title="Turn active"
-                                />
-                              ) : item.record.goal_status === 'active' ? (
-                                <span
-                                  className="h-2 w-2 shrink-0 rounded-full bg-emerald-400"
-                                  title="Active goal"
-                                />
-                              ) : null}
-                              <span className="truncate">{item.record.title}</span>
-                            </div>
-
-                            <div className="ml-1.5 flex shrink-0 items-center">
-                              <span className="text-[10px] text-slate-500 group-hover/chat:hidden">
-                                {relTime}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  void deleteConversation(cid);
-                                }}
-                                className="hidden rounded p-0.5 text-slate-500 hover:bg-red-500/15 hover:text-red-300 group-hover/chat:block"
-                                title="Delete chat"
-                              >
-                                <Trash2 className="h-3 w-3" />
-                              </button>
-                            </div>
-                          </div>
+                            item={item}
+                            active={active}
+                            isStreaming={isStreaming}
+                            gateCount={gateCount}
+                            relTime={relTime}
+                            onSelect={() => selectProjectConversation(ws.id, cid)}
+                            onArchive={() => {
+                              void archiveConversation(cid).then((id) => {
+                                if (id) setArchivedModalId(id);
+                              });
+                            }}
+                            onDelete={() => void deleteConversation(cid)}
+                          />
                         );
                       })
                     )}
@@ -277,6 +259,10 @@ export function ProjectTree({ filterOpen: externalFilterOpen, onToggleFilter }: 
           })
         )}
       </div>
+      {recallOpen && <RecallByIdModal onClose={() => setRecallOpen(false)} />}
+      {archivedModalId && (
+        <ArchivedIdModal conversationId={archivedModalId} onClose={() => setArchivedModalId(null)} />
+      )}
     </div>
   );
 }

@@ -71,12 +71,12 @@ impl BrainDb {
             let q = query.map(str::trim).filter(|s| !s.is_empty());
             if let Some(pattern) = q {
                 let like = format!("%{pattern}%");
-                let sql = format!("SELECT {CONV_COLS} FROM conversations WHERE workspace_id = ?1 AND title LIKE ?2 ORDER BY updated_at DESC");
+                let sql = format!("SELECT {CONV_COLS} FROM conversations WHERE workspace_id = ?1 AND archived_at IS NULL AND title LIKE ?2 ORDER BY updated_at DESC");
                 let mut stmt = conn.prepare(&sql)?;
                 let rows = stmt.query_map(params![workspace_id, like], map_conversation)?;
                 Ok(rows.collect::<Result<Vec<_>, _>>()?)
             } else {
-                let sql = format!("SELECT {CONV_COLS} FROM conversations WHERE workspace_id = ?1 ORDER BY updated_at DESC");
+                let sql = format!("SELECT {CONV_COLS} FROM conversations WHERE workspace_id = ?1 AND archived_at IS NULL ORDER BY updated_at DESC");
                 let mut stmt = conn.prepare(&sql)?;
                 let rows = stmt.query_map(params![workspace_id], map_conversation)?;
                 Ok(rows.collect::<Result<Vec<_>, _>>()?)
@@ -92,12 +92,12 @@ impl BrainDb {
             let q = query.map(str::trim).filter(|s| !s.is_empty());
             let records: Vec<ConversationRecord> = if let Some(pattern) = q {
                 let like = format!("%{pattern}%");
-                let sql = format!("SELECT {CONV_COLS} FROM conversations WHERE title LIKE ?1 ORDER BY updated_at DESC");
+                let sql = format!("SELECT {CONV_COLS} FROM conversations WHERE archived_at IS NULL AND title LIKE ?1 ORDER BY updated_at DESC");
                 let mut stmt = conn.prepare(&sql)?;
                 let rows = stmt.query_map(params![like], map_conversation)?;
                 rows.collect::<Result<Vec<_>, _>>()?
             } else {
-                let sql = format!("SELECT {CONV_COLS} FROM conversations ORDER BY updated_at DESC");
+                let sql = format!("SELECT {CONV_COLS} FROM conversations WHERE archived_at IS NULL ORDER BY updated_at DESC");
                 let mut stmt = conn.prepare(&sql)?;
                 let rows = stmt.query_map([], map_conversation)?;
                 rows.collect::<Result<Vec<_>, _>>()?
