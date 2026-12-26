@@ -29,6 +29,8 @@ import type {
   WebRuleAction,
   WorkspaceArtifactSummary,
   WorkspaceConversationsGroup,
+  WorkspaceFilePreview,
+  WorkspaceFsEntry,
   WorkspaceGitDiff,
   WorkspaceSettingsPayload,
   WorkspaceSummary,
@@ -127,6 +129,16 @@ export const ipc = {
     invoke<void>('delete_conversation', { conversationId }),
   getConversationDetail: (conversationId: string) =>
     invoke<ConversationDetail>('get_conversation_detail', { conversationId }),
+  listWorkspaceDir: (workspaceId: string, relPath?: string | null) =>
+    invoke<WorkspaceFsEntry[]>('list_workspace_dir', {
+      workspaceId,
+      relPath: relPath ?? null,
+    }),
+  readWorkspaceFile: (workspaceId: string, relPath: string) =>
+    invoke<WorkspaceFilePreview>('read_workspace_file', {
+      workspaceId,
+      relPath,
+    }),
 
   // Chat Loop & Gates
   sendMessage: (conversationId: string, content: string, modelId?: string | null) =>

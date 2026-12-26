@@ -4,6 +4,7 @@ import {
   Brain,
   FileDiff,
   FileText,
+  FolderOpen,
   LayoutList,
   Maximize2,
   Minimize2,
@@ -38,6 +39,14 @@ const MODE_BUTTONS: Array<{
     activePillClass: 'bg-[#1f2838] text-slate-100 ring-1 ring-emerald-400/25',
     activeIconClass: 'text-emerald-300',
     Icon: FileDiff,
+  },
+  {
+    mode: 'files',
+    label: 'Workspace Files',
+    shortLabel: 'Files',
+    activePillClass: 'bg-[#1f2838] text-slate-100 ring-1 ring-cyan-400/25',
+    activeIconClass: 'text-cyan-300',
+    Icon: FolderOpen,
   },
   {
     mode: 'terminal',

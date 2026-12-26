@@ -5,6 +5,7 @@ import { OverviewView } from './OverviewView';
 import { PanelTopBar } from './PanelTopBar';
 import { ReviewView } from './ReviewView';
 import { TerminalView } from './TerminalView';
+import { WorkspaceFilesView } from './WorkspaceFilesView';
 
 export function RightPanel() {
   const mode = useBrainPanelStore((s) => s.mode);
@@ -19,6 +20,7 @@ export function RightPanel() {
           {mode === 'artifact' && <ArtifactViewer />}
           {mode === 'overview' && <OverviewView />}
           {mode === 'review' && <ReviewView />}
+          {mode === 'files' && <WorkspaceFilesView />}
           {mode === 'terminal' && <TerminalView />}
           {mode === 'brain' && <BrainInspector />}
         </div>

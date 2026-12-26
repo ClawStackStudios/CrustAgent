@@ -4,7 +4,7 @@ use tauri::{Manager, RunEvent};
 
 use crustagent_core::security::redactor::Redactor;
 
-use crate::ipc::{automation_cmds, brain_cmds, chat_cmds, dream_cmds, pty_cmds, settings_cmds, workspace_cmds, AppState};
+use crate::ipc::{automation_cmds, brain_cmds, chat_cmds, dream_cmds, fs_cmds, pty_cmds, settings_cmds, workspace_cmds, AppState};
 
 pub fn run() {
     // Install global secret redactor, redacted tracing subscriber, and redacted panic hook FIRST
@@ -60,6 +60,8 @@ pub fn run() {
             workspace_cmds::delete_conversation,
             workspace_cmds::get_conversation_detail,
             workspace_cmds::get_workspace_git_diff,
+            fs_cmds::list_workspace_dir,
+            fs_cmds::read_workspace_file,
             chat_cmds::send_message,
             chat_cmds::cancel_turn,
             chat_cmds::resolve_gate,
