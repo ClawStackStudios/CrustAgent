@@ -54,6 +54,7 @@ pub fn run() {
             workspace_cmds::remove_allowed_external_dir,
             workspace_cmds::delete_permission_rule,
             workspace_cmds::list_all_workspace_conversations,
+            workspace_cmds::list_archived_workspace_conversations,
             workspace_cmds::list_conversations,
             workspace_cmds::create_conversation,
             workspace_cmds::rename_conversation,

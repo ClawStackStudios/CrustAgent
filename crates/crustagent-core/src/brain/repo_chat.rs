@@ -11,7 +11,7 @@ use crate::brain::types::{
 };
 use crate::error::{CoreError, CoreResult};
 
-const CONV_COLS: &str = "id, workspace_id, title, model_id, turn_count, tool_call_count,     last_story_write_tool_count, last_reflect_tool_count, session_mode, session_intent,     goal_status, goal_prompt, goal_continuations, goal_started_at, plan_mode, created_at, updated_at";
+pub(super) const CONV_COLS: &str = "id, workspace_id, title, model_id, turn_count, tool_call_count,     last_story_write_tool_count, last_reflect_tool_count, session_mode, session_intent,     goal_status, goal_prompt, goal_continuations, goal_started_at, plan_mode, created_at, updated_at";
 
 impl BrainDb {
     pub fn create_conversation(
@@ -440,7 +440,7 @@ impl BrainDb {
     }
 }
 
-fn map_conversation(r: &rusqlite::Row<'_>) -> rusqlite::Result<ConversationRecord> {
+pub(super) fn map_conversation(r: &rusqlite::Row<'_>) -> rusqlite::Result<ConversationRecord> {
     let mode_str: String = r.get(8)?;
     let goal_str: String = r.get(10)?;
     let plan_str: String = r.get(14)?;

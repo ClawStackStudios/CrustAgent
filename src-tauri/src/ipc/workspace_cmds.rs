@@ -297,6 +297,28 @@ pub fn list_all_workspace_conversations(
 }
 
 #[tauri::command]
+pub fn list_archived_workspace_conversations(
+    state: State<'_, AppState>,
+    query: Option<String>,
+) -> IpcResult<Vec<WorkspaceConversationsGroup>> {
+    let groups = state
+        .db
+        .list_archived_workspace_conversations(query.as_deref())
+        .map_err(|e| map_err(e, &state.redactor))?;
+    Ok(groups
+        .into_iter()
+        .map(|g| WorkspaceConversationsGroup {
+            workspace_id: g.workspace_id,
+            conversations: g
+                .conversations
+                .into_iter()
+                .map(|r| summarize_conversation(&state, r))
+                .collect(),
+        })
+        .collect())
+}
+
+#[tauri::command]
 pub fn create_conversation(
     state: State<'_, AppState>,
     workspace_id: String,
