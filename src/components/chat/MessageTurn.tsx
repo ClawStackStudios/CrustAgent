@@ -7,6 +7,7 @@ import { FilesChangedPill } from './FilesChangedPill';
 import { StepChecklistCard } from './StepChecklistCard';
 import { ThinkingAccordion } from './ThinkingAccordion';
 import { type ActivityToolItem, TurnActivityAccordion } from './TurnActivityAccordion';
+import { TurnStatusCard } from './TurnStatusCard';
 
 interface MessageTurnProps {
   message: MessageRecord;
@@ -94,7 +95,7 @@ export const MessageTurn = memo(function MessageTurn({
             onClick={handleCopy}
             title={copied ? 'Copied' : 'Copy message'}
             aria-label={copied ? 'Copied' : 'Copy message'}
-            className="rounded p-1 transition hover:bg-[#161b22] hover:text-slate-200"
+            className="rounded-full p-1.5 transition hover:bg-[#161b22] hover:text-slate-200"
           >
             {copied ? (
               <Check className="h-3.5 w-3.5 text-emerald-400" />
@@ -123,7 +124,7 @@ export const MessageTurn = memo(function MessageTurn({
       )}
 
       {message.status !== 'complete' && (
-        <div className="text-[11px] italic text-slate-500">Turn {message.status}</div>
+        <TurnStatusCard status={message.status} messageId={message.id} />
       )}
 
       {message.content.trim().length > 0 && (
@@ -133,7 +134,7 @@ export const MessageTurn = memo(function MessageTurn({
             onClick={handleCopy}
             title={copied ? 'Copied' : 'Copy response'}
             aria-label={copied ? 'Copied' : 'Copy response'}
-            className="rounded p-1 transition hover:bg-[#161b22] hover:text-slate-200"
+            className="rounded-full p-1.5 transition hover:bg-[#161b22] hover:text-slate-200"
           >
             {copied ? (
               <Check className="h-3.5 w-3.5 text-emerald-400" />
