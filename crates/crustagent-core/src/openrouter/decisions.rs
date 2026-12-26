@@ -94,6 +94,13 @@ impl DecisionAnswer {
         }
     }
 
+    pub fn as_score(&self) -> Option<f64> {
+        match self {
+            Self::Score { score, .. } => Some(*score),
+            _ => None,
+        }
+    }
+
     /// Margin between the top two probabilities (`top1 - top2`).
     /// Returns `None` if fewer than 2 options have finite probabilities.
     pub fn choice_margin(&self) -> Option<f64> {

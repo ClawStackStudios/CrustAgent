@@ -6,7 +6,7 @@
    its content, activeContext/long-term, dreamer/forgetter availability), and active stage.
 2. Delta-derived nudges on later turns (0 spam when clean):
    - Consecutive command failure friction reflection (>= 2 failures)
-   - Module LOC > 500 ceiling alert
+   - Module LOC > 300 ceiling & > 3 nesting depth alerts
    - Gentle trail heartbeat after >= 4 code edits without touching story
 """
 from __future__ import annotations
@@ -42,6 +42,14 @@ def build_cold_boot_brief(workspace: Path) -> str:
 
     cog = probe_cognitive_memory(workspace)
     if cog["brain_exists"]:
+        bgit = cog.get("brain_git") or {}
+        if bgit.get("initialized") and bgit.get("branch") and bgit.get("head"):
+            bdirty = f"{bgit['dirty_count']} dirty" if bgit.get("dirty_count") else "clean"
+            parts.append(f"Brain Git: `{bgit['branch']}` @ `{bgit['head']}` ({bdirty}).")
+        elif cog["brain_exists"]:
+            parts.append("Brain Git: uninitialized (run `brain_init.py` to version `.agents/brain/` separately).")
+        if bgit.get("tracked_by_parent"):
+            parts.append("Warning: `.agents/brain/` is tracked by parent project repo.")
         if cog["story_bytes"] > 0:
             kb = cog["story_bytes"] // 1024
             if cog["story_bytes"] > BRAIN_BLOAT_BYTES:

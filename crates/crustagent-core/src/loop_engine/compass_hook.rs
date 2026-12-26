@@ -6,8 +6,11 @@ use crate::brain::BrainPaths;
 use crate::error::CoreResult;
 use crate::events::{EventSink, HarnessEvent};
 use crate::gate::compass::{
-    build_compass_request, interpret_compass_response, is_mutating_stroke, CompassInput,
-    CompassOutcome,
+    build_compass_request, compass_outcome_to_signal, interpret_compass_response,
+    is_mutating_stroke, CompassInput, CompassOutcome,
+};
+use crate::gate::gephyros::{
+    evaluate_signal, ConflictTracker, DeliveredPosture, DEFAULT_CONFLICT_THRESHOLD,
 };
 use crate::gate::policy::{GatePromptSpec, GateReason};
 use crate::gate::{GateCoordinator, GateDecision};
@@ -31,6 +34,29 @@ fn latest_user_spec(db: &BrainDb, conversation_id: &str) -> String {
                 .map(|m| m.content)
         })
         .unwrap_or_default()
+}
+
+fn session_intent_text(db: &BrainDb, conversation_id: &str) -> String {
+    db.get_conversation(conversation_id)
+        .ok()
+        .and_then(|c| c.session_intent)
+        .unwrap_or_default()
+}
+
+fn recent_tool_runs_digest(db: &BrainDb, conversation_id: &str, redactor: &Redactor) -> String {
+    let Ok(runs) = db.list_tool_runs(conversation_id) else {
+        return String::new();
+    };
+    runs.iter()
+        .rev()
+        .take(3)
+        .rev()
+        .map(|r| {
+            let summary = redactor.redact(&r.tool_summary);
+            format!("{} [{}]: {}", r.tool_name, r.status, summary)
+        })
+        .collect::<Vec<_>>()
+        .join(" | ")
 }
 
 fn active_task_phase(paths: &BrainPaths, conversation_id: &str) -> String {
@@ -84,98 +110,155 @@ pub async fn check_compass_before_tool(
         return Ok(CompassCheckResult::Proceed { soft_nudge: None });
     };
 
+    let session_intent = session_intent_text(db, conversation_id);
     let user_spec = latest_user_spec(db, conversation_id);
     let active_phase = active_task_phase(paths, conversation_id);
+    let recent_tool_runs = recent_tool_runs_digest(db, conversation_id, redactor);
+    let context_snapshot = format!("phase: {active_phase} | tool: {tool_name}");
     let req = build_compass_request(
         &CompassInput {
             model_id,
+            session_intent: &session_intent,
             user_spec: &user_spec,
             active_phase: &active_phase,
+            recent_tool_runs: &recent_tool_runs,
             tool_name,
             proposed_summary: tool_summary,
         },
         redactor,
     );
 
-    let resp = match client.evaluate_decisions(req, state.cancel.clone()).await {
-        Ok(r) => r,
+    let outcome = match client.evaluate_decisions(req, state.cancel.clone()).await {
+        Ok(r) => interpret_compass_response(&r),
         Err(e) => {
-            tracing::warn!(tool = tool_name, error = %redactor.redact(&e.to_string()), "compass check failed soft");
-            return Ok(CompassCheckResult::Proceed { soft_nudge: None });
+            tracing::warn!(tool = tool_name, error = %redactor.redact(&e.to_string()), "compass check returned no signal");
+            CompassOutcome::NoSignal
         }
     };
 
-    match interpret_compass_response(&resp) {
-        CompassOutcome::Aligned => Ok(CompassCheckResult::Proceed { soft_nudge: None }),
-        CompassOutcome::SoftDelta { message } => Ok(CompassCheckResult::Proceed {
-            soft_nudge: Some(EphemeralNudge {
-                names: vec!["Compass Check".into()],
-                kind: "compass".into(),
-                prompt: message,
-            }),
-        }),
-        CompassOutcome::HardConflict { reason } | CompassOutcome::Dilemma { reason } => {
-            let spec = GatePromptSpec {
-                tool_name: tool_name.to_string(),
-                tool_summary: tool_summary.to_string(),
-                reason: GateReason::SecureCommand,
-                reason_detail: format!("[Spec/Scope Check] {reason}"),
-                target_display: tool_summary.to_string(),
-                allow_prefix_option: false,
-                suggested_prefix: None,
-                allow_site_options: false,
-                suggested_site: None,
-            };
-            let sink_g = sink.clone();
-            let st_g = state.clone();
-            let (gate_id, decision) = gate
-                .request_approval(
-                    ws_id.to_string(),
-                    conversation_id.to_string(),
-                    state.turn_id.clone(),
-                    tool_run_id.to_string(),
-                    None,
-                    spec,
-                    state.cancel.clone(),
-                    move |snap| {
-                        sink_g.emit(HarnessEvent::GateRequested {
-                            conversation_id: snap.conversation_id.clone(),
-                            turn_id: snap.turn_id.clone(),
-                            seq: st_g.next_seq(),
-                            gate_id: snap.gate_id.clone(),
-                            tool_run_id: snap.tool_run_id.clone(),
-                            tool_name: snap.spec.tool_name.clone(),
-                            tool_summary: snap.spec.tool_summary.clone(),
-                            reason: snap.spec.reason,
-                            reason_detail: snap.spec.reason_detail.clone(),
-                            target_display: snap.spec.target_display.clone(),
-                            suggested_prefix: None,
-                            allow_prefix_option: false,
-                            suggested_site: None,
-                            allow_site_options: false,
-                        });
-                    },
+    let signal = compass_outcome_to_signal(&outcome, &context_snapshot, tool_name);
+    let mut tracker = ConflictTracker::new();
+    match evaluate_signal(&signal, &mut tracker, DEFAULT_CONFLICT_THRESHOLD) {
+        DeliveredPosture::NoSignalHonest { topic, .. } => {
+            tracing::debug!(tool = %topic, "compass emitted NoSignal");
+            Ok(CompassCheckResult::Proceed { soft_nudge: None })
+        }
+        DeliveredPosture::Suppressed => Ok(CompassCheckResult::Proceed { soft_nudge: None }),
+        DeliveredPosture::SilentRelay { payload, .. } => {
+            if matches!(outcome, CompassOutcome::SoftDelta { .. }) {
+                Ok(CompassCheckResult::Proceed {
+                    soft_nudge: Some(EphemeralNudge {
+                        names: vec!["Compass Check".into()],
+                        kind: "compass".into(),
+                        prompt: payload,
+                    }),
+                })
+            } else {
+                // HardConflict/Dilemma escalate to the human gate below.
+                prompt_compass_gate(
+                    gate, sink, ws_id, conversation_id, tool_run_id, tool_name, tool_summary,
+                    &payload, state,
                 )
-                .await?;
-            sink.emit(HarnessEvent::GateResolved {
-                conversation_id: conversation_id.to_string(),
-                turn_id: state.turn_id.clone(),
-                seq: state.next_seq(),
-                gate_id,
-                decision: decision.clone(),
-                saved_prefix: None,
-            });
-            match decision {
-                GateDecision::Deny { reason: r } => Ok(CompassCheckResult::Denied {
-                    decision_label: "compass_denied",
-                    reason: r.unwrap_or_else(|| reason),
-                }),
-                GateDecision::DenyWithGuidance { guidance } => Ok(CompassCheckResult::Denied {
-                    decision_label: "compass_deny_with_guidance",
-                    reason: guidance,
-                }),
-                _ => Ok(CompassCheckResult::Proceed { soft_nudge: None }),
+                .await
             }
         }
+        DeliveredPosture::EscalateConflict { positions, .. } => {
+            let reason = positions.last().cloned().unwrap_or_else(|| "Compass conflict requires review.".into());
+            prompt_compass_gate(
+                gate, sink, ws_id, conversation_id, tool_run_id, tool_name, tool_summary,
+                &reason, state,
+            )
+            .await
+        }
+        DeliveredPosture::Hypothesis { reason, .. } => {
+            tracing::debug!(tool = tool_name, reason = %reason, "compass signal downgraded to hypothesis");
+            Ok(CompassCheckResult::Proceed { soft_nudge: None })
+        }
+        DeliveredPosture::FlagWithoutCausalStory { payload, .. } => {
+            tracing::debug!(tool = tool_name, flag = %payload, "compass flag without causal snapshot");
+            Ok(CompassCheckResult::Proceed { soft_nudge: None })
+        }
+        DeliveredPosture::HardVeto { reason, .. } | DeliveredPosture::Hold { payload: reason, .. } => {
+            prompt_compass_gate(
+                gate, sink, ws_id, conversation_id, tool_run_id, tool_name, tool_summary,
+                &reason, state,
+            )
+            .await
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn prompt_compass_gate(
+    gate: &GateCoordinator,
+    sink: &Arc<dyn EventSink>,
+    ws_id: &str,
+    conversation_id: &str,
+    tool_run_id: &str,
+    tool_name: &str,
+    tool_summary: &str,
+    reason: &str,
+    state: &Arc<ActiveTurnState>,
+) -> CoreResult<CompassCheckResult> {
+    let spec = GatePromptSpec {
+        tool_name: tool_name.to_string(),
+        tool_summary: tool_summary.to_string(),
+        reason: GateReason::SecureCommand,
+        reason_detail: format!("[Spec/Scope Check] {reason}"),
+        target_display: tool_summary.to_string(),
+        allow_prefix_option: false,
+        suggested_prefix: None,
+        allow_site_options: false,
+        suggested_site: None,
+    };
+    let sink_g = sink.clone();
+    let st_g = state.clone();
+    let (gate_id, decision) = gate
+        .request_approval(
+            ws_id.to_string(),
+            conversation_id.to_string(),
+            state.turn_id.clone(),
+            tool_run_id.to_string(),
+            None,
+            spec,
+            state.cancel.clone(),
+            move |snap| {
+                sink_g.emit(HarnessEvent::GateRequested {
+                    conversation_id: snap.conversation_id.clone(),
+                    turn_id: snap.turn_id.clone(),
+                    seq: st_g.next_seq(),
+                    gate_id: snap.gate_id.clone(),
+                    tool_run_id: snap.tool_run_id.clone(),
+                    tool_name: snap.spec.tool_name.clone(),
+                    tool_summary: snap.spec.tool_summary.clone(),
+                    reason: snap.spec.reason,
+                    reason_detail: snap.spec.reason_detail.clone(),
+                    target_display: snap.spec.target_display.clone(),
+                    suggested_prefix: None,
+                    allow_prefix_option: false,
+                    suggested_site: None,
+                    allow_site_options: false,
+                });
+            },
+        )
+        .await?;
+    sink.emit(HarnessEvent::GateResolved {
+        conversation_id: conversation_id.to_string(),
+        turn_id: state.turn_id.clone(),
+        seq: state.next_seq(),
+        gate_id,
+        decision: decision.clone(),
+        saved_prefix: None,
+    });
+    match decision {
+        GateDecision::Deny { reason: r } => Ok(CompassCheckResult::Denied {
+            decision_label: "compass_denied",
+            reason: r.unwrap_or_else(|| reason.to_string()),
+        }),
+        GateDecision::DenyWithGuidance { guidance } => Ok(CompassCheckResult::Denied {
+            decision_label: "compass_deny_with_guidance",
+            reason: guidance,
+        }),
+        _ => Ok(CompassCheckResult::Proceed { soft_nudge: None }),
     }
 }
