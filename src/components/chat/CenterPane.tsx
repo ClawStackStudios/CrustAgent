@@ -469,7 +469,7 @@ export function CenterPane() {
       </div>
 
       {detail && activeConversationId && (
-        <>
+        <div className="mx-auto flex max-h-40 w-full max-w-3xl shrink-0 flex-col gap-1.5 overflow-y-auto px-4 pt-1">
           <GoalStatusBanner
             goalStatus={detail.conversation.goal_status ?? 'inactive'}
             goalPrompt={detail.conversation.goal_prompt ?? null}
@@ -502,7 +502,7 @@ export function CenterPane() {
                 .then(updateConversationRecord);
             }}
           />
-        </>
+        </div>
       )}
 
       <ComposerDock

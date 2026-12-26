@@ -83,11 +83,11 @@ export const MessageTurn = memo(function MessageTurn({
 
   if (message.role === 'user') {
     return (
-      <div className="space-y-1.5">
+      <div className="group space-y-1">
         <div className="ml-auto max-w-[85%] rounded-2xl border border-[#262c36] bg-[#161b22] px-4 py-2.5 text-[13.5px] leading-relaxed text-slate-100 whitespace-pre-wrap break-words">
           {message.content}
         </div>
-        <div className="flex items-center justify-end gap-2 pr-1 text-slate-500">
+        <div className="flex items-center justify-end gap-2 pr-1 text-slate-500 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
           {relTime && <span className="text-[11px]">{relTime}</span>}
           <button
             type="button"
@@ -109,7 +109,7 @@ export const MessageTurn = memo(function MessageTurn({
   }
 
   return (
-    <div className="space-y-2.5">
+    <div className="group space-y-1.5">
       {message.reasoning && <ThinkingAccordion reasoning={message.reasoning} />}
 
       {activityTools.length > 0 && <TurnActivityAccordion tools={activityTools} />}
@@ -127,7 +127,7 @@ export const MessageTurn = memo(function MessageTurn({
       )}
 
       {message.content.trim().length > 0 && (
-        <div className="flex items-center gap-2 pt-0.5 text-slate-500">
+        <div className="flex items-center gap-2 pt-0.5 text-slate-500 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
           <button
             type="button"
             onClick={handleCopy}

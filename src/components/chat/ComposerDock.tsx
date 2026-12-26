@@ -123,8 +123,8 @@ export function ComposerDock({
   };
 
   return (
-    <div className="border-t border-[#262c36] bg-[#0d1117] px-4 py-3">
-      <div className="relative mx-auto max-w-3xl rounded-xl border border-[#262c36] bg-[#131820] p-2.5 shadow-sm focus-within:border-sky-400/50">
+    <div className="@container bg-[#0d1117] px-4 pb-3.5 pt-1.5">
+      <div className="relative mx-auto max-w-3xl rounded-[14px] border border-[#262c36] bg-[#131820] p-2.5 shadow-sm transition-colors focus-within:border-sky-400/50">
         {pendingComments.length > 0 && activeConvId && (
           <div className="mb-2 flex flex-wrap items-center gap-1.5 rounded-lg border border-sky-500/30 bg-sky-500/10 px-2.5 py-1.5 text-[11px]">
             <MessageSquarePlus className="h-3.5 w-3.5 shrink-0 text-sky-400" />
@@ -212,10 +212,10 @@ export function ComposerDock({
           placeholder={disabled
             ? 'Configure OpenRouter API key & select a workspace to start...'
             : 'Ask CrustAgent, @rule:<name> for rules, or / for commands... (Enter to send)'}
-          className="w-full resize-none bg-transparent px-1.5 py-1 text-[13.5px] text-slate-100 placeholder:text-slate-500 focus:outline-none disabled:opacity-50"
+          className="min-h-[72px] w-full resize-none bg-transparent px-1.5 py-1 text-[13.5px] leading-relaxed text-slate-100 placeholder:text-slate-500 focus:outline-none disabled:opacity-50"
         />
 
-        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[#262c36] pt-2">
+        <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 pt-1">
           <div className="flex items-center gap-2">
             <select
               value={selectedModelId}
@@ -250,7 +250,7 @@ export function ComposerDock({
                 <option value="high">Think: High</option>
               </select>
             )}
-            <span className="hidden font-mono text-[10px] text-slate-500 sm:inline">
+            <span className="hidden font-mono text-[10px] text-slate-500 @min-[540px]:inline">
               / commands · @rule:&lt;name&gt;
             </span>
           </div>

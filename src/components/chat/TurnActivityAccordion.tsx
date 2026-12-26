@@ -126,20 +126,20 @@ export function TurnActivityAccordion({
     : `Worked for ${totalMs > 0 ? formatDuration(totalMs) : '<1s'}`;
 
   return (
-    <div className="space-y-1">
+    <div className="space-y-0.5">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="inline-flex items-center gap-1.5 text-xs text-slate-400 transition hover:text-slate-200"
+        className="inline-flex w-fit items-center gap-1.5 rounded px-1 py-0.5 text-xs text-slate-400 transition hover:text-slate-200 focus-visible:outline-1 focus-visible:outline-offset-[-2px] focus-visible:outline-sky-400/60"
       >
         {isStreaming && <Loader2 className="h-3 w-3 animate-spin text-sky-400" />}
         <span>{headerLabel}</span>
-        {open ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+        {open ? <ChevronDown className="h-3 w-3 transition-transform" /> : <ChevronRight className="h-3 w-3 transition-transform" />}
       </button>
 
       {open && (
-        <div className="ml-1 space-y-1 border-l border-[#262c36] pl-3 pt-1">
-          <div className="text-[11px] font-medium text-slate-500">{summarizeGroup(tools)}</div>
+        <div className="ml-1 space-y-0.5 border-l border-[#262c36]/80 pl-3 pt-0.5">
+          <div className="pb-0.5 text-[11px] font-medium text-slate-500">{summarizeGroup(tools)}</div>
           {tools.map((t) => {
             const d = describeRow(t);
             const rowOpen = expandedRowId === t.id;
