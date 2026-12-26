@@ -7,8 +7,6 @@ import { useWorkbenchStore } from '../../state/useWorkbenchStore';
 import { BrainNodeMap } from './brain/BrainNodeMap';
 import { DreamCloudDrawer } from './brain/DreamCloudDrawer';
 import {
-  layoutCortexDots,
-  layoutHippocampusDots,
   parseStoryChapters,
   type BrainRegion,
 } from './brain/memoryDotLayout';
@@ -32,11 +30,6 @@ export function BrainInspector() {
   const storyEntries = brain?.story_entries ?? [];
   const promotedEntries = brain?.promoted_entries ?? [];
   const chapters = useMemo(() => parseStoryChapters(sessionStoryMd), [sessionStoryMd]);
-  const cortexLayout = useMemo(() => layoutCortexDots(promotedEntries), [promotedEntries]);
-  const hippoLayout = useMemo(
-    () => layoutHippocampusDots(storyEntries, chapters),
-    [storyEntries, chapters],
-  );
 
   if (!activeWsId) {
     return (
@@ -76,10 +69,8 @@ export function BrainInspector() {
         </div>
 
         <BrainNodeMap
-          cortexDots={cortexLayout.dots}
-          cortexOverflow={cortexLayout.overflow}
-          hippocampusDots={hippoLayout.dots}
-          hippocampusOverflow={hippoLayout.overflow}
+          cortexCount={promotedEntries.length}
+          hippocampusCount={storyEntries.length + chapters.length}
           dreamRunning={dreamRunning}
           dreamHasReport={Boolean(dreamProgress && dreamProgress.steps.length > 0)}
           activeRegion={drawerRegion}
@@ -112,7 +103,7 @@ export function BrainInspector() {
         </div>
 
         <p className="mt-3 text-center text-[11px] text-slate-500">
-          Click a region or memory dot to open its Dream-Cloud drawer.
+          Click a brain region to open its Dream-Cloud drawer.
         </p>
       </div>
 
