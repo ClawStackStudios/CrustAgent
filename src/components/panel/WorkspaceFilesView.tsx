@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Check,
   ChevronDown,
@@ -11,10 +11,15 @@ import {
 } from 'lucide-react';
 import { formatIpcError, ipc } from '../../lib/ipc';
 import type { WorkspaceFilePreview, WorkspaceFsEntry } from '../../lib/types';
+import { useFilePreviewStore } from '../../state/useFilePreviewStore';
 import { useWorkbenchStore } from '../../state/useWorkbenchStore';
 
 export function WorkspaceFilesView() {
   const activeWorkspaceId = useWorkbenchStore((s) => s.activeWorkspaceId);
+  const fileTarget = useFilePreviewStore((s) => s.target);
+  const clearFileTarget = useFilePreviewStore((s) => s.clearTarget);
+  const lineRefs = useRef<Map<number, HTMLDivElement>>(new Map());
+  const [highlightLine, setHighlightLine] = useState<number | null>(null);
   const [childrenByDir, setChildrenByDir] = useState<Record<string, WorkspaceFsEntry[]>>({});
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [loadingDir, setLoadingDir] = useState<string | null>(null);
@@ -55,9 +60,10 @@ export function WorkspaceFilesView() {
     }
   };
 
-  const openFile = async (relPath: string) => {
+  const openFile = useCallback(async (relPath: string, targetLine?: number | null) => {
     if (!activeWorkspaceId) return;
     setSelectedPath(relPath);
+    setHighlightLine(targetLine ?? null);
     setLoadingFile(true);
     setError(null);
     try {
@@ -69,7 +75,19 @@ export function WorkspaceFilesView() {
     } finally {
       setLoadingFile(false);
     }
-  };
+  }, [activeWorkspaceId]);
+
+  useEffect(() => {
+    if (!activeWorkspaceId || !fileTarget) return;
+    void openFile(fileTarget.relPath, fileTarget.line);
+    clearFileTarget();
+  }, [activeWorkspaceId, fileTarget, openFile, clearFileTarget]);
+
+  useEffect(() => {
+    if (!highlightLine || !preview) return;
+    const node = lineRefs.current.get(highlightLine);
+    node?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, [highlightLine, preview]);
 
   const handleCopy = () => {
     if (!preview) return;
@@ -196,9 +214,29 @@ export function WorkspaceFilesView() {
               {error}
             </div>
           ) : preview ? (
-            <pre className="font-mono text-[12.5px] leading-[1.65] text-slate-200 whitespace-pre-wrap break-words">
-              {preview.content}
-            </pre>
+            <div className="font-mono text-[12.5px] leading-[1.65] text-slate-200">
+              {preview.content.split('\n').map((lineText, idx) => {
+                const lineNum = idx + 1;
+                const isTarget = highlightLine === lineNum;
+                return (
+                  <div
+                    key={lineNum}
+                    ref={(el) => {
+                      if (el) lineRefs.current.set(lineNum, el);
+                      else lineRefs.current.delete(lineNum);
+                    }}
+                    className={`flex gap-3 rounded px-1.5 whitespace-pre-wrap break-words ${
+                      isTarget ? 'bg-sky-500/18 text-sky-100 ring-1 ring-inset ring-sky-400/35' : ''
+                    }`}
+                  >
+                    <span className="w-9 shrink-0 select-none text-right text-[11px] text-slate-600">
+                      {lineNum}
+                    </span>
+                    <span className="min-w-0 flex-1">{lineText || '\u00A0'}</span>
+                  </div>
+                );
+              })}
+            </div>
           ) : (
             <div className="flex h-full items-center justify-center text-xs text-slate-500">
               Choose a file from the tree to preview it.

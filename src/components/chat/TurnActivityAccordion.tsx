@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ChevronDown, ChevronRight, FileCode2, FilePlus2, Loader2, Search, Terminal } from 'lucide-react';
+import { extractExitCode, ToolExpandedView, ToolOutcomeChip } from './ToolExpandedView';
 
 export interface ActivityToolItem {
   id: string;
@@ -130,7 +131,7 @@ export function TurnActivityAccordion({
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="inline-flex w-fit items-center gap-1.5 rounded px-1 py-0.5 text-xs text-slate-400 transition hover:text-slate-200 focus-visible:outline-1 focus-visible:outline-offset-[-2px] focus-visible:outline-sky-400/60"
+        className="inline-flex w-fit items-center gap-1.5 rounded-full px-2 py-0.5 -ml-2 text-xs text-slate-400 transition hover:bg-[#161b22]/80 hover:text-slate-200 focus-visible:outline-1 focus-visible:outline-offset-[-2px] focus-visible:outline-sky-400/60"
       >
         {isStreaming && <Loader2 className="h-3 w-3 animate-spin text-sky-400" />}
         <span>{headerLabel}</span>
@@ -143,6 +144,7 @@ export function TurnActivityAccordion({
           {tools.map((t) => {
             const d = describeRow(t);
             const rowOpen = expandedRowId === t.id;
+            const exitCode = t.toolName === 'run_command' ? extractExitCode(t.resultJson) : null;
             const Icon =
               d.kind === 'cmd'
                 ? Terminal
@@ -156,30 +158,20 @@ export function TurnActivityAccordion({
                 <button
                   type="button"
                   onClick={() => setExpandedRowId(rowOpen ? null : t.id)}
-                  className="flex w-full items-center gap-2 rounded px-1.5 py-0.5 text-left text-[11.5px] text-slate-300 transition hover:bg-[#161b22]"
+                  className="flex w-full items-center gap-2 rounded-xl px-2 py-1 text-left text-[11.5px] text-slate-300 transition hover:bg-[#161b22]"
                 >
                   <Icon className="h-3 w-3 shrink-0 text-slate-500" />
-                  <span className="text-slate-400">{d.verb}</span>
-                  <span className="min-w-0 truncate font-mono text-slate-200">{d.target}</span>
+                  <span className="shrink-0 text-slate-400">{d.verb}</span>
+                  <span className="min-w-0 flex-1 truncate font-mono text-slate-200">{d.target}</span>
                   {(d.added !== undefined || d.removed !== undefined) && (
                     <span className="shrink-0 font-mono text-[10.5px]">
                       <span className="text-emerald-400">+{d.added ?? 0}</span>{' '}
                       <span className="text-red-400">-{d.removed ?? 0}</span>
                     </span>
                   )}
+                  <ToolOutcomeChip status={t.status} exitCode={exitCode} />
                 </button>
-                {rowOpen && (
-                  <div className="my-1 space-y-1.5 rounded-lg border border-[#262c36] bg-[#0d1117] p-2.5 text-[11px]">
-                    <pre className="max-h-36 overflow-auto rounded bg-[#131820] p-2 font-mono text-slate-300">
-                      {t.argsJson}
-                    </pre>
-                    {(t.resultJson || t.liveOutput) && (
-                      <pre className="max-h-48 overflow-auto rounded bg-[#131820] p-2 font-mono text-slate-300">
-                        {t.resultJson ?? t.liveOutput}
-                      </pre>
-                    )}
-                  </div>
-                )}
+                {rowOpen && <ToolExpandedView tool={t} />}
               </div>
             );
           })}

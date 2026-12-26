@@ -5,6 +5,28 @@ import rehypeHighlight from 'rehype-highlight';
 import { Check, Copy } from 'lucide-react';
 import { CodeBlock, extractNodeText } from './CodeBlock';
 import { MermaidBlock } from './MermaidBlock';
+import { useFilePreviewStore } from '../../state/useFilePreviewStore';
+
+interface WorkspacePathRef {
+  relPath: string;
+  line: number | null;
+}
+
+const WORKSPACE_PATH_RE = /^(?:\.\/)?([A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)+\.[A-Za-z0-9]+)(?::(\d+)(?:-\d+)?|#L(\d+)(?:-L?\d+)?)?$/;
+
+function parseWorkspacePathRef(raw: string): WorkspacePathRef | null {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.includes('://') || trimmed.includes('\\') || trimmed.startsWith('/')) {
+    return null;
+  }
+  const match = WORKSPACE_PATH_RE.exec(trimmed);
+  if (!match) return null;
+  const relPath = match[1];
+  if (relPath.split('/').some((seg) => seg === '..' || seg === '.')) return null;
+  const lineStr = match[2] ?? match[3] ?? null;
+  const line = lineStr ? Number.parseInt(lineStr, 10) : null;
+  return { relPath, line: line && Number.isFinite(line) && line > 0 ? line : null };
+}
 
 interface MarkdownViewProps {
   content: string;
@@ -18,7 +40,8 @@ function safeUrlTransform(url: string): string {
     trimmed.startsWith('http://') ||
     trimmed.startsWith('https://') ||
     trimmed.startsWith('mailto:') ||
-    trimmed.startsWith('#')
+    trimmed.startsWith('#') ||
+    parseWorkspacePathRef(trimmed) !== null
   ) {
     return trimmed;
   }
@@ -121,20 +144,33 @@ export const MarkdownView = memo(function MarkdownView({
           td: ({ children }) => (
             <td className="border-b border-[#262c36]/60 px-3 py-1.5 text-slate-300">{children}</td>
           ),
-          a: ({ href, children }) => (
-            <a
-              href={href}
-              onClick={(e) => {
-                // Prevent Tauri WebView from navigating away from bundled UI
-                e.preventDefault();
-                if (href) void navigator.clipboard.writeText(href);
-              }}
-              title={href ? `${href} (click to copy)` : undefined}
-              className="text-sky-400 underline decoration-sky-400/40 hover:text-sky-300"
-            >
-              {children}
-            </a>
-          ),
+          a: ({ href, children }) => {
+            const wsRef = href ? parseWorkspacePathRef(href) : null;
+            return (
+              <a
+                href={href}
+                onClick={(e) => {
+                  // Prevent Tauri WebView from navigating away from bundled UI
+                  e.preventDefault();
+                  if (wsRef) {
+                    useFilePreviewStore.getState().openWorkspaceFile(wsRef.relPath, wsRef.line);
+                    return;
+                  }
+                  if (href) void navigator.clipboard.writeText(href);
+                }}
+                title={
+                  wsRef
+                    ? `Open ${wsRef.relPath}${wsRef.line ? `:${wsRef.line}` : ''} in Files panel`
+                    : href
+                      ? `${href} (click to copy)`
+                      : undefined
+                }
+                className="text-sky-400 underline decoration-sky-400/40 hover:text-sky-300"
+              >
+                {children}
+              </a>
+            );
+          },
           code: ({ className: codeClass, children }) => {
             const match = /language-([\w-]+)/.exec(codeClass ?? '');
             const lang = match?.[1]?.toLowerCase();
@@ -143,6 +179,19 @@ export const MarkdownView = memo(function MarkdownView({
               return <MermaidBlock code={text} isStreaming={isStreaming} />;
             }
             if (!codeClass && !text.includes('\n')) {
+              const wsRef = parseWorkspacePathRef(text);
+              if (wsRef) {
+                return (
+                  <button
+                    type="button"
+                    onClick={() => useFilePreviewStore.getState().openWorkspaceFile(wsRef.relPath, wsRef.line)}
+                    title={`Open ${wsRef.relPath}${wsRef.line ? `:${wsRef.line}` : ''} in Files panel`}
+                    className="inline rounded-md bg-[#161b22] px-1.5 py-0.5 font-mono text-[12px] text-sky-300 underline decoration-sky-400/35 underline-offset-2 transition hover:bg-[#1e2633] hover:text-sky-200 hover:decoration-sky-300"
+                  >
+                    {children}
+                  </button>
+                );
+              }
               return (
                 <code className="rounded-md bg-[#161b22] px-1.5 py-0.5 font-mono text-[12px] text-sky-300">
                   {children}
