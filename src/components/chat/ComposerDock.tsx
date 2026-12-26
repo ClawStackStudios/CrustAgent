@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { MessageSquarePlus, Minimize2, Send, Square, X } from 'lucide-react';
+import { Maximize2, MessageSquarePlus, Minimize2, Send, Square, X } from 'lucide-react';
 import { ipc } from '../../lib/ipc';
 import type { ModelInfo, ReasoningEffort, SkillSummary } from '../../lib/types';
 import {
@@ -8,39 +8,15 @@ import {
 } from '../../state/useArtifactCommentsStore';
 import type { UsageState } from '../../state/useChatStreamStore';
 import { useWorkbenchStore } from '../../state/useWorkbenchStore';
-
-type SlashCategory = 'builtin' | 'workflow' | 'skill' | 'plugin';
-interface SlashCommandItem {
-  name: string; category: SlashCategory; description: string; argument_hint?: string | null; scope?: string;
-}
-interface RawSlashItem {
-  name: string; tier?: string; category?: string; kind?: string; description?: string; argument_hint?: string | null; scope?: string;
-}
-
-const GROUPS: { key: SlashCategory; label: string; badge: string }[] = [
-  { key: 'builtin', label: 'Built-in', badge: 'text-amber-300 bg-amber-500/10 border-amber-400/30' },
-  { key: 'workflow', label: 'Workflow', badge: 'text-teal-300 bg-teal-500/10 border-teal-400/30' },
-  { key: 'skill', label: 'Skill', badge: 'text-sky-300 bg-sky-500/10 border-sky-400/30' },
-  { key: 'plugin', label: 'Plugin', badge: 'text-purple-300 bg-purple-500/10 border-purple-400/30' },
-];
-
-const BUILTINS: SlashCommandItem[] = [
-  { name: 'goal', category: 'builtin', argument_hint: '<objective>', description: 'Run autonomous goal loop until verified complete' },
-  { name: 'cancel-goal', category: 'builtin', description: 'Cancel the active /goal in this conversation' },
-  { name: 'plan', category: 'builtin', argument_hint: '[objective]', description: 'Enter read-only planning mode until plan is approved' },
-  { name: 'session-open', category: 'builtin', argument_hint: '[intent]', description: 'Lock session for context reconstruction before editing' },
-  { name: 'compact', category: 'builtin', argument_hint: '[focus-note]', description: 'Run Story Flush and compact older turns' },
-  { name: 'dream', category: 'builtin', description: 'Run cross-conversation Dreamer to surface habits and cleanup proposals' },
-  { name: 'distill', category: 'builtin', argument_hint: '[skill|plugin] [session|corpus]', description: 'Reverse-engineer session or corpus into a skill or plugin' },
-];
-
-function normalizeCategory(raw: RawSlashItem): SlashCategory {
-  const c = (raw.tier ?? raw.category ?? raw.kind ?? '').toLowerCase();
-  if (c === 'builtin' || c === 'built-in' || c === 'built_in') return 'builtin';
-  if (c === 'workflow') return 'workflow';
-  if (c === 'plugin' || raw.scope?.includes('plugin') || raw.name.includes(':')) return 'plugin';
-  return 'skill';
-}
+import {
+  BUILTIN_COMMANDS,
+  ComposerSlashMenu,
+  normalizeSlashCategory,
+  type RawSlashItem,
+  SLASH_GROUPS,
+  type SlashCommandItem,
+} from './ComposerSlashMenu';
+import { RichMarkdownInput } from './RichMarkdownInput';
 
 interface ComposerDockProps {
   disabled: boolean; isStreaming: boolean; isCompacting: boolean;
@@ -64,6 +40,7 @@ export function ComposerDock({
   const removeComment = useArtifactCommentsStore((s) => s.removeComment);
   const clearComments = useArtifactCommentsStore((s) => s.clearComments);
   const [draft, setDraft] = useState('');
+  const [expanded, setExpanded] = useState(false);
   const [ipcCommands, setIpcCommands] = useState<SlashCommandItem[] | null>(null);
   const [activeIdx, setActiveIdx] = useState(0);
 
@@ -73,7 +50,7 @@ export function ComposerDock({
     (ipc.listSlashCommands(effectiveWsId) as unknown as Promise<RawSlashItem[]>)
       .then((rows) => {
         if (!cancelled) setIpcCommands(rows.map((r) => ({
-          name: r.name.replace(/^\//, ''), category: normalizeCategory(r),
+          name: r.name.replace(/^\//, ''), category: normalizeSlashCategory(r),
           description: r.description ?? '', argument_hint: r.argument_hint ?? null, scope: r.scope,
         })));
       })
@@ -87,7 +64,7 @@ export function ComposerDock({
       description: s.description, argument_hint: s.argument_hint, scope: s.scope,
     }));
     const seen = new Set<string>();
-    return [...BUILTINS, ...(ipcCommands ?? fallback)].filter((item) => {
+    return [...BUILTIN_COMMANDS, ...(ipcCommands ?? fallback)].filter((item) => {
       if (seen.has(item.name)) return false;
       seen.add(item.name);
       return true;
@@ -102,7 +79,7 @@ export function ComposerDock({
     const filtered = allCommands.filter(
       (c) => c.name.toLowerCase().includes(slashQuery) || c.description.toLowerCase().includes(slashQuery),
     );
-    return GROUPS.map((g) => ({ ...g, items: filtered.filter((c) => c.category === g.key) }))
+    return SLASH_GROUPS.map((g) => ({ ...g, items: filtered.filter((c) => c.category === g.key) }))
       .filter((g) => g.items.length > 0);
   }, [allCommands, slashQuery]);
 
@@ -119,12 +96,47 @@ export function ComposerDock({
     const text = draft.trim();
     if ((!text && pendingComments.length === 0) || disabled || isStreaming) return;
     setDraft('');
+    setExpanded(false);
     await onSend(text || 'Please address my artifact line comments above.');
   };
 
-  return (
-    <div className="@container bg-[#0d1117] px-4 pb-3.5 pt-1.5">
-      <div className="relative mx-auto max-w-3xl rounded-[14px] border border-[#262c36] bg-[#131820] p-2.5 shadow-sm transition-colors focus-within:border-sky-400/50">
+  const handleSlashNav = (key: 'ArrowDown' | 'ArrowUp' | 'Tab') => {
+    if (flatMatches.length === 0) return;
+    if (key === 'ArrowDown') setActiveIdx((i) => (i + 1) % flatMatches.length);
+    else if (key === 'ArrowUp') setActiveIdx((i) => (i - 1 + flatMatches.length) % flatMatches.length);
+    else setDraft(`/${flatMatches[safeIdx].name} `);
+  };
+
+  const composerCard = (
+    <div
+      className={`relative flex flex-col border border-[#262c36] bg-[#131820] p-3 shadow-sm transition-colors focus-within:border-sky-400/50 ${
+        expanded
+          ? 'mx-auto h-full w-full max-w-4xl rounded-[24px] shadow-2xl'
+          : 'mx-auto max-w-3xl rounded-[20px]'
+      }`}
+    >
+      {/* Top-left expand / full-screen editor toggle */}
+      <div className="mb-1 flex items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          title={
+            expanded
+              ? 'Exit full-screen editor (Esc)'
+              : 'Expand to full-screen Markdown editor'
+          }
+          aria-label={expanded ? 'Exit full-screen editor' : 'Expand full-screen editor'}
+          className="inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-[11px] text-slate-400 transition hover:bg-[#1c2432] hover:text-slate-100"
+        >
+          {expanded ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+          {expanded && <span>Full-Screen Editor</span>}
+        </button>
+        {expanded && (
+          <span className="font-mono text-[10px] text-slate-500">
+            Enter = newline · Ctrl+Enter = send · Esc = exit
+          </span>
+        )}
+      </div>
         {pendingComments.length > 0 && activeConvId && (
           <div className="mb-2 flex flex-wrap items-center gap-1.5 rounded-lg border border-sky-500/30 bg-sky-500/10 px-2.5 py-1.5 text-[11px]">
             <MessageSquarePlus className="h-3.5 w-3.5 shrink-0 text-sky-400" />
@@ -158,70 +170,34 @@ export function ComposerDock({
           </div>
         )}
         {flatMatches.length > 0 && (
-          <div className="mb-2 max-h-60 overflow-y-auto rounded-lg border border-[#262c36] bg-[#0d1117] p-1.5 shadow-lg">
-            {groupedMatches.map((grp) => (
-              <div key={grp.key} className="mb-1.5 last:mb-0">
-                <div className="px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                  {grp.label}
-                </div>
-                {grp.items.map((item) => (
-                  <button
-                    key={`${grp.key}:${item.name}`}
-                    type="button"
-                    onClick={() => setDraft(`/${item.name} `)}
-                    className={`flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-xs transition ${
-                      flatMatches[safeIdx]?.name === item.name ? 'bg-[#191f2a]' : 'hover:bg-[#191f2a]'
-                    }`}
-                  >
-                    <div className="min-w-0">
-                      <span className="font-mono font-semibold text-sky-300">/{item.name}</span>
-                      {item.argument_hint && (
-                        <span className="ml-1.5 font-mono text-[10px] text-slate-500">{item.argument_hint}</span>
-                      )}
-                      <p className="truncate text-[11px] text-slate-400">{item.description}</p>
-                    </div>
-                    <span className={`shrink-0 rounded border px-1.5 py-0.5 font-mono text-[9px] ${grp.badge}`}>
-                      {item.scope ?? grp.label}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            ))}
-          </div>
+          <ComposerSlashMenu
+            groupedMatches={groupedMatches}
+            activeName={flatMatches[safeIdx]?.name}
+            onSelect={(name) => setDraft(`/${name} `)}
+          />
         )}
 
-        <textarea
-          rows={3}
-          disabled={disabled}
+        <RichMarkdownInput
           value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={(e) => {
-            if (flatMatches.length > 0 && e.key === 'ArrowDown') {
-              e.preventDefault(); setActiveIdx((i) => (i + 1) % flatMatches.length); return;
-            }
-            if (flatMatches.length > 0 && e.key === 'ArrowUp') {
-              e.preventDefault(); setActiveIdx((i) => (i - 1 + flatMatches.length) % flatMatches.length); return;
-            }
-            if (e.key === 'Tab' && flatMatches.length > 0) {
-              e.preventDefault(); setDraft(`/${flatMatches[safeIdx].name} `); return;
-            }
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
-              e.preventDefault(); void submit();
-            }
-          }}
+          disabled={disabled}
+          expanded={expanded}
+          slashMenuOpen={flatMatches.length > 0}
           placeholder={disabled
             ? 'Configure OpenRouter API key & select a workspace to start...'
-            : 'Ask CrustAgent, @rule:<name> for rules, or / for commands... (Enter to send)'}
-          className="min-h-[72px] w-full resize-none bg-transparent px-1.5 py-1 text-[13.5px] leading-relaxed text-slate-100 placeholder:text-slate-500 focus:outline-none disabled:opacity-50"
+            : 'Ask CrustAgent (# heading, - list, **bold**, / commands)...'}
+          onChange={setDraft}
+          onSubmit={() => void submit()}
+          onSlashNav={handleSlashNav}
+          onExitExpanded={() => setExpanded(false)}
         />
 
-        <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 pt-1">
+        <div className="mt-1.5 flex shrink-0 flex-wrap items-center justify-between gap-2 pt-1">
           <div className="flex items-center gap-2">
             <select
               value={selectedModelId}
               onChange={(e) => onSelectModel(e.target.value)}
               disabled={models.length === 0}
-              className="max-w-[230px] truncate rounded-md border border-[#262c36] bg-[#0d1117] px-2 py-1 font-mono text-[11px] text-slate-200 focus:border-sky-400 focus:outline-none"
+              className="max-w-[230px] truncate rounded-full border border-[#262c36] bg-[#0d1117] px-2.5 py-1 font-mono text-[11px] text-slate-200 focus:border-sky-400 focus:outline-none"
             >
               {models.length === 0 ? (
                 <option value="">No models synced</option>
@@ -241,7 +217,7 @@ export function ComposerDock({
                 value={reasoningEffort}
                 onChange={(e) => onChangeReasoningEffort(e.target.value as ReasoningEffort)}
                 title="Thinking / reasoning effort for reasoning-capable models"
-                className="rounded-md border border-violet-500/30 bg-[#0d1117] px-2 py-1 font-mono text-[11px] text-violet-200 focus:border-violet-400 focus:outline-none"
+                className="rounded-full border border-violet-500/30 bg-[#0d1117] px-2.5 py-1 font-mono text-[11px] text-violet-200 focus:border-violet-400 focus:outline-none"
               >
                 <option value="default">Think: Auto</option>
                 <option value="off">Think: Off</option>
@@ -271,7 +247,7 @@ export function ComposerDock({
               type="button"
               disabled={disabled || isStreaming || isCompacting}
               onClick={onCompact}
-              className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition disabled:opacity-40 ${
+              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition disabled:opacity-40 ${
                 nearLimit ? 'border-sky-400 bg-sky-400 text-slate-950 hover:bg-sky-300' : 'border-[#262c36] bg-[#0d1117] text-slate-300 hover:border-sky-400/50'
               }`}
               title="Run Pre-Compaction Story Flush and compact older turns"
@@ -284,7 +260,7 @@ export function ComposerDock({
               <button
                 type="button"
                 onClick={onCancel}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-red-500/90 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-red-400"
+                className="inline-flex items-center gap-1.5 rounded-full bg-red-500/90 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-red-400"
                 title="Stop active turn (Ctrl+.)"
               >
                 <Square className="h-3 w-3 fill-current" />
@@ -293,9 +269,9 @@ export function ComposerDock({
             ) : (
               <button
                 type="button"
-                disabled={disabled || !draft.trim()}
+                disabled={disabled || (!draft.trim() && pendingComments.length === 0)}
                 onClick={() => void submit()}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-sky-400 px-3.5 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-sky-300 disabled:opacity-40"
+                className="inline-flex items-center gap-1.5 rounded-full bg-sky-400 px-4 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-sky-300 disabled:opacity-40"
               >
                 <Send className="h-3 w-3" />
                 Send
@@ -304,6 +280,15 @@ export function ComposerDock({
           </div>
         </div>
       </div>
-    </div>
   );
+
+  if (expanded) {
+    return (
+      <div className="fixed inset-0 z-50 flex flex-col bg-[#06090e]/80 p-6 backdrop-blur-sm">
+        {composerCard}
+      </div>
+    );
+  }
+
+  return <div className="@container bg-[#0d1117] px-4 pb-3.5 pt-1.5">{composerCard}</div>;
 }
