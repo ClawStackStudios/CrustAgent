@@ -49,6 +49,7 @@ export function ProjectTree({ filterOpen: externalFilterOpen, onToggleFilter }: 
     setAllWorkspacesCollapsed,
     selectProjectConversation,
     createNewChat,
+    renameConversation,
     deleteConversation,
     setSearchQuery,
     setProjectSettingsOpen,
@@ -202,6 +203,7 @@ export function ProjectTree({ filterOpen: externalFilterOpen, onToggleFilter }: 
                             gateCount={gateCount}
                             relTime={formatRelativeTime(item.record.updated_at)}
                             onSelect={() => selectProjectConversation(ws.id, cid)}
+                            onRename={(nextTitle) => void renameConversation(cid, nextTitle)}
                             onArchive={() => void archiveWithUndo(cid, item.record.title)}
                             onRestore={() => void restoreArchived(cid)}
                             onDelete={() => handleDelete(cid)}
