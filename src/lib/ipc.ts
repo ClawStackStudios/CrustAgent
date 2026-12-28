@@ -374,7 +374,24 @@ export const ipc = {
     invoke<import('./types').DreamReport>('apply_dream_proposal', { proposalId }),
   dismissDreamProposal: (proposalId: string) =>
     invoke<import('./types').DreamReport>('dismiss_dream_proposal', { proposalId }),
+  readGlobalCoreFiles: () =>
+    invoke<GlobalCoreFileStatus[]>('read_global_core_files'),
+  saveGlobalCoreFile: (filename: string, content: string) =>
+    invoke<GlobalCoreFileStatus[]>('save_global_core_file', { filename, content }),
+  deleteGlobalCoreFile: (filename: string) =>
+    invoke<GlobalCoreFileStatus[]>('delete_global_core_file', { filename }),
 };
+
+export interface GlobalCoreFileStatus {
+  filename: string;
+  path: string;
+  exists: boolean;
+  content: string;
+  char_count: number;
+  max_chars: number;
+  near_limit: boolean;
+  truncated: boolean;
+}
 
 export function formatIpcError(err: unknown): string {
   if (typeof err === 'object' && err !== null && 'message' in err) {

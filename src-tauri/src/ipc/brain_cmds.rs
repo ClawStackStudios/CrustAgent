@@ -395,3 +395,106 @@ pub fn list_agent_edits(
         .map_err(|e| map_err(e, &state.redactor))
 }
 
+#[derive(Debug, Serialize)]
+pub struct GlobalCoreFileStatus {
+    pub filename: String,
+    pub path: String,
+    pub exists: bool,
+    pub content: String,
+    pub char_count: usize,
+    pub max_chars: usize,
+    pub near_limit: bool,
+    pub truncated: bool,
+}
+
+fn core_file_status(
+    paths: &crustagent_core::brain::BrainPaths,
+    kind: crustagent_core::brain::bootstrap_budget::CoreFileKind,
+) -> GlobalCoreFileStatus {
+    let path = paths.global_core_file_path(kind);
+    let max_chars = kind.max_chars();
+    let is_sym = std::fs::symlink_metadata(&path)
+        .map(|m| m.file_type().is_symlink())
+        .unwrap_or(false);
+    if !path.is_file() || is_sym {
+        return GlobalCoreFileStatus {
+            filename: kind.filename().into(),
+            path: path.display().to_string(),
+            exists: false,
+            content: String::new(),
+            char_count: 0,
+            max_chars,
+            near_limit: false,
+            truncated: false,
+        };
+    }
+    let content = std::fs::read_to_string(&path).unwrap_or_default();
+    let char_count = content.trim().chars().count();
+    let near_limit =
+        (char_count as f64) >= (max_chars as f64) * crustagent_core::brain::bootstrap_budget::NEAR_LIMIT_RATIO;
+    let truncated = char_count > max_chars;
+    GlobalCoreFileStatus {
+        filename: kind.filename().into(),
+        path: path.display().to_string(),
+        exists: true,
+        content,
+        char_count,
+        max_chars,
+        near_limit,
+        truncated,
+    }
+}
+
+#[tauri::command]
+pub fn read_global_core_files(state: State<'_, AppState>) -> IpcResult<Vec<GlobalCoreFileStatus>> {
+    Ok(crustagent_core::brain::bootstrap_budget::CoreFileKind::ALL
+        .into_iter()
+        .map(|kind| core_file_status(&state.paths, kind))
+        .collect())
+}
+
+#[tauri::command]
+pub fn save_global_core_file(
+    state: State<'_, AppState>,
+    filename: String,
+    content: String,
+) -> IpcResult<Vec<GlobalCoreFileStatus>> {
+    let args = serde_json::json!({
+        "action": "write",
+        "file": filename,
+        "content": content,
+    });
+    crustagent_core::tools::core_file_tools::exec_brain_core_file(&state.paths, &args)
+        .map_err(|e| map_err(e, &state.redactor))?;
+    read_global_core_files(state)
+}
+
+#[tauri::command]
+pub fn delete_global_core_file(
+    state: State<'_, AppState>,
+    filename: String,
+) -> IpcResult<Vec<GlobalCoreFileStatus>> {
+    let kind = crustagent_core::brain::bootstrap_budget::CoreFileKind::from_filename(&filename)
+        .ok_or_else(|| {
+            map_err(
+                crustagent_core::error::CoreError::Validation(format!(
+                    "unsupported core file '{filename}'"
+                )),
+                &state.redactor,
+            )
+        })?;
+    let path = state.paths.global_core_file_path(kind);
+    if let Ok(meta) = std::fs::symlink_metadata(&path) {
+        if meta.file_type().is_symlink() {
+            return Err(map_err(
+                crustagent_core::error::CoreError::BoundaryViolation(
+                    "refusing to delete symlinked global core file".into(),
+                ),
+                &state.redactor,
+            ));
+        }
+        let _ = std::fs::remove_file(&path);
+    }
+    read_global_core_files(state)
+}
+

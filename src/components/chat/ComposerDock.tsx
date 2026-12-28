@@ -16,6 +16,7 @@ import {
   SLASH_GROUPS,
   type SlashCommandItem,
 } from './ComposerSlashMenu';
+import { CoreBudgetPill } from './CoreBudgetPill';
 import { RichMarkdownInput } from './RichMarkdownInput';
 
 interface ComposerDockProps {
@@ -233,14 +234,7 @@ export function ComposerDock({
 
           <div className="flex items-center gap-2.5">
             {usage && usage.contextLimit > 0 && (
-              <div className="flex items-center gap-2">
-                <div className="h-1.5 w-20 overflow-hidden rounded-full bg-[#262c36]">
-                  <div className={`h-full transition-all ${nearLimit ? 'bg-amber-400' : 'bg-emerald-400'}`} style={{ width: `${pct}%` }} />
-                </div>
-                <span className="font-mono text-[11px] text-slate-400">
-                  {pct}% · {Math.round(usage.totalTokens / 1000)}k/{Math.round(usage.contextLimit / 1000)}k
-                </span>
-              </div>
+              <CoreBudgetPill totalTokens={usage.totalTokens} contextLimit={usage.contextLimit} />
             )}
 
             <button

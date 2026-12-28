@@ -14,6 +14,7 @@ import type {
 
 export type SettingsTab =
   | 'general'
+  | 'identity'
   | 'openrouter'
   | 'permissions'
   | 'external'
