@@ -164,6 +164,39 @@ pub fn parse_session_story(raw: &str) -> SessionStorySections {
     }
 }
 
+/// Compact per-turn view of `story.md`: keeps `Goal`, `Open Threads`, and the last 3
+/// trajectory beats so `messages[0]` stays bounded while full history remains on disk.
+pub fn render_compact_session_orbit(raw: &str) -> String {
+    if raw.trim().is_empty() {
+        return String::new();
+    }
+    let s = parse_session_story(raw);
+    let beats: Vec<&str> = s
+        .trajectory
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with("_No trajectory"))
+        .collect();
+    let omitted = beats.len().saturating_sub(3);
+    let tail = if beats.is_empty() {
+        "_No trajectory entries recorded yet._".to_string()
+    } else {
+        beats[omitted..].join("\n")
+    };
+    let note = if omitted > 0 {
+        format!("\n_({omitted} earlier trajectory beat(s) on disk — call `brain_read_story` for full history.)_")
+    } else {
+        String::new()
+    };
+    format!(
+        "## Goal\n{}\n\n## Trajectory (Recent){}\n{}\n\n## Open Threads\n{}",
+        if s.goal.trim().is_empty() { "_Not set._" } else { s.goal.trim() },
+        note,
+        tail,
+        if s.open_threads.trim().is_empty() { "_None._" } else { s.open_threads.trim() },
+    )
+}
+
 fn extract_section(raw: &str, heading: &str) -> Option<String> {
     let mut in_section = false;
     let mut lines = Vec::new();
@@ -238,5 +271,15 @@ mod tests {
         )
         .unwrap();
         assert_eq!(after_dup.matches("- [2026-12-20] beat 2").count(), 1);
+    }
+
+    #[test]
+    fn render_compact_session_orbit_keeps_last_three_beats() {
+        let raw = "# Session Story\n## User\nLucas\n## Goal\nShip Phase 1 cleanly.\n## Trajectory\n- beat 1\n- beat 2\n- beat 3\n- beat 4\n- beat 5\n## Open Threads\n- Verify cargo tests\n";
+        let compact = render_compact_session_orbit(raw);
+        assert!(compact.contains("Ship Phase 1 cleanly.") && compact.contains("Verify cargo tests"));
+        assert!(!compact.contains("- beat 1") && !compact.contains("- beat 2"));
+        assert!(compact.contains("- beat 3") && compact.contains("- beat 4") && compact.contains("- beat 5"));
+        assert!(compact.contains("2 earlier trajectory beat(s) on disk"));
     }
 }

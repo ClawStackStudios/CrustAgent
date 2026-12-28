@@ -357,6 +357,7 @@ pub fn dispatch_reconstruction_tool(
             );
         }
         "brain_read_history" => exec_brain_read_history(ctx.paths, ctx.workspace_id, args),
+        "brain_core_file" => crate::tools::core_file_tools::exec_brain_core_file(ctx.paths, args),
         "brain_user_profile" => {
             exec_brain_user_profile(ctx.db, ctx.paths, ctx.workspace_id, ctx.conversation_id, args)
         }

@@ -8,7 +8,7 @@ import type {
   WorkspaceArtifactSummary,
 } from '../lib/types';
 
-export type RightPanelMode = 'artifact' | 'overview' | 'review' | 'terminal' | 'brain';
+export type RightPanelMode = 'artifact' | 'overview' | 'review' | 'files' | 'terminal' | 'brain';
 export type RightPanelTab = 'artifacts' | 'brain';
 export type PanelSide = 'right' | 'left';
 export type DiffSource = 'uncommitted' | 'agent_edits';

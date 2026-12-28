@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle, ArrowDown, FolderPlus, KeyRound, Lock, Sparkles, Unlock, X,
+  AlertTriangle, ArchiveRestore, ArrowDown, FolderPlus, KeyRound, Lock, Sparkles, Unlock, X,
 } from 'lucide-react';
 import { formatIpcError, ipc } from '../../lib/ipc';
 import type { SkillSummary } from '../../lib/types';
@@ -8,6 +8,7 @@ import {
   formatArtifactCommentsPrefix,
   useArtifactCommentsStore,
 } from '../../state/useArtifactCommentsStore';
+import { useArchiveStore } from '../../state/useArchiveStore';
 import { useBrainPanelStore } from '../../state/useBrainPanelStore';
 import { useChatStreamStore } from '../../state/useChatStreamStore';
 import { useSettingsStore } from '../../state/useSettingsStore';
@@ -19,6 +20,7 @@ import { ComposerDock } from './ComposerDock';
 import { MessageTurn } from './MessageTurn';
 import { PermissionGateCard } from './PermissionGateCard';
 import { AskQuestionCard } from './AskQuestionCard';
+import { FirstRunCard } from '../onboarding/FirstRunCard';
 import { EMPTY_QUESTIONS, useQuestionsStore } from '../../state/useQuestionsStore';
 import { EMPTY_STEPS, useStepsStore } from '../../state/useStepsStore';
 import { BackgroundTasksBadge } from './BackgroundTasksBadge';
@@ -33,6 +35,14 @@ export function CenterPane() {
     workspaces, activeWorkspaceId, activeConversationId,
     setRightPanelOpen, addWorkspaceViaDialog, createNewChat,
   } = useWorkbenchStore();
+  const archivedByWorkspace = useArchiveStore((s) => s.archivedByWorkspace);
+  const restoreArchived = useArchiveStore((s) => s.restoreArchived);
+  const isActiveArchived = Boolean(
+    activeConversationId &&
+      Object.values(archivedByWorkspace).some((list) =>
+        list.some((item) => item.record.id === activeConversationId),
+      ),
+  );
   const { apiKeyStatus, models, settings, error: settingsError, openModal, selectModel, unlockVault } = useSettingsStore();
   const {
     detailsByConv, liveTurnsByConv, pendingGatesByConv, usageByConv, nudgeByConv,
@@ -315,15 +325,11 @@ export function CenterPane() {
           ) : (
             <>
               {(detail?.messages.length ?? 0) === 0 && !liveTurn && (
-                <div className="rounded-xl border border-dashed border-[#262c36] bg-[#131820]/60 p-8 text-center">
-                  <p className="text-sm font-medium text-slate-200">
-                    Ready to pair program in <span className="font-mono text-sky-300">{activeWs.name}</span>
-                  </p>
-                  <p className="mt-1.5 text-xs text-slate-400">
-                    Ask CrustAgent to explore files, make targeted edits, run gated terminal checks,
-                    or render a Markdown &amp; Mermaid artifact.
-                  </p>
-                </div>
+                <FirstRunCard
+                  workspaceName={activeWs.name}
+                  selectedModelId={selectedModelId}
+                  onStartInterview={() => void handleSend('/interview')}
+                />
               )}
 
               {detail?.messages.map((m) => (
@@ -469,7 +475,7 @@ export function CenterPane() {
       </div>
 
       {detail && activeConversationId && (
-        <>
+        <div className="mx-auto flex max-h-40 w-full max-w-3xl shrink-0 flex-col gap-1.5 overflow-y-auto px-4 pt-1">
           <GoalStatusBanner
             goalStatus={detail.conversation.goal_status ?? 'inactive'}
             goalPrompt={detail.conversation.goal_prompt ?? null}
@@ -502,29 +508,45 @@ export function CenterPane() {
                 .then(updateConversationRecord);
             }}
           />
-        </>
+        </div>
       )}
 
-      <ComposerDock
-        disabled={composerDisabled}
-        isStreaming={Boolean(liveTurn)}
-        isCompacting={Boolean(compactStage)}
-        models={models}
-        skills={skills}
-        selectedModelId={selectedModelId}
-        usage={usage}
-        compactionThresholdPct={settings.compaction_threshold_pct}
-        reasoningEffort={settings.reasoning_effort ?? 'default'}
-        onChangeReasoningEffort={(effort) => {
-          void useSettingsStore.getState().updateSettings({ reasoning_effort: effort });
-        }}
-        onSelectModel={handleSelectModel}
-        onSend={handleSend}
-        onCancel={() => {
-          if (activeConversationId) void ipc.cancelTurn(activeConversationId);
-        }}
-        onCompact={handleCompact}
-      />
+      {isActiveArchived && activeConversationId ? (
+        <div className="mx-auto w-full max-w-3xl shrink-0 px-4 pb-4 pt-2">
+          <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#262c36] bg-[#131820] px-4 py-3 text-xs text-slate-300">
+            <span>Restore chat to continue conversation</span>
+            <button
+              type="button"
+              onClick={() => void restoreArchived(activeConversationId)}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-sky-500/20 px-3.5 py-1.5 text-xs font-medium text-sky-200 transition hover:bg-sky-500/30"
+            >
+              <ArchiveRestore className="h-3.5 w-3.5" />
+              <span>Restore</span>
+            </button>
+          </div>
+        </div>
+      ) : (
+        <ComposerDock
+          disabled={composerDisabled}
+          isStreaming={Boolean(liveTurn)}
+          isCompacting={Boolean(compactStage)}
+          models={models}
+          skills={skills}
+          selectedModelId={selectedModelId}
+          usage={usage}
+          compactionThresholdPct={settings.compaction_threshold_pct}
+          reasoningEffort={settings.reasoning_effort ?? 'default'}
+          onChangeReasoningEffort={(effort) => {
+            void useSettingsStore.getState().updateSettings({ reasoning_effort: effort });
+          }}
+          onSelectModel={handleSelectModel}
+          onSend={handleSend}
+          onCancel={() => {
+            if (activeConversationId) void ipc.cancelTurn(activeConversationId);
+          }}
+          onCompact={handleCompact}
+        />
+      )}
     </main>
   );
 }

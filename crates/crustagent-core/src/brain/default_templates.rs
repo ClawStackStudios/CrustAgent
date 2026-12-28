@@ -170,3 +170,35 @@ Re-read `myStory.md` in full. Where later evidence confirmed, contradicted, or r
 - High-salience, negative-valence, `Violates`, and `Novel` beats must never be smoothed over.
 </story>
 "#;
+
+pub const DEFAULT_INTERVIEW_SKILL_MD: &str = r#"---
+name: interview
+description: "Optional first-meeting interview to initialize global ~/.crustagent/{IDENTITY,SOUL,USER,TOOLS}.md naturally before working together."
+argument-hint: "[optional focus: user | tools | soul | identity]"
+disable-model-invocation: false
+---
+
+## Purpose
+
+Initialize (or refine) the 4 optional global operating files in `~/.crustagent/` — sibling to `CRUSTAGENT.md`:
+- `IDENTITY.md` (<= 1,000 chars) — who the agent is (`Name`, `Role`, `Vibe`, `Mark`).
+- `SOUL.md` (<= 2,000 chars) — relationship, tone, pushback vs. compliance, boundaries, automation comfort.
+- `USER.md` (<= 4,000 chars, fixed) — who you are, why CrustAgent, building plans, coding style, favorite frameworks, and redlines (`Always` / `Never` / `Prefer`).
+- `TOOLS.md` (<= 2,000 chars) — environment **by user consent**: which tools on the machine the user actually wants the agent to use (`git`/`gh`, `node`/`npm`, `cargo`, `python`, packaging tools).
+
+These files are **global-only** (never created inside workspace repos) and completely optional. If the user skips `/interview`, `myStory.md` and `story.md` remain the backbone.
+
+## Execution (Warm, Natural First Meeting)
+
+1. **Check what already exists** with `brain_core_file(action="read", file=...)` for each of the 4 files so you build on anything hand-written or copied from another instance rather than overwriting blind.
+2. **Pace like a real conversation** (inspired by `grill-me`):
+   - Ask **1-2 concise, branching questions per turn** — never dump a wall of 10 survey questions.
+   - Include a gentle suggested default when helpful so the user can skim or go deep.
+3. **Cover the 4 arcs naturally:**
+   - **You & your mission (`USER.md`):** name/preferred address, why you're using CrustAgent, what you're building or planning.
+   - **Craft & redlines (`USER.md`):** coding style & hard-won tricks, favorite stacks/frameworks, and fastest ways an agent loses your trust.
+   - **Environment by consent (`TOOLS.md`):** ask which tools installed on this machine you actually want the agent to use (only run quick read-only version checks with the user's nod).
+   - **How we work together (`IDENTITY.md` + `SOUL.md`):** agent name/vibe/mark, relationship dynamic, pushback vs. execution, blocker etiquette, and automation comfort.
+4. **Hard preview gate before saving:** Draft all 4 files (staying comfortably within each char cap) in chat and ask for approval. Write nothing until the user says yes.
+5. **Save cleanly:** On approval, call `brain_core_file(action="write", file=..., content=...)` for each approved file and sync the user's name via `brain_user_profile(action="set", user_name=...)`.
+"#;

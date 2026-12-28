@@ -14,12 +14,14 @@ import type {
 
 export type SettingsTab =
   | 'general'
+  | 'identity'
   | 'openrouter'
   | 'permissions'
   | 'external'
   | 'nudges'
   | 'customizations'
   | 'background'
+  | 'about'
   | 'project';
 
 interface SettingsState {

@@ -1,3 +1,4 @@
+pub mod bootstrap_budget;
 pub mod customizations;
 pub mod db;
 pub mod default_templates;
@@ -8,6 +9,8 @@ pub mod plugins;
 pub mod repo;
 pub mod repo_brain;
 pub mod repo_chat;
+pub mod repo_chat_archive;
+pub mod repo_chat_fork;
 pub mod session_story;
 pub mod story;
 pub mod story_markdown;
@@ -19,8 +22,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::brain::default_templates::{
-    DEFAULT_GLOBAL_CRUSTAGENT_MD, DEFAULT_SESSION_CLOSE_SKILL_MD, DEFAULT_SESSION_OPEN_SKILL_MD,
-    DEFAULT_STORY_SKILL_MD,
+    DEFAULT_GLOBAL_CRUSTAGENT_MD, DEFAULT_INTERVIEW_SKILL_MD, DEFAULT_SESSION_CLOSE_SKILL_MD,
+    DEFAULT_SESSION_OPEN_SKILL_MD, DEFAULT_STORY_SKILL_MD,
 };
 use crate::error::{CoreError, CoreResult};
 
@@ -61,6 +64,31 @@ impl BrainPaths {
 
     pub fn global_agents_md(&self) -> PathBuf {
         self.crustagent_home().join("AGENTS.md")
+    }
+
+    pub fn global_identity_md(&self) -> PathBuf {
+        self.crustagent_home().join("IDENTITY.md")
+    }
+
+    pub fn global_soul_md(&self) -> PathBuf {
+        self.crustagent_home().join("SOUL.md")
+    }
+
+    pub fn global_user_md(&self) -> PathBuf {
+        self.crustagent_home().join("USER.md")
+    }
+
+    pub fn global_tools_md(&self) -> PathBuf {
+        self.crustagent_home().join("TOOLS.md")
+    }
+
+    pub fn global_core_file_path(&self, kind: bootstrap_budget::CoreFileKind) -> PathBuf {
+        match kind {
+            bootstrap_budget::CoreFileKind::Identity => self.global_identity_md(),
+            bootstrap_budget::CoreFileKind::Soul => self.global_soul_md(),
+            bootstrap_budget::CoreFileKind::User => self.global_user_md(),
+            bootstrap_budget::CoreFileKind::Tools => self.global_tools_md(),
+        }
     }
 
     /// Dedicated agent customization root: `~/.crustagent/agent/`.
@@ -247,6 +275,10 @@ impl BrainPaths {
         seed_skill_if_missing(
             &self.global_skills_dir().join("story"),
             DEFAULT_STORY_SKILL_MD,
+        )?;
+        seed_skill_if_missing(
+            &self.global_skills_dir().join("interview"),
+            DEFAULT_INTERVIEW_SKILL_MD,
         )?;
 
         sweep_stale_temps(&home);

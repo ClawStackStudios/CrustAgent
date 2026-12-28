@@ -85,3 +85,131 @@ body,
 .hljs-title.function_ {
   color: #a78bfa;
 }
+
+/* TipTap rich markdown composer (Open WebUI-inspired live syntax) */
+.tiptap-composer p {
+  margin: 0.15rem 0;
+}
+.tiptap-composer h1 {
+  font-size: 1.2rem;
+  font-weight: 600;
+  line-height: 1.35;
+  margin: 0.45rem 0 0.25rem;
+  color: #f1f5f9;
+}
+.tiptap-composer h2 {
+  font-size: 1.06rem;
+  font-weight: 600;
+  line-height: 1.35;
+  margin: 0.4rem 0 0.2rem;
+  color: #f1f5f9;
+}
+.tiptap-composer h3 {
+  font-size: 0.95rem;
+  font-weight: 600;
+  margin: 0.35rem 0 0.15rem;
+  color: #e2e8f0;
+}
+.tiptap-composer ul {
+  list-style: disc;
+  padding-left: 1.35rem;
+  margin: 0.2rem 0;
+}
+.tiptap-composer ol {
+  list-style: decimal;
+  padding-left: 1.35rem;
+  margin: 0.2rem 0;
+}
+.tiptap-composer blockquote {
+  border-left: 2px solid rgba(56, 189, 248, 0.5);
+  padding-left: 0.75rem;
+  color: #94a3b8;
+  font-style: italic;
+  margin: 0.25rem 0;
+}
+.tiptap-composer code {
+  border-radius: 0.35rem;
+  background: #1a2230;
+  padding: 0.1rem 0.35rem;
+  font-family: var(--font-mono);
+  font-size: 0.8em;
+  color: #7dd3fc;
+}
+.tiptap-composer pre {
+  border-radius: 0.75rem;
+  border: 1px solid #262c36;
+  background: #0d1117;
+  padding: 0.65rem 0.85rem;
+  margin: 0.35rem 0;
+  overflow-x: auto;
+}
+.tiptap-composer pre code {
+  background: transparent;
+  padding: 0;
+  color: #e2e8f0;
+}
+.tiptap-composer p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  color: #64748b;
+  pointer-events: none;
+}
+
+/* Anatomical Brain Option C subtle ambient motion */
+@keyframes brain-breathe {
+  0%, 100% {
+    opacity: 0.55;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.88;
+    transform: scale(1.035);
+  }
+}
+
+@keyframes brain-dot-pulse {
+  0%, 100% {
+    opacity: 0.35;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.9;
+    transform: scale(1.9);
+  }
+}
+
+@keyframes brain-cloud-bloom {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.brain-breathe {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: brain-breathe 6.5s ease-in-out infinite;
+}
+
+.brain-dot-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: brain-dot-pulse 2.8s ease-in-out infinite;
+}
+
+.brain-cloud-bloom {
+  animation: brain-cloud-bloom 220ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .brain-breathe,
+  .brain-dot-pulse,
+  .brain-cloud-bloom {
+    animation: none;
+  }
+}

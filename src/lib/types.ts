@@ -34,7 +34,9 @@ export interface IpcError {
 }
 
 export interface AppInfo {
+  name: string;
   version: string;
+  license: string;
   brain_dir: string;
   platform: string;
 }
@@ -559,3 +561,17 @@ export type HarnessEvent =
   | { type: 'turn_error'; conversation_id: string; turn_id: string; seq: number; error: IpcError }
   | { type: 'dream_progress'; model_id: string; steps: import('../state/useStepsStore').StepItem[]; chars_received: number; running: boolean }
   | { type: 'dream_report_ready'; proposal_count: number };
+
+export interface WorkspaceFsEntry {
+  name: string;
+  rel_path: string;
+  is_dir: boolean;
+  size: number | null;
+}
+
+export interface WorkspaceFilePreview {
+  rel_path: string;
+  content: string;
+  size: number;
+  truncated: boolean;
+}

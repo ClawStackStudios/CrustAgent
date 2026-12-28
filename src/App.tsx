@@ -1,10 +1,11 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ipc, subscribeEvents } from './lib/ipc';
 import { AutomationsView } from './components/automations/AutomationsView';
 import { CenterPane } from './components/chat/CenterPane';
 import { RightPanel } from './components/panel/RightPanel';
 import { SettingsModal } from './components/settings/SettingsModal';
 import { LeftSidebar } from './components/sidebar/LeftSidebar';
+import { LeftIconRail } from './components/sidebar/LeftSidebarRail';
 import { ProjectSettingsModal } from './components/sidebar/ProjectSettingsModal';
 import { useAutomationsStore } from './state/useAutomationsStore';
 import { useBrainPanelStore } from './state/useBrainPanelStore';
@@ -39,6 +40,29 @@ export function App() {
   const automationsOpen = useAutomationsStore((s) => s.viewOpen);
 
   const dragRef = useRef<'left' | 'panel' | null>(null);
+  const peekTimerRef = useRef<number | null>(null);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [peekOpen, setPeekOpen] = useState(false);
+
+  const clearPeekTimer = () => {
+    if (peekTimerRef.current !== null) {
+      window.clearTimeout(peekTimerRef.current);
+      peekTimerRef.current = null;
+    }
+  };
+  const startPeek = () => {
+    if (useWorkbenchStore.getState().leftSidebarOpen) return;
+    clearPeekTimer();
+    peekTimerRef.current = window.setTimeout(() => setPeekOpen(true), 300);
+  };
+  const endPeek = () => {
+    clearPeekTimer();
+    peekTimerRef.current = window.setTimeout(() => setPeekOpen(false), 120);
+  };
+  useEffect(() => clearPeekTimer, []);
+  useEffect(() => {
+    if (leftSidebarOpen) setPeekOpen(false);
+  }, [leftSidebarOpen]);
 
   // Boot: bind Tauri v2 event channel + hydrate settings & workspaces
   useEffect(() => {
@@ -120,14 +144,14 @@ export function App() {
   useEffect(() => {
     const onMove = (e: PointerEvent) => {
       if (dragRef.current === 'left') {
-        setLeftWidth(e.clientX);
+        setLeftWidth(e.clientX - 52);
       } else if (dragRef.current === 'panel') {
         const side = useBrainPanelStore.getState().panelSide;
         if (side === 'right') {
           setRightWidth(window.innerWidth - e.clientX);
         } else {
           const wb = useWorkbenchStore.getState();
-          const leftOffset = wb.leftSidebarOpen ? wb.leftWidth + 4 : 0;
+          const leftOffset = 52 + (wb.leftSidebarOpen ? wb.leftWidth + 4 : 0);
           setRightWidth(e.clientX - leftOffset);
         }
       }
@@ -158,7 +182,7 @@ export function App() {
     <>
       {panelSide === 'right' && !panelExpanded && panelGutter}
       <div
-        style={{ width: panelExpanded ? 'min(68vw, 920px)' : rightWidth }}
+        style={{ width: panelExpanded ? 'min(80vw, 920px)' : `min(${rightWidth}px, 80vw)` }}
         className="h-full shrink-0"
       >
         <RightPanel />
@@ -168,11 +192,32 @@ export function App() {
   ) : null;
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-[#0d1117] text-slate-100">
+    <div className="relative flex h-screen w-screen overflow-hidden bg-[#0d1117] text-slate-100">
+      <LeftIconRail
+        panelOpen={leftSidebarOpen}
+        filterOpen={filterOpen}
+        onTogglePanel={toggleLeftSidebar}
+        onOpenChats={() => {
+          useAutomationsStore.getState().setViewOpen(false);
+          if (!leftSidebarOpen) toggleLeftSidebar();
+        }}
+        onToggleFilter={() => {
+          useAutomationsStore.getState().setViewOpen(false);
+          if (!leftSidebarOpen) {
+            toggleLeftSidebar();
+            setFilterOpen(true);
+            return;
+          }
+          setFilterOpen((v) => !v);
+        }}
+        onPeekStart={startPeek}
+        onPeekEnd={endPeek}
+      />
+
       {leftSidebarOpen && (
         <>
           <div style={{ width: leftWidth }} className="h-full shrink-0">
-            <LeftSidebar />
+            <LeftSidebar filterOpen={filterOpen} onToggleFilter={setFilterOpen} />
           </div>
           <div
             onPointerDown={() => {
@@ -182,6 +227,17 @@ export function App() {
             className="w-1 shrink-0 cursor-col-resize bg-transparent transition hover:bg-sky-400/40"
           />
         </>
+      )}
+
+      {!leftSidebarOpen && peekOpen && (
+        <div
+          onPointerEnter={clearPeekTimer}
+          onPointerLeave={endPeek}
+          style={{ width: leftWidth }}
+          className="fixed bottom-2 left-[52px] top-2 z-40"
+        >
+          <LeftSidebar filterOpen={filterOpen} onToggleFilter={setFilterOpen} isPeek />
+        </div>
       )}
 
       {panelSide === 'left' && panelSlot}

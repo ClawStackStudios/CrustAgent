@@ -7,7 +7,7 @@ use rusqlite::{params, Connection};
 use crate::brain::{set_file_0600, BrainPaths};
 use crate::error::{CoreError, CoreResult};
 
-const LATEST_MIGRATION_VERSION: i64 = 9;
+const LATEST_MIGRATION_VERSION: i64 = 10;
 
 const MIGRATION_009_MEMORY_TRANSFER_CONTRAST: &str = r#"
 ALTER TABLE memory_nodes ADD COLUMN relational_signature   TEXT NULL;
@@ -329,6 +329,11 @@ CREATE INDEX IF NOT EXISTS idx_perm_rules_ws ON permission_rules(workspace_id);
 CREATE INDEX IF NOT EXISTS idx_allowed_dirs_ws ON workspace_allowed_dirs(workspace_id);
 "#;
 
+const MIGRATION_010_CONVERSATION_ARCHIVE: &str = r#"
+ALTER TABLE conversations ADD COLUMN archived_at TEXT NULL;
+CREATE INDEX IF NOT EXISTS idx_conversations_archived ON conversations(workspace_id, archived_at, updated_at DESC);
+"#;
+
 #[derive(Clone)]
 pub struct BrainDb {
     conn: Arc<Mutex<Connection>>,
@@ -487,6 +492,7 @@ fn run_migrations(conn: &Connection) -> CoreResult<()> {
         (7, "007_automations", MIGRATION_007_AUTOMATIONS),
         (8, "008_memory_graph", MIGRATION_008_MEMORY_GRAPH),
         (9, "009_memory_transfer_contrast", MIGRATION_009_MEMORY_TRANSFER_CONTRAST),
+        (10, "010_conversation_archive", MIGRATION_010_CONVERSATION_ARCHIVE),
     ];
 
     for &(version, name, sql) in migrations {

@@ -1,11 +1,13 @@
-import { Folder, FolderLock, KeyRound, Layers, Moon, Shield, Sliders, Sparkles } from 'lucide-react';
+import { Folder, FolderLock, Info, KeyRound, Layers, Moon, Shield, Sliders, Sparkles, User } from 'lucide-react';
 import { useSettingsStore, type SettingsTab } from '../../state/useSettingsStore';
 import { useWorkbenchStore } from '../../state/useWorkbenchStore';
 import { ModalShell } from '../shared/ModalShell';
+import { AboutHarnessTab } from './AboutHarnessTab';
 import { AllowedDirsEditor } from './AllowedDirsEditor';
 import { BackgroundAgentTab } from './BackgroundAgentTab';
 import { CustomizationsTab } from './CustomizationsTab';
 import { GeneralSettingsTab } from './GeneralSettingsTab';
+import { IdentityProfileTab } from './IdentityProfileTab';
 import { NudgesTab } from './NudgesTab';
 import { OpenRouterTab } from './OpenRouterTab';
 import { PermissionsTab } from './PermissionsTab';
@@ -13,12 +15,14 @@ import { ProjectDetailTab } from './ProjectDetailTab';
 
 const TABS: { id: SettingsTab; label: string; icon: typeof KeyRound }[] = [
   { id: 'general', label: 'General', icon: Sliders },
+  { id: 'identity', label: 'Identity & Profile', icon: User },
   { id: 'openrouter', label: 'OpenRouter & Models', icon: KeyRound },
   { id: 'permissions', label: 'Permissions & Rules', icon: Shield },
   { id: 'external', label: 'External Directories', icon: FolderLock },
   { id: 'nudges', label: 'Custom Nudges', icon: Sparkles },
   { id: 'customizations', label: 'Customizations', icon: Layers },
   { id: 'background', label: 'Background Agent', icon: Moon },
+  { id: 'about', label: 'About Harness', icon: Info },
 ];
 
 export function SettingsModal() {
@@ -93,6 +97,7 @@ export function SettingsModal() {
 
         <div className="min-w-0 flex-1 overflow-y-auto p-5">
           {activeTab === 'general' && <GeneralSettingsTab />}
+          {activeTab === 'identity' && <IdentityProfileTab />}
           {activeTab === 'openrouter' && <OpenRouterTab />}
           {activeTab === 'permissions' && <PermissionsTab />}
           {activeTab === 'external' &&
@@ -111,6 +116,7 @@ export function SettingsModal() {
           {activeTab === 'nudges' && <NudgesTab />}
           {activeTab === 'customizations' && <CustomizationsTab />}
           {activeTab === 'background' && <BackgroundAgentTab />}
+          {activeTab === 'about' && <AboutHarnessTab />}
           {activeTab === 'project' && selectedProjectId && (
             <ProjectDetailTab workspaceId={selectedProjectId} />
           )}

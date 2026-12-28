@@ -4,7 +4,7 @@ use tauri::{Manager, RunEvent};
 
 use crustagent_core::security::redactor::Redactor;
 
-use crate::ipc::{automation_cmds, brain_cmds, chat_cmds, dream_cmds, pty_cmds, settings_cmds, workspace_cmds, AppState};
+use crate::ipc::{automation_cmds, brain_cmds, chat_cmds, dream_cmds, fs_cmds, pty_cmds, settings_cmds, workspace_cmds, AppState};
 
 pub fn run() {
     // Install global secret redactor, redacted tracing subscriber, and redacted panic hook FIRST
@@ -54,12 +54,18 @@ pub fn run() {
             workspace_cmds::remove_allowed_external_dir,
             workspace_cmds::delete_permission_rule,
             workspace_cmds::list_all_workspace_conversations,
+            workspace_cmds::list_archived_workspace_conversations,
             workspace_cmds::list_conversations,
             workspace_cmds::create_conversation,
             workspace_cmds::rename_conversation,
+            workspace_cmds::fork_conversation,
+            workspace_cmds::archive_conversation,
+            workspace_cmds::recall_archived_conversation,
             workspace_cmds::delete_conversation,
             workspace_cmds::get_conversation_detail,
             workspace_cmds::get_workspace_git_diff,
+            fs_cmds::list_workspace_dir,
+            fs_cmds::read_workspace_file,
             chat_cmds::send_message,
             chat_cmds::cancel_turn,
             chat_cmds::resolve_gate,
@@ -94,6 +100,9 @@ pub fn run() {
             brain_cmds::promote_brain_entry,
             brain_cmds::forget_brain_entry,
             brain_cmds::list_agent_edits,
+            brain_cmds::read_global_core_files,
+            brain_cmds::save_global_core_file,
+            brain_cmds::delete_global_core_file,
             dream_cmds::run_corpus_dream,
             dream_cmds::get_latest_dream_report,
             dream_cmds::apply_dream_proposal,

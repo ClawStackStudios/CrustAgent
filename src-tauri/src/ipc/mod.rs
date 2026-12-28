@@ -2,6 +2,7 @@ pub mod automation_cmds;
 pub mod brain_cmds;
 pub mod chat_cmds;
 pub mod dream_cmds;
+pub mod fs_cmds;
 pub mod pty_cmds;
 pub mod settings_cmds;
 pub mod workspace_cmds;
@@ -278,15 +279,19 @@ impl AppState {
 
 #[derive(Debug, Serialize)]
 pub struct AppInfo {
+    pub name: String,
     pub version: String,
+    pub license: String,
     pub brain_dir: String,
     pub platform: String,
 }
 
 #[tauri::command]
-pub fn ping(state: tauri::State<'_, AppState>) -> AppInfo {
+pub fn ping(app: tauri::AppHandle, state: tauri::State<'_, AppState>) -> AppInfo {
     AppInfo {
+        name: app.package_info().name.clone(),
         version: env!("CARGO_PKG_VERSION").to_string(),
+        license: env!("CARGO_PKG_LICENSE").to_string(),
         brain_dir: state.paths.root().display().to_string(),
         platform: std::env::consts::OS.to_string(),
     }

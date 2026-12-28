@@ -29,6 +29,8 @@ import type {
   WebRuleAction,
   WorkspaceArtifactSummary,
   WorkspaceConversationsGroup,
+  WorkspaceFilePreview,
+  WorkspaceFsEntry,
   WorkspaceGitDiff,
   WorkspaceSettingsPayload,
   WorkspaceSummary,
@@ -123,10 +125,30 @@ export const ipc = {
     }),
   renameConversation: (conversationId: string, title: string) =>
     invoke<ConversationRecord>('rename_conversation', { conversationId, title }),
+  forkConversation: (conversationId: string, upToMessageId: string) =>
+    invoke<ConversationSummary>('fork_conversation', { conversationId, upToMessageId }),
+  archiveConversation: (conversationId: string) =>
+    invoke<string>('archive_conversation', { conversationId }),
+  listArchivedWorkspaceConversations: (query?: string) =>
+    invoke<WorkspaceConversationsGroup[]>('list_archived_workspace_conversations', {
+      query: query ?? null,
+    }),
+  recallArchivedConversation: (conversationId: string) =>
+    invoke<ConversationSummary>('recall_archived_conversation', { conversationId }),
   deleteConversation: (conversationId: string) =>
     invoke<void>('delete_conversation', { conversationId }),
   getConversationDetail: (conversationId: string) =>
     invoke<ConversationDetail>('get_conversation_detail', { conversationId }),
+  listWorkspaceDir: (workspaceId: string, relPath?: string | null) =>
+    invoke<WorkspaceFsEntry[]>('list_workspace_dir', {
+      workspaceId,
+      relPath: relPath ?? null,
+    }),
+  readWorkspaceFile: (workspaceId: string, relPath: string) =>
+    invoke<WorkspaceFilePreview>('read_workspace_file', {
+      workspaceId,
+      relPath,
+    }),
 
   // Chat Loop & Gates
   sendMessage: (conversationId: string, content: string, modelId?: string | null) =>
@@ -352,7 +374,24 @@ export const ipc = {
     invoke<import('./types').DreamReport>('apply_dream_proposal', { proposalId }),
   dismissDreamProposal: (proposalId: string) =>
     invoke<import('./types').DreamReport>('dismiss_dream_proposal', { proposalId }),
+  readGlobalCoreFiles: () =>
+    invoke<GlobalCoreFileStatus[]>('read_global_core_files'),
+  saveGlobalCoreFile: (filename: string, content: string) =>
+    invoke<GlobalCoreFileStatus[]>('save_global_core_file', { filename, content }),
+  deleteGlobalCoreFile: (filename: string) =>
+    invoke<GlobalCoreFileStatus[]>('delete_global_core_file', { filename }),
 };
+
+export interface GlobalCoreFileStatus {
+  filename: string;
+  path: string;
+  exists: boolean;
+  content: string;
+  char_count: number;
+  max_chars: number;
+  near_limit: boolean;
+  truncated: boolean;
+}
 
 export function formatIpcError(err: unknown): string {
   if (typeof err === 'object' && err !== null && 'message' in err) {

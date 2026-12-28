@@ -34,21 +34,21 @@ export function ToolRunPill({
     );
 
   return (
-    <div className="inline-block max-w-full align-top">
+    <div className="block max-w-full">
       <button
         type="button"
         onClick={() => setExpanded((e) => !e)}
-        className="inline-flex items-center gap-1.5 rounded-full border border-[#262c36] bg-[#161b22] px-2.5 py-1 text-xs text-slate-200 transition hover:border-sky-400/40"
+        className="inline-flex w-fit max-w-full items-center gap-1.5 rounded-md px-1.5 py-0.5 text-xs text-slate-300 transition hover:bg-[#161b22] hover:text-slate-100 focus-visible:outline-1 focus-visible:outline-offset-[-2px] focus-visible:outline-sky-400/60"
       >
         {icon}
-        <span className="font-medium">{toolSummary || toolName}</span>
+        <span className="truncate font-medium">{toolSummary || toolName}</span>
         {durationMs !== null && durationMs !== undefined && (
-          <span className="font-mono text-[10px] text-slate-500">{durationMs}ms</span>
+          <span className="shrink-0 font-mono text-[10px] text-slate-500">{durationMs}ms</span>
         )}
       </button>
 
       {expanded && (
-        <div className="mt-2 w-full max-w-2xl space-y-2 rounded-lg border border-[#262c36] bg-[#0d1117] p-3 text-xs">
+        <div className="mt-1.5 w-full max-w-2xl space-y-2 rounded-lg border border-[#262c36] bg-[#0d1117] p-3 text-xs">
           <div className="flex items-center justify-between text-[11px] text-slate-400">
             <span className="font-mono text-sky-300">{toolName}</span>
             <span>status: {status}</span>

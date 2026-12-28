@@ -297,6 +297,28 @@ pub fn list_all_workspace_conversations(
 }
 
 #[tauri::command]
+pub fn list_archived_workspace_conversations(
+    state: State<'_, AppState>,
+    query: Option<String>,
+) -> IpcResult<Vec<WorkspaceConversationsGroup>> {
+    let groups = state
+        .db
+        .list_archived_workspace_conversations(query.as_deref())
+        .map_err(|e| map_err(e, &state.redactor))?;
+    Ok(groups
+        .into_iter()
+        .map(|g| WorkspaceConversationsGroup {
+            workspace_id: g.workspace_id,
+            conversations: g
+                .conversations
+                .into_iter()
+                .map(|r| summarize_conversation(&state, r))
+                .collect(),
+        })
+        .collect())
+}
+
+#[tauri::command]
 pub fn create_conversation(
     state: State<'_, AppState>,
     workspace_id: String,
@@ -358,6 +380,78 @@ pub fn rename_conversation(
         .db
         .rename_conversation(&conversation_id, title.trim())
         .map_err(|e| map_err(e, &state.redactor))
+}
+
+#[tauri::command]
+pub fn fork_conversation(
+    state: State<'_, AppState>,
+    conversation_id: String,
+    up_to_message_id: String,
+) -> IpcResult<ConversationSummary> {
+    let record = state
+        .db
+        .fork_conversation(&conversation_id, &up_to_message_id)
+        .map_err(|e| map_err(e, &state.redactor))?;
+    if let Ok(ws) = state.db.get_workspace(&record.workspace_id) {
+        let _ = crustagent_core::brain::session_story::ensure_session_story_initialized(
+            &state.paths,
+            &record.id,
+            &ws.name,
+            &record.created_at,
+        );
+        let user_name = crustagent_core::brain::history::resolve_effective_user_profile(
+            &state.paths,
+            &record.id,
+        )
+        .map(|p| p.user_name);
+        let _ = crustagent_core::brain::history::upsert_history_entry(
+            &state.paths,
+            &crustagent_core::brain::history::HistoryEntry {
+                id: record.id.clone(),
+                user_name,
+                workspace: ws.root_path,
+                workspace_id: ws.id,
+                title: record.title.clone(),
+                started_at: record.created_at.clone(),
+                last_active_at: record.updated_at.clone(),
+                story_path: state
+                    .paths
+                    .conversation_story_path(&record.id)
+                    .display()
+                    .to_string(),
+            },
+        );
+    }
+    Ok(ConversationSummary {
+        record,
+        has_active_turn: false,
+        pending_gate_count: 0,
+    })
+}
+
+#[tauri::command]
+pub fn archive_conversation(
+    state: State<'_, AppState>,
+    conversation_id: String,
+) -> IpcResult<String> {
+    state.loop_engine.cancel_turn(&conversation_id);
+    state
+        .db
+        .archive_conversation(&conversation_id)
+        .map_err(|e| map_err(e, &state.redactor))?;
+    Ok(conversation_id)
+}
+
+#[tauri::command]
+pub fn recall_archived_conversation(
+    state: State<'_, AppState>,
+    conversation_id: String,
+) -> IpcResult<ConversationSummary> {
+    let record = state
+        .db
+        .recall_archived_conversation(&conversation_id)
+        .map_err(|e| map_err(e, &state.redactor))?;
+    Ok(summarize_conversation(&state, record))
 }
 
 #[tauri::command]
