@@ -20,6 +20,7 @@ import { ComposerDock } from './ComposerDock';
 import { MessageTurn } from './MessageTurn';
 import { PermissionGateCard } from './PermissionGateCard';
 import { AskQuestionCard } from './AskQuestionCard';
+import { FirstRunCard } from '../onboarding/FirstRunCard';
 import { EMPTY_QUESTIONS, useQuestionsStore } from '../../state/useQuestionsStore';
 import { EMPTY_STEPS, useStepsStore } from '../../state/useStepsStore';
 import { BackgroundTasksBadge } from './BackgroundTasksBadge';
@@ -324,15 +325,11 @@ export function CenterPane() {
           ) : (
             <>
               {(detail?.messages.length ?? 0) === 0 && !liveTurn && (
-                <div className="rounded-xl border border-dashed border-[#262c36] bg-[#131820]/60 p-8 text-center">
-                  <p className="text-sm font-medium text-slate-200">
-                    Ready to pair program in <span className="font-mono text-sky-300">{activeWs.name}</span>
-                  </p>
-                  <p className="mt-1.5 text-xs text-slate-400">
-                    Ask CrustAgent to explore files, make targeted edits, run gated terminal checks,
-                    or render a Markdown &amp; Mermaid artifact.
-                  </p>
-                </div>
+                <FirstRunCard
+                  workspaceName={activeWs.name}
+                  selectedModelId={selectedModelId}
+                  onStartInterview={() => void handleSend('/interview')}
+                />
               )}
 
               {detail?.messages.map((m) => (
