@@ -319,6 +319,17 @@ pub fn tool_schemas_for_mode(mode: SchemaMode) -> Vec<Value> {
         ));
 
         schemas.push(fn_schema(
+            "brain_core_file",
+            "Read or write one of the 4 optional global identity files in ~/.crustagent/ (IDENTITY.md <=1000, SOUL.md <=2000, USER.md <=4000, TOOLS.md <=2000 chars). Global-only, sibling to CRUSTAGENT.md.",
+            serde_json::from_value(json!({
+                "action": { "type": "string", "enum": ["read", "write"] },
+                "file": { "type": "string", "enum": ["IDENTITY.md", "SOUL.md", "USER.md", "TOOLS.md"] },
+                "content": { "type": "string", "description": "Markdown body required when action='write'." }
+            })).unwrap(),
+            vec!["action", "file"],
+        ));
+
+        schemas.push(fn_schema(
             "brain_read_story",
             "Read brain/<conversation-id>/story.md verbatim (current or prior same-workspace session).",
             serde_json::from_value(json!({

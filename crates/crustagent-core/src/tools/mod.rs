@@ -2,6 +2,7 @@ pub mod agent_edits;
 pub mod artifacts;
 pub mod ask_question;
 pub mod brain_tools;
+pub mod core_file_tools;
 pub mod fs_multi_replace;
 pub mod fs_read;
 pub mod fs_write;

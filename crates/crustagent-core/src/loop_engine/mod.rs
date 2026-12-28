@@ -309,6 +309,7 @@ impl LoopEngine {
         let mut pending_stop_nudge: Option<EphemeralNudge> = initial_nudge;
         let (mut last_error_sig, mut error_strikes) = (None, 0usize);
         let mut last_usage: Option<TokenUsage> = None;
+        let mut seen_truncation_sigs = std::collections::HashSet::<String>::new();
 
         'continuation: loop {
             let mut compacted_this_batch = false;
@@ -391,6 +392,20 @@ impl LoopEngine {
                     }
                 }
 
+                let mut extras = build_session_context_extras(
+                    &self.db, &self.paths, &ws, &conv, &boundary, invoked_skill.take(),
+                );
+                if let Some(sig) = extras.core_files.truncation_signature.take() {
+                    if seen_truncation_sigs.insert(sig.clone()) {
+                        let warn = format!(
+                            "Global identity file(s) in ~/.crustagent/ exceeded their char cap and were 75/25 head-tail trimmed ({sig}). Tighten them to preserve full context."
+                        );
+                        match nudge {
+                            Some(ref mut n) => { n.names.push("CoreBudget".into()); n.prompt.push('\n'); n.prompt.push_str(&warn); }
+                            None => nudge = Some(EphemeralNudge { names: vec!["CoreBudget".into()], kind: "core_budget".into(), prompt: warn }),
+                        }
+                    }
+                }
                 if let Some(ref n) = nudge {
                     self.sink.emit(HarnessEvent::NudgeInjected {
                         conversation_id: conversation_id.to_string(), turn_id: state.turn_id.clone(),
@@ -398,10 +413,6 @@ impl LoopEngine {
                         summary: n.names.join(" + "),
                     });
                 }
-
-                let extras = build_session_context_extras(
-                    &self.db, &self.paths, &ws, &conv, &boundary, invoked_skill.take(),
-                );
                 let (mut req, est_tokens) = assemble_chat_request_with_extras(
                     model_id, supports_tools && !is_wrap_up, false, &ws, &boundary, mode,
                     &promoted_txt, &story_txt, checkpoint.as_ref(), &verbatim, nudge.as_ref(), Some(&extras),

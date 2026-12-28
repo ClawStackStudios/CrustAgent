@@ -3,6 +3,7 @@ use std::path::Path;
 
 use serde::Serialize;
 
+use crate::brain::bootstrap_budget::load_global_core_files;
 use crate::brain::customizations::{
     discover_skills, extract_manual_rule_mentions, load_customizations, load_manual_rule,
     load_skill_by_name, match_glob_rules, LoadedRule, LoadedSkill,
@@ -174,7 +175,9 @@ pub fn build_session_context_extras(
     let matched_glob_rules = match_glob_rules(&customizations.rules, &active_paths, ws_root);
 
     SessionContextExtras {
-        customizations, workflows,
+        customizations,
+        core_files: load_global_core_files(paths),
+        workflows,
         session_mode: Some(conv.session_mode), session_intent: conv.session_intent.clone(),
         plan_locked: conv.plan_mode.is_locked(),
         user_profile: resolve_effective_user_profile(paths, &conv.id), session_story_md,

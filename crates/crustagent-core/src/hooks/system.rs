@@ -9,6 +9,7 @@ pub fn is_brain_tool(name: &str) -> bool {
             | "story_update_sections"
             | "brain_promote"
             | "brain_forget"
+            | "brain_core_file"
     )
 }
 
@@ -73,7 +74,7 @@ pub fn evaluate_system_pre_tool_use(ctx: &HookContext<'_>) -> HookOutcome {
         return HookOutcome::default();
     }
 
-    if ctx.session_mode.is_locked() && !is_reconstruction_tool(ctx.tool_name) {
+    if ctx.session_mode.is_locked() && !is_reconstruction_tool(ctx.tool_name) && !(ctx.tool_name == "brain_core_file" && ctx.args.get("action").and_then(|v| v.as_str()) == Some("read")) {
         return HookOutcome {
             decision: HookDecision::Deny,
             gate_label: Some("reconstruction_locked".into()),
@@ -84,7 +85,7 @@ pub fn evaluate_system_pre_tool_use(ctx: &HookContext<'_>) -> HookOutcome {
         };
     }
 
-    if ctx.plan_locked && !is_plan_allowed_tool(ctx.tool_name) {
+    if ctx.plan_locked && !is_plan_allowed_tool(ctx.tool_name) && !(ctx.tool_name == "brain_core_file" && ctx.args.get("action").and_then(|v| v.as_str()) == Some("read")) {
         return HookOutcome {
             decision: HookDecision::Deny,
             gate_label: Some("plan_locked".into()),

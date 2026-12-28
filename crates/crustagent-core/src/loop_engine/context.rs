@@ -1,7 +1,11 @@
 use serde_json::Value;
 
+use crate::brain::bootstrap_budget::{
+    render_core_files_section, render_project_story_digest, CoreFilesBundle,
+};
 use crate::brain::customizations::{CustomizationBundle, LoadedRule, LoadedSkill};
 use crate::brain::history::{HistoryEntry, UserProfile};
+use crate::brain::session_story::render_compact_session_orbit;
 use crate::brain::workflows::{LoadedWorkflow, WorkflowSummary};
 use crate::brain::types::{
     ArtifactRecord, CompactionCheckpointRecord, MessageRecord, PermissionMode, SessionMode,
@@ -43,6 +47,7 @@ pub struct EphemeralNudge {
 #[derive(Debug, Clone, Default)]
 pub struct SessionContextExtras {
     pub customizations: CustomizationBundle,
+    pub core_files: CoreFilesBundle,
     pub session_mode: Option<SessionMode>,
     pub session_intent: Option<String>,
     pub plan_locked: bool,
@@ -142,6 +147,10 @@ pub fn assemble_chat_request_with_extras(
             }
         }
 
+        if !ex.core_files.files.is_empty() {
+            sys.push_str(&render_core_files_section(&ex.core_files));
+        }
+
         if !ex.customizations.skills.is_empty() {
             sys.push_str("\n\n## Available Skills (Progressive Disclosure — invoke via /<name> or `read_skill`)\n");
             for sk in &ex.customizations.skills {
@@ -195,8 +204,9 @@ pub fn assemble_chat_request_with_extras(
     }
 
     if !story_block.trim().is_empty() {
+        let (digest, _) = render_project_story_digest(story_block);
         sys.push_str("\n\n## What You Remember About This Project (`myStory.md`)\n");
-        sys.push_str(story_block.trim());
+        sys.push_str(digest.trim());
     }
 
     if let Some(ex) = extras {
@@ -217,8 +227,9 @@ pub fn assemble_chat_request_with_extras(
             ));
         }
         if !ex.session_story_md.trim().is_empty() {
-            sys.push_str("\n\n## Your Current Session Thread (`story.md`)\n");
-            sys.push_str(ex.session_story_md.trim());
+            let orbit = render_compact_session_orbit(&ex.session_story_md);
+            sys.push_str("\n\n## Your Current Session Thread (`story.md` — Compact Orbit)\n");
+            sys.push_str(orbit.trim());
         }
         if !ex.active_artifacts.is_empty() {
             sys.push_str("\n\n## Artifacts You Have Written In This Session (Newest First)\n");
