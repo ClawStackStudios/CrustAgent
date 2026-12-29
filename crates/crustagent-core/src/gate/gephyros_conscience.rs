@@ -86,6 +86,24 @@ pub fn build_conscience_prompt(
     ))
 }
 
+/// Variant of `build_conscience_prompt` that attaches the compact labels-only memory index
+/// so Socratic questions can ground internal insights in known project scars.
+pub fn build_conscience_prompt_with_memory(
+    state: &LoopDriftState,
+    session_intent: &str,
+    recent_delta: &str,
+    memory_index: &str,
+    redactor: &Redactor,
+) -> Option<String> {
+    let mut prompt = build_conscience_prompt(state, session_intent, recent_delta, redactor)?;
+    let trimmed = memory_index.trim();
+    if !trimmed.is_empty() {
+        prompt.push_str("\nKnown scars/patterns (labels only):\n");
+        prompt.push_str(&truncate_redacted(trimmed, redactor));
+    }
+    Some(prompt)
+}
+
 fn sanitize_conscience_question(raw: &str) -> Option<String> {
     let flattened: String = raw
         .chars()

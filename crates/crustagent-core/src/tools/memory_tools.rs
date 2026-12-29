@@ -77,6 +77,85 @@ pub fn is_current_turn_web_tainted(db: &BrainDb, conversation_id: &str) -> bool 
     })
 }
 
+pub const MEMORY_INDEX_MAX_CHARS: usize = 1_500;
+
+/// Build a tiny, labels-only standing index of non-silent `memory_nodes` (zero bodies,
+/// zero `silent`/`dissolved` entries). Shared by `messages[0]` (recognition over recall)
+/// and the Gephyros slow-lane Socratic conscience (grounding nudges in known past scars).
+pub fn render_memory_index(db: &BrainDb, workspace_id: Option<&str>, max_chars: usize) -> String {
+    if max_chars < 80 {
+        return String::new();
+    }
+    let nodes = db
+        .with_conn(|conn| {
+            let store = MemoryStore::new(conn);
+            store.list_nodes()
+        })
+        .unwrap_or_default();
+
+    let mut ranked: Vec<_> = nodes
+        .into_iter()
+        .filter(|n| n.retrieval_state.as_str() != "silent")
+        .filter(|n| match workspace_id {
+            Some(ws) => n.workspace_id.is_none() || n.workspace_id.as_deref() == Some(ws),
+            None => true,
+        })
+        .collect();
+    if ranked.is_empty() {
+        return String::new();
+    }
+
+    ranked.sort_by(|a, b| {
+        let score_a = a.retrieval_state.gain() * (1.0 + a.weight.max(0.0).ln_1p());
+        let score_b = b.retrieval_state.gain() * (1.0 + b.weight.max(0.0).ln_1p());
+        score_b
+            .total_cmp(&score_a)
+            .then_with(|| b.last_validated_at.cmp(&a.last_validated_at))
+            .then_with(|| a.id.cmp(&b.id))
+    });
+
+    let mut out = String::from(
+        "## Indexed Memory (Labels Only — call `memory_get(node_id)` for details)\n",
+    );
+    let mut omitted = 0usize;
+    let footer_reserve = 72usize;
+
+    for node in ranked {
+        let clean_title: String = node
+            .title
+            .chars()
+            .map(|c| if c.is_control() { ' ' } else { c })
+            .take(80)
+            .collect();
+        let sig = node
+            .relational_signature
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| format!(" ({s})"))
+            .unwrap_or_default();
+        let line = format!(
+            "- `{}` [{}] {}{}\n",
+            node.id,
+            node.register.as_str(),
+            clean_title.trim(),
+            sig
+        );
+        if out.chars().count() + line.chars().count() + footer_reserve > max_chars {
+            omitted += 1;
+            continue;
+        }
+        out.push_str(&line);
+    }
+
+    if omitted > 0 {
+        out.push_str(&format!(
+            "_({omitted} more node(s) omitted — call `memory_search(query)` to look them up.)_"
+        ));
+    }
+    out.trim_end().to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -133,5 +212,52 @@ mod tests {
 
         let missing = exec_memory_get(&db, &json!({ "node_id": "nope" })).unwrap();
         assert_eq!(missing["found"], false);
+
+        let index = render_memory_index(&db, None, MEMORY_INDEX_MAX_CHARS);
+        assert!(index.contains("mem-1"));
+        assert!(index.contains("[pattern]"));
+        assert!(index.contains("Portal Context Menu"));
+        assert!(index.contains("absolute-dropdown-clipped-by-overflow-scroll"));
+        assert!(!index.contains("createPortal to escape overflow clipping"));
+    }
+
+    #[test]
+    fn render_memory_index_excludes_silent_and_empty_returns_empty() {
+        let db = BrainDb::open_in_memory().unwrap();
+        assert_eq!(render_memory_index(&db, None, MEMORY_INDEX_MAX_CHARS), "");
+
+        let silent = MemoryNode {
+            id: "mem-silent".into(),
+            workspace_id: None,
+            conversation_id: None,
+            tier: MemoryTier::Dissolved,
+            register: MemoryRegister::Learning,
+            retrieval_state: RetrievalState::Silent,
+            source_origin: SourceOrigin::AgentSelf,
+            title: "Should Never Appear".into(),
+            content: "Hidden body".into(),
+            salience: 1,
+            valence: MemoryValence::Neutral,
+            script_match: None,
+            weight: 10.0,
+            pinned: false,
+            woven_state: None,
+            awaiting_condition: None,
+            shaped_mechanism: None,
+            shaped_breaks_if: None,
+            shaped_tax: None,
+            relational_signature: None,
+            contrast_attempted: None,
+            contrast_failed_why: None,
+            contrast_resolved_with: None,
+            mapping_note: None,
+            anchor_path: None,
+            git_hash: None,
+            first_observed_at: "2026-12-01T00:00:00Z".into(),
+            last_validated_at: "2026-12-01T00:00:00Z".into(),
+        };
+        db.with_conn(|conn| MemoryStore::new(conn).upsert_node(&silent))
+            .unwrap();
+        assert_eq!(render_memory_index(&db, None, MEMORY_INDEX_MAX_CHARS), "");
     }
 }

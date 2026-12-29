@@ -53,6 +53,7 @@ pub struct SessionContextExtras {
     pub plan_locked: bool,
     pub user_profile: Option<UserProfile>,
     pub session_story_md: String,
+    pub memory_index: String,
     pub active_artifacts: Vec<ArtifactRecord>,
     pub recent_sessions: Vec<HistoryEntry>,
     pub recent_workspace_artifacts: Vec<WorkspaceArtifactSummary>,
@@ -210,6 +211,10 @@ pub fn assemble_chat_request_with_extras(
     }
 
     if let Some(ex) = extras {
+        if !ex.memory_index.trim().is_empty() {
+            sys.push_str("\n\n");
+            sys.push_str(ex.memory_index.trim());
+        }
         if let Some(mode) = ex.session_mode {
             if mode.is_locked() {
                 sys.push_str(&format!(
