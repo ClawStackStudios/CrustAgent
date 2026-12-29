@@ -3,6 +3,7 @@ pub mod artifacts;
 pub mod ask_question;
 pub mod brain_tools;
 pub mod core_file_tools;
+pub mod memory_tools;
 pub mod fs_multi_replace;
 pub mod fs_read;
 pub mod fs_write;
@@ -144,6 +145,35 @@ where
     } else {
         pre_resolved
     };
+
+    // Web-taint guard (mirrors OpenClaw write-path boundary): if web_fetch or web_search ran
+    // in the current turn, require explicit user approval before mutating global identity files.
+    if tool_name == "brain_core_file" {
+        if eff_args.get("action").and_then(Value::as_str) == Some("write")
+            && crate::tools::memory_tools::is_current_turn_web_tainted(ctx.db, ctx.conversation_id)
+        {
+            let target = eff_args.get("file").and_then(Value::as_str).unwrap_or("core file");
+            let spec = GatePromptSpec {
+                tool_name: tool_name.to_string(),
+                tool_summary: tool_summary.to_string(),
+                reason: GateReason::ProtectedCustomization,
+                reason_detail: "Network content (web_fetch/web_search) was read in this turn. Confirm before updating persistent global identity files.".into(),
+                target_display: sanitize_display(target),
+                allow_prefix_option: false,
+                suggested_prefix: None,
+                allow_site_options: false,
+                suggested_site: None,
+            };
+            let (_gate_label, denied) =
+                resolve_verdict(ctx, GateVerdict::Prompt(spec), None, on_gate_request, on_gate_resolved)
+                    .await?;
+            if let Some(denied_res) = denied {
+                return Ok(denied_res);
+            }
+        }
+        return dispatch_reconstruction_tool(ctx, tool_name, eff_args)
+            .ok_or_else(|| CoreError::Internal("brain_core_file dispatch missing".into()))?;
+    }
 
     if let Some(res) = dispatch_reconstruction_tool(ctx, tool_name, eff_args) {
         return res;

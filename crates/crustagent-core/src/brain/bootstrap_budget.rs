@@ -200,7 +200,7 @@ pub fn render_project_story_digest(raw: &str) -> (String, bool) {
     );
     let digest = trimmed[tail_start..].trim_start();
     let out = format!(
-        "_(Earlier project history omitted — {total_chars} chars total. Call `brain_read_story` if prior context seems missing.)_\n\n{digest}"
+        "_(Earlier project history omitted — {total_chars} chars total. Call `memory_search` or `brain_read_story` if prior context seems missing.)_\n\n{digest}"
     );
     (out, true)
 }
