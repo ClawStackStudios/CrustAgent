@@ -1,0 +1,58 @@
+name: 🛡️ Task A — Core Engine / Security / Memory
+description: Pure Rust core engine, SQLite migration, security boundary, or memory task
+title: "[Task A]: "
+labels: ["pillar:stage", "task:engine", "dual-gate:staged"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ### 🛡️ Task A: Generative & Falsifiable Core Engine Specification
+        Every clause must trace through `crates/crustagent-core/` and `src-tauri/` IPC, and be backed by automated `cargo test -p crustagent-core` assertions.
+  - type: dropdown
+    id: milestone_target
+    attributes:
+      label: Target Milestone
+      options:
+        - "v0.0.0.2 — Live Gephyros, Release Bundles & Polish"
+        - "v0.0.0.3 — Future Milestone"
+        - "Unscheduled / Backlog"
+    validations:
+      required: true
+  - type: dropdown
+    id: security_layer
+    attributes:
+      label: Subsystem Touched
+      options:
+        - "gate / policy / HardSafetyFloor / prefix"
+        - "loop_engine / ReAct / prefix_cache / Gephyros"
+        - "tools / WorkspaceBoundary / PTY / web_fetch"
+        - "brain / memory FTS5 / SQLite migrations"
+        - "hooks / customizations / plugins"
+        - "security / keyring / vault / redactor"
+        - "automations / openrouter"
+    validations:
+      required: true
+  - type: textarea
+    id: specification
+    attributes:
+      label: Generative Specification Clauses
+      description: Numbered architectural clauses detailing exact invariants, bounds, and failure modes.
+      placeholder: "1. Keep all code files under 300 LOC and nesting <= 3...\n2. Fail loud on missing state..."
+    validations:
+      required: true
+  - type: textarea
+    id: test_oracle
+    attributes:
+      label: Falsifiable Test Oracle
+      description: Exact Rust test module/cases proving this engine holds.
+      placeholder: "cargo test -p crustagent-core gate::gephyros_loop: proves..."
+    validations:
+      required: true
+  - type: checkboxes
+    id: invariants
+    attributes:
+      label: Core Architectural Invariants
+      options:
+        - label: Zero plaintext API keys in SQLite, logs, or WebView JS memory
+        - label: Forward-only SQLite migrations (never mutate shipped migrations)
+        - label: All modified Rust/TS code files remain under 300 LOC with nesting <= 3

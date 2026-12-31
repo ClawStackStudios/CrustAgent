@@ -1,0 +1,34 @@
+name: 🎨 Task B — UI Component & 4-Zone Docs Walk
+description: Frontend React/Workbench component and 4-zone documentation parity sweep
+title: "[Task B]: "
+labels: ["pillar:stage", "task:ui-docs", "dual-gate:staged"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ### 🎨 Task B: UI Presentation & Documentation Parity
+        Pairs with Task A to deliver the React/Tauri workbench surface and ensure documentation bows to shipped code.
+  - type: input
+    id: paired_task
+    attributes:
+      label: Paired Task A Issue Number
+      placeholder: "#1"
+    validations:
+      required: false
+  - type: textarea
+    id: ui_components
+    attributes:
+      label: Component & Visual Invariants
+      description: Specific components modified, obsidian/pillbox tokens applied, and portal/overflow states checked.
+      placeholder: "BrainNodeMap.tsx: Ensure..."
+    validations:
+      required: true
+  - type: checkboxes
+    id: walk_the_docs
+    attributes:
+      label: 4-Zone Documentation Verification
+      options:
+        - label: "Zone 1: User & Workbench Guides (docs/guide/*.md)"
+        - label: "Zone 2: Architecture, Security & Customizations (docs/{architecture,security,customizations}/*.md)"
+        - label: "Zone 3: Root Specs (README.md, QUICKSTART.md, ARCHITECTURE.md, SECURITY.md)"
+        - label: "Zone 4: VitePress Build & Link Check (npm run docs:build)"

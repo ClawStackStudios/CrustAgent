@@ -1,0 +1,48 @@
+name: 🤝 Dual-Testing Teamwork Sign-Off Gate
+description: Automated CI + live Tauri desktop physical verification gate
+title: "[Gate Sign-Off]: "
+labels: ["dual-gate:testing-handshake"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ### 🤝 Dual-Testing Teamwork Protocol
+        Ensures both GitHub Actions cloud verification and live `tauri dev` / release binary inspection pass before closing a milestone.
+  - type: input
+    id: milestone_ref
+    attributes:
+      label: Milestone / Feature Slice
+      placeholder: "v0.0.0.2 — Gephyros Live Wiring"
+    validations:
+      required: true
+  - type: input
+    id: ci_run_url
+    attributes:
+      label: GitHub Actions CI Run URL
+      placeholder: "https://github.com/ClawStackStudios/CrustAgent/actions/runs/..."
+    validations:
+      required: true
+  - type: checkboxes
+    id: agent_verification
+    attributes:
+      label: Agent Automated Gate (Cloud Runner)
+      options:
+        - label: Frontend typecheck & production bundle passed (`npm run typecheck && npm run build`)
+        - label: Headless Rust core tests passed (`cargo test -p crustagent-core`)
+        - label: Full Rust workspace check passed (`cargo check --workspace`)
+        - label: VitePress documentation compiled cleanly (`npm run docs:build`)
+  - type: textarea
+    id: live_checklist
+    attributes:
+      label: Live Physical Verification Checklist (Lucas)
+      description: Numbered steps verified in the running `tauri dev` app or `.AppImage`/`.deb` release binary.
+      placeholder: "1. Launch CrustAgent -> verify...\n2. Switch Default <-> Turbo -> verify..."
+    validations:
+      required: true
+  - type: checkboxes
+    id: lucas_signoff
+    attributes:
+      label: Lucas Human Gate Sign-Off
+      options:
+        - label: Physical verification successful in running desktop app
+        - label: Ready to merge and advance milestone
