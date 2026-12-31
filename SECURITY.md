@@ -192,5 +192,17 @@ Before tagging `v0.0.0.1` (and any subsequent release), the following checks mus
 | **`T16`** | Hung or FD-leaking command hooks freezing tool dispatch | Closed `stdin`, `setpgid` group kill on `10s`/`30s` timeout + `CancellationToken`, `64 KiB` stdout cap, fail-closed `ask`/`deny`. |
 | **`T17`** | Runaway `/goal` loops or surprise API spend on cold restart | Default `25`-continuation ceiling (`Continue +25`), 3-strike identical-error pause, cold-boot `active → paused` transition. |
 | **`T18`** | Hostile `.git/config` `core.fsmonitor` / `diff.external` RCE in `ReviewView` | `tools/git_diff.rs` hardcodes `-c core.fsmonitor=false -c diff.external= --no-ext-diff --no-textconv` + `Redactor` pass + `256 KiB` cap. |
-| **Plugin Isolation** | Plugin-bundled `hooks.json` / `hooks/` smuggling | `hooks/user_loader.rs` and `brain/plugins.rs` ignore plugin hooks completely and surface advisory paths in `CustomizationsTab`. |
+| **Plugin Isolation** | Plugin-bundled `hooks.json` / `hooks/` smuggling | `hooks/user_loader.rs` and `brain/plugins.rs` ignore plugin hooks by default unless explicitly opted in via `allow_hooks` per plugin in `config.json`. |
+
+---
+
+## 7. Global Identity & Memory Write-Path Hardening
+
+| Control | Threat / Surface | Enforced Behavior |
+| :--- | :--- | :--- |
+| **Hard-Blocked Brain Writes (`hooks/system.rs:102–112`)** | Direct `write_to_file` / `replace_file_content` mutating `~/.crustagent/**` (`vault.enc`, `.vault.key`, `config.json`, `CRUSTAGENT.md`) | Immutable System `PreToolUse` hook unconditionally denies workspace write tools targeting `~/.crustagent/`. |
+| **Enum-Restricted `brain_core_file` (`tools/core_file_tools.rs`)** | Path traversal or arbitrary global file writes during `/interview` | Accepts only `IDENTITY.md`, `SOUL.md`, `USER.md`, or `TOOLS.md`; rejects symlinks via `symlink_metadata`, writes with strict `0600` perms, enforces fixed per-file char caps (`USER.md ≤ 4,000`), and allows only `read` while `ReconstructionLocked` or `PlanLocked`. |
+| **Turn-Level Web-Taint Guard (`tools/memory_tools.rs`, `tools/mod.rs`)** | Indirect prompt injection from fetched web pages poisoning persistent global identity or long-term habits | `is_current_turn_web_tainted()` checks whether `web_fetch` or `web_search` succeeded since the latest `user` message; if tainted, both `brain_core_file(action="write")` and `brain_promote` force an explicit user confirmation gate (`GateReason::ProtectedCustomization`). |
+| **Silent-Node Isolation (`memory/store.rs`, `tools/memory_tools.rs`)** | Dissolved/forgotten traces leaking back into active prompt context | `memory_search` and `render_memory_index` strictly exclude `retrieval_state = 'silent'` nodes and never inject raw node bodies into `messages[0]`. |
+
 

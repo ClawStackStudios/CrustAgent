@@ -337,3 +337,20 @@ Evaluated **before** Secure/Turbo mode and **never** bypassed:
 - **Slash Commands, Workflows, Rules & Plugins (`loop_engine/goal_loop.rs`, `session_lock.rs`, `brain/{workflows,plugins,customizations}.rs`):** `/goal`, `/cancel-goal`, `/plan`, `/session-open`, `/compact`, 4-tier `/` router (`Built-in > Workflow > Skill > Plain`), `workflows/*.md` respecting `Secure / Turbo`, `glob`/`@rule:`/`@[label](path)` rules in the KV-cache-safe dynamic tail, and local `plugins/<name>/` (`plugin.json` + `~/.crustagent/config.json`, zero hooks).
 - **3-Pane Visual Workbench (`ProjectTree.tsx`, `PanelTopBar.tsx`, `Overview/Review/TerminalView.tsx`):** Nested `Projects > Chats` sidebar with live status dots, conversation-scoped `useBrainPanelStore`, `[Overview | Review | Terminal | Brain] | [Artifact Tabs] | [⇄ ⤢ ✕]`, and safe read-only `tools/git_diff.rs` (`T18`).
 
+---
+
+## 9. Cohesive Memory, Global Identity & KV-Cache Context Synthesis (Migrations `006`–`010`)
+
+- **Migrations `006`–`010`:** Automations & runs, cross-conversation Dreamer reports, SQLite graph + FTS5 memory engine (`008`: `memory_nodes`, `memory_edges`, `memory_fts`), transfer/contrast columns (`009`: `relational_signature`, `contrast_*`, `mapping_note`), and non-destructive conversation archiving (`010`: `conversations.archived_at`).
+- **Global Home Layout (`brain/mod.rs`):** Global customization directories live under `~/.crustagent/agent/{rules,skills,plugins,workflows,hooks,plugin-data}/`; per-conversation brains live under `~/.crustagent/brain/conversations/<id>/`. Optional global operating identity files (`~/.crustagent/{IDENTITY,SOUL,USER,TOOLS}.md`, sibling to `CRUSTAGENT.md`) are global-only, never created on boot, officially initialized by `/interview`, and passively loaded at `CRUSTAGENT.md` authority level whenever any subset exists.
+- **Budgeting & Frozen KV-Cache Prefix (`brain/bootstrap_budget.rs`, `loop_engine/prefix_cache.rs`):**
+  - UTF-8 `char_indices()`-safe `75/25` head-tail trimming with caps: `IDENTITY.md ≤ 1,000`, `SOUL.md ≤ 2,000`, `USER.md ≤ 4,000` (fixed), `TOOLS.md ≤ 2,000`, `promoted.md ≤ 3,200`, `myStory.md` digest `≤ 2,800`, and labels-only `## Indexed Memory` `≤ 1,500` chars.
+  - `ConversationContextCache` (hosted inside `LoopEngine`) freezes `messages[0]` per `(conversation_id, checkpoint_id, model_id, permission_mode, session_mode, plan_locked, core_files_fingerprint)` epoch so mid-session `story_append` / `write_artifact` calls never bust KV prompt caching.
+  - Live `story.md` Compact Orbit (`Goal` + `Open Threads` + last `3` beats) and `active_artifacts` move into the `<ADDITIONAL_METADATA>` turn tail, delta-deduped by hash so unchanged steps emit `0` duplicate tokens.
+- **Zero-Embedding Recall & Conscience (`tools/memory_tools.rs`, `tools/core_file_tools.rs`, `gate/gephyros*.rs`):**
+  - `memory_search` (FTS5 BM25 × `state_gain` × `(1 + ln_1p(weight))`, excluding `silent` nodes) and `memory_get` (full provenance + `shaped_*` + `contrast_*`).
+  - Shared labels-only `render_memory_index()` feeds both `messages[0]` and `build_conscience_prompt_with_memory()` for scar-grounded Gephyros slow-lane Socratic nudges.
+  - `brain_core_file` provides enum-restricted (`IDENTITY.md | SOUL.md | USER.md | TOOLS.md`) `0600` read/write access without weakening `WorkspaceBoundary`.
+- **Workbench & Brain UI (`0.0.0-alpha.1`):** Collapsible `LeftSidebarRail`, Active ↔ Archived sidebar filter (`useArchiveStore`) + `ArchiveUndoBar` + read-only Restore bar, transactional `fork_conversation`, TipTap `RichMarkdownInput` + full-screen editor, `WorkspaceFilesView`, anatomical `BrainNodeMap` → portal `DreamCloudDrawer` → split-pane `MemoryRiver`, `IdentityProfileTab`, `CoreBudgetPill`, and optional `FirstRunCard`.
+
+

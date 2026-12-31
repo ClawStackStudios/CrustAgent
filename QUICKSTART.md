@@ -1,7 +1,7 @@
 # CrustAgent — QUICKSTART.md
 
 > Get **CrustAgent** built, running, and pair-programming on your machine in minutes.  
-> **Target:** `v0.0.0.1` MVP (Tauri 2.0 + Rust + React/TypeScript).  
+> **Target:** `v0.0.0-alpha.1` (Tauri 2.0 + Rust + React/TypeScript, MIT Licensed).  
 > **Related Docs:** [README.md](./README.md) · [PHILOSOPHY.md](./PHILOSOPHY.md) · [INTENT.md](./INTENT.md) · [ARCHITECTURE.md](./ARCHITECTURE.md)
 
 ---
@@ -101,8 +101,9 @@ flowchart LR
    - Override **Secure** vs. **Turbo** mode for just this project.
    - Explicitly add **Allowed External Directories** if the agent needs read/write access to a sibling folder outside the workspace root.
 
-### Step 3 — Start the Core Loop
-1. Click **New Chat** in the Left Sidebar and give CrustAgent a real task.
+### Step 3 — Optional `/interview` & Starting the Core Loop
+1. Click **New Chat** in the Left Sidebar. If no global identity files exist in `~/.crustagent/` yet, you will see the optional **First Meeting** card:
+   - Click **Test Model** to verify live OpenRouter latency, **Run `/interview`** for a natural 1–2 question/turn introduction that drafts `~/.crustagent/{IDENTITY,SOUL,USER,TOOLS}.md` (previewed before saving), **Manual Setup** to edit them directly in **Settings → Identity & Profile**, or **Start coding now** to skip cleanly (`myStory.md` remains the backbone).
 2. In the **Center Pane**, you will see:
    - Collapsible **Thinking / Reasoning** blocks.
    - Clean tool activity cards (`toolSummary` / `toolAction`).
@@ -115,9 +116,11 @@ flowchart LR
 ### Step 4 — Inspect Artifacts & Your Living Brain
 Open the **Right Side Panel** to switch between:
 - **Artifacts:** Live-rendered Markdown, GFM tables, syntax-highlighted code, diffs, and Mermaid diagrams produced during the conversation.
-- **Brain Inspector:** Live view of:
-  - **Project Story** (`myStory.md`) — the active present-tense trail for the current workspace.
-  - **Global Promoted Memory** (`global/promoted.md`) — durable habits and preferences carried across all projects.
+- **Brain Inspector:** Interactive lateral brain SVG opening a floating **Dream-Cloud** modal with:
+  - **Hippocampus (Memory River):** Split-pane timeline for `This Session` (`story.md`), `Project Story` (`myStory.md`), and raw `Entries`.
+  - **Neocortex (`global/promoted.md`):** Durable habits and invariants carried across all projects.
+  - **REM · Dream:** Cross-conversation Dreamer proposals and consolidation.
+- **Files & Terminal:** Read-only workspace file browser (`WorkspaceFilesView`) and interactive PTY terminal (`xterm.js` + `portable-pty`).
 
 ### Step 5 — Nudges & Compaction
 - **Built-in Nudges** fire automatically on turn/step cadences to keep `myStory.md` truthful, trigger reflection, promote durable patterns, and hard-delete stale noise.
@@ -132,21 +135,27 @@ CrustAgent keeps all runtime state cleanly outside your repositories under `~/.c
 
 ```text
 ~/.crustagent/
-├── vault.enc                                # Optional encrypted fallback vault (Webtop / proot)
+├── vault.enc                                # Optional AES-256-GCM fallback vault (Webtop / proot)
 ├── CRUSTAGENT.md                            # Global user instructions
-├── config.json                              # Plugin enable/disable toggles
-├── hooks/ · workflows/ · rules/ · skills/ · plugins/
+├── IDENTITY.md · SOUL.md · USER.md · TOOLS.md  # Optional global operating identity (never auto-created on boot)
+├── config.json                              # Plugin enable/disable & hook opt-in toggles
+├── history.jsonl                            # Cross-session workspace history index
+├── agent/
+│   └── rules/ · skills/ · plugins/ · workflows/ · hooks/ · plugin-data/
 └── brain/
-    ├── crustagent.db                        # SQLite DB (workspaces, chats, messages, rules, nudges)
+    ├── crustagent.db                        # SQLite DB (workspaces, chats, messages, memory_nodes/fts, rules, nudges)
+    ├── user_profile.json                    # Synced global user name / preferred address
     ├── global/
     │   └── promoted.md                      # Tier 2: Global promoted habits & preferences
     ├── projects/
     │   └── <project-id>/
     │       └── myStory.md                   # Tier 1: Per-project active working story
-    └── <conversation-id>/
-        ├── story.md · user_profile.json     # Per-session story & profile
-        ├── transcript_full.jsonl            # Full JSONL fragment trail
-        └── artifacts/                       # Saved Markdown artifacts + .metadata.json sidecars
+    └── conversations/
+        └── <conversation-id>/
+            ├── story.md · user_profile.json # Per-session story & profile
+            ├── transcript_full.jsonl        # Full JSONL fragment trail
+            ├── agent_edits.json             # Latest-only diff tracking
+            └── artifacts/                   # Saved Markdown artifacts + .metadata.json sidecars
 ```
 
 > **Security Note:** Your OpenRouter API key is **never** written to `~/.crustagent/brain/`, SQLite, logs, or frontend storage. It lives exclusively in your OS credential store (or encrypted `vault.enc` fallback).
@@ -155,7 +164,7 @@ CrustAgent keeps all runtime state cleanly outside your repositories under `~/.c
 
 ## 5. Quick Troubleshooting & Power Shortcuts
 
-- **Slash Commands & Shortcuts:** Type `/` in the composer for `/goal`, `/cancel-goal`, `/plan`, `/session-open`, `/compact`, plus custom `workflows/` and `skills/`. Type `artifact` (or `/artifact`) to open the active session's `task_list.md` / `walkthrough.md` immediately with zero tokens.
+- **Slash Commands & Shortcuts:** Type `/` in the composer for `/interview`, `/goal`, `/cancel-goal`, `/plan`, `/session-open`, `/compact`, `/dream`, `/distill`, `/story`, plus custom `workflows/` and `skills/`. Type `artifact` (or `/artifact`) to open the active session's `task_list.md` / `walkthrough.md` immediately with zero tokens. Click the token usage pill (`CoreBudgetPill`) to inspect global identity file budgets.
 - **Orthogonal Toggles:** Use `Secure / Turbo` for workspace permissions and `Auto / Manual` (in **Settings → Permissions & Safety**) for Stage 2 Classifier risk summaries.
 - **Linux: Keyring unavailable / unlock prompt fails**  
   Ensure a Secret Service daemon (`gnome-keyring-daemon` or `kwalletd`) is running, or configure the **Encrypted Fallback Vault** in **Settings → OpenRouter**.
