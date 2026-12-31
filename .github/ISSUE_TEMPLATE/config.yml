@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 💬 GitHub Discussions (Architecture & RFCs)
+    url: https://github.com/ClawStackStudios/CrustAgent/discussions
+    about: Ask questions, propose features, or discuss security boundaries and memory architecture.
+  - name: 📖 CrustAgent Documentation
+    url: https://clawstackstudios.github.io/CrustAgent/
+    about: Cold-zero quickstart, 32-tool reference, Default vs. Turbo gates, and customization schemas.

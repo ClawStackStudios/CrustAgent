@@ -1,0 +1,52 @@
+name: 🐛 Bug Report
+description: Report a reproducible defect, unexpected gate behavior, or UI regression
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ### 🐛 CrustAgent Bug Report
+        Report defects caught during live desktop runs, headless tests, or regression checks.
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Operating System / Environment
+      options:
+        - "Linux (X11 / Wayland)"
+        - "macOS"
+        - "Windows"
+        - "WSL2 / Container / Webtop"
+    validations:
+      required: true
+  - type: dropdown
+    id: module_area
+    attributes:
+      label: Subsystem Area
+      options:
+        - "loop_engine / ReAct / prefix_cache"
+        - "gate / security / vault"
+        - "tools / PTY / persistent shell"
+        - "brain / memory FTS5 / Dreamer"
+        - "customizations / skills / hooks / plugins"
+        - "automations / schedule"
+        - "ui / workbench / Brain SVG"
+        - "openrouter / decisions / Compass"
+    validations:
+      required: true
+  - type: textarea
+    id: expected_vs_actual
+    attributes:
+      label: Expected vs Actual Behavior
+      description: What invariant was expected, and what did CrustAgent actually do?
+      placeholder: "Expected: Turbo mode auto-allows in-workspace edits without a prompt.\nActual: replace_file_content popped a SecureWrite gate."
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction_steps
+    attributes:
+      label: Steps to Reproduce & Redacted Logs
+      description: Exact steps, permission mode (Default/Turbo), and redacted stderr or test output.
+      placeholder: "1. Launch npm run tauri dev\n2. Switch workspace to Turbo\n3. Ask agent to edit src/App.tsx"
+    validations:
+      required: true

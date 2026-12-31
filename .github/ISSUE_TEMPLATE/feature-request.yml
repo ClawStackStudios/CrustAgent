@@ -1,0 +1,24 @@
+name: ✨ Feature Request
+description: Propose a focused improvement to CrustAgent's core pair-programming loop
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ### ✨ CrustAgent Feature Proposal
+        CrustAgent optimizes for cognitive clarity, strict trust boundaries, and zero feature bloat.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Friction / Problem to Solve
+      description: What concrete pair-programming friction does this remove?
+    validations:
+      required: true
+  - type: textarea
+    id: boundary_impact
+    attributes:
+      label: Trust Boundary & Context Budget Impact
+      description: Does this touch WorkspaceBoundary, Default/Turbo gates, or messages[0] token budget?
+    validations:
+      required: false

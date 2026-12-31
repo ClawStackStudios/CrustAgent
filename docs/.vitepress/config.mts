@@ -1,6 +1,7 @@
 import { defineConfig } from 'vitepress';
 
 export default defineConfig({
+  base: process.env.VITEPRESS_BASE || '/',
   title: 'CrustAgent',
   description:
     'A lean, local-first desktop AI pair-programming harness built around security, living memory, and collaborative friction.',
