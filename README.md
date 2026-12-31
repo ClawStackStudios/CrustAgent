@@ -19,7 +19,8 @@ Most agent harnesses accumulate sprawling feature sets that rarely participate i
 - **Optional Global Operating Identity & `/interview` (`~/.crustagent/`)**
   - Global-only optional Markdown files (`IDENTITY.md`, `SOUL.md`, `USER.md` fixed `≤4,000` chars, `TOOLS.md` environment-by-consent) sitting alongside `CRUSTAGENT.md` — never auto-created on boot, passively loaded at `CRUSTAGENT.md` level whenever any subset exists, and managed via `/interview` or **Settings → Identity & Profile**.
 - **Trust-Boundary Permission Gate**
-  - **Secure** and **Turbo** modes (global default + per-project override) plus an optional Gephyros Socratic conscience / Decisions model sidecar.
+  - **Default** (`secure`) and **Turbo** modes (global preset + per-project override): Default gates workspace file edits and unwhitelisted commands; Turbo auto-allows workspace file edits while still requiring whitelist approval for terminal commands.
+  - Optional Gephyros Socratic conscience / Decisions model sidecar.
   - Canonicalized workspace path confinement with opt-in per-project **Allowed External Directories**.
   - Injection-aware command prefix allowlists, a **Hard Safety Floor** (enforced even in Turbo mode), and a turn-level **web-taint guard** blocking unconfirmed writes to global identity or `promoted.md` after `web_fetch`/`web_search`.
 - **Cohesive Memory & KV-Cache-Stable Context (`~/.crustagent/brain/`)**
