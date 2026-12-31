@@ -278,7 +278,7 @@ pub async fn analyze_ambiguous(
     }
 }
 
-/// Active Guard (Claude Code Auto-mode watcher): evaluates Prompt Injection, Scope Creep,
+/// Active Guard (Background Watcher): evaluates Prompt Injection, Scope Creep,
 /// and Irreversible Damage. Fails closed (`allow: false`) on any error, timeout, or medium/high risk.
 #[allow(clippy::too_many_arguments)]
 pub async fn evaluate_with_active_guard(

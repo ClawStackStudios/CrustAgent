@@ -129,7 +129,7 @@ export function GeneralSettingsTab() {
                 className="w-full rounded-lg border border-[#303846] bg-[#161b22] px-2.5 py-1.5 text-xs text-slate-200 disabled:opacity-40"
               >
                 <option value="advisory_only">Advisory Only (Risk summaries on gate)</option>
-                <option value="active_guard">Active Guard (Claude-style watcher)</option>
+                <option value="active_guard">Active Guard (Background Watcher)</option>
               </select>
             </label>
           </div>
