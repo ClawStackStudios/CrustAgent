@@ -1128,3 +1128,68 @@ The data shows an **over-confidence / rubber-stamp bias** across `decisionsMade.
 **Relational signature**: `stale-doc-terminology-caught-by-live-policy-read`
 **Contrast**: Wrote `"Secure and Turbo"` from memory in `00895db` → Lucas's `"turbo/default"` mention prompted reading live `policy.rs` + `GeneralSettingsTab.tsx` → aligned both VitePress and root docs in `c0eeeed`.
 **Outcome**: Committed cleanly in `c0eeeed`.
+
+
+## Audit Nested `.git` & Redact Email Before Re-Tracking `.agents/brain/` — 2026-12-30 20:52
+
+**Context**: Lucas decided to stop splitting `.agents/brain/` into a separate repo and track it directly inside the main CrustAgent repo ahead of pushing to GitHub.
+**Source**: external-framed
+**Options considered**:
+- Remove `.agents/brain/` from `.gitignore` and run `git add .agents/brain/` immediately — risks committing a `160000` gitlink from nested `.agents/brain/.git` and leaking `[redacted email]`.
+- Redact the two ProtonMail lines, merge `docs/vitepress-site`, move `.agents/brain/.git` to backup, verify `0` `160000` gitlinks, commit 25 normal blobs (`f24e838`), and ignore `.agents/scratch/` + `**/__pycache__/`.
+**Chosen**: Redact email, verify zero gitlinks, commit normal blobs, and remove nested `.git` only after `f24e838` landed.
+**Felt reason**: Caution against shipping an un-clonable submodule pointer or leaking a personal email on first public push.
+**Valence**: positive
+**Confidence**: high — verified `25` tracked blobs, `0` gitlinks, and `0` remaining `protonmail` hits.
+**Pattern reference**: `Instantiates` `long-term/learnings.md § Read the Live Body Before Cutting, Staging, or Claiming`
+**Relational signature**: `nested-git-dir-becomes-broken-gitlink-on-retrack`
+**Contrast**:
+**Outcome**: Committed cleanly in `f24e838` and pushed to `origin/main`.
+
+## Deepen VitePress to 17 Pages & Fix Stale Root Permission Matrices During `/post-work-reflection` — 2026-12-30 23:35
+
+**Context**: Running `/post-work-reflection` on the docs surfaced stale `"Secure & Turbo"` matrices in `SECURITY.md`/`ARCHITECTURE.md`, wrong bracket `globs:` syntax in `cascading-rules.md`, Compass overclaims, and missing reference docs.
+**Source**: collaborative
+**Options considered**:
+- Fix only the two broken root tables and push immediately — leaves newcomers without tool locks, Automations, Settings, or hook JSON schemas.
+- Execute a 4-phase deepening pass reconciling root Markdown, truth-aligning all 14 VitePress pages against `schemas.rs`/`customizations.rs`/`compass_hook.rs`, and adding 3 reference pages (`tools-and-modes`, `automations-and-settings`, `troubleshooting`).
+**Chosen**: Full 4-phase truth-alignment and 17-page expansion (`1e5254a`).
+**Felt reason**: Discomfort with handing over docs I knew contradicted `policy.rs` and `customizations.rs` on key details.
+**Valence**: mixed
+**Confidence**: medium-high — verified `npm run docs:build` (`vitepress v1.6.4`), `0` stale-term grep hits across source + `dist/`, and exact `32`/`24`/`14` tool counts in `schemas.rs`; live browser click-through was left to Lucas on `docs:dev`.
+**Pattern reference**: `Violates` then `Instantiates` `long-term/learnings.md § Read the Live Body Before Cutting, Staging, or Claiming`
+**Relational signature**: `stale-root-spec-contradicts-shipped-policy-and-parser`
+**Contrast**: Assumed 14 green-building VitePress pages meant complete docs → `/post-work-reflection` against live Rust exposed inverted `SECURITY.md`/`ARCHITECTURE.md` matrices and comma-only `globs:` parsing → fixed all root specs and expanded VitePress to 17 code-verified pages (`1e5254a`).
+**Outcome**: Deployed live to GitHub Pages (`52935572926`).
+
+## Drop Session-Coupled KSD Plugin Job From GitHub Actions `ci.yml` / `pr-check.yml` — 2026-12-31 00:19
+
+**Context**: While mirroring ShellGuard's `.github/` workflows, I initially added a `plugin_hygiene` job running `proactive-dev-ksd` Python tests on CI.
+**Source**: self-generated
+**Options considered**:
+- Keep `plugin_hygiene` in `ci.yml` untested locally — risks red CI on every push due to dot-prefix `unittest` imports and parent-tracked `.agents/brain/` assertions.
+- Test the exact CI command locally, observe the failures (`Empty module name`, `DUAL-GIT` / active-session state collision), and scope `ci.yml`/`pr-check.yml` cleanly to `frontend_and_docs` + `rust_core_and_tauri`.
+**Chosen**: Scope CI to deterministic `frontend_and_docs` + `rust_core_and_tauri` (`e0f5220`).
+**Felt reason**: Preference for testing CI commands locally before pushing rather than debugging red GitHub Actions runs in public.
+**Valence**: positive
+**Confidence**: high — `CI` run `52934322819` passed `100%` (`Frontend & Docs Build` `54s`, `Rust Core Tests & Workspace Check` `5m35s`) on the first push.
+**Pattern reference**: `Instantiates` `long-term/decisions.md § Deterministic Floor Over Prose Compliance`
+**Relational signature**: `test-ci-commands-locally-before-pushing-workflows`
+**Contrast**: Assumed `python3 -m unittest .agents/.../test_*.py` would pass cleanly in CI → local test failed with `Empty module name` and session-state coupling → removed the plugin job so CI tests deterministic app/core targets cleanly.
+**Outcome**: First push CI (`52934322819`) passed green.
+
+## Create `RELEASE-v0.0.0.1.md` Alongside `--release v0.0.0.1` & Enable GitHub Pages Workflow Deploy — 2026-12-31 00:58
+
+**Context**: Lucas asked to push `main` to `@ClawStackStudios` with a `0.0.0.1` release commit, and later made the repo public after `deploy-docs.yml` hit a `404`.
+**Source**: collaborative
+**Options considered**:
+- Push `--release v0.0.0.1` without `RELEASE-v0.0.0.1.md` — `release.yml` fails intentionally by strict single-source-of-truth design.
+- Author `RELEASE-v0.0.0.1.md`, push `0aee7fa` to `origin/main`, then enable `build_type: workflow` on Pages and dispatch `deploy-docs.yml` once the repo became public.
+**Chosen**: Author `RELEASE-v0.0.0.1.md` (`0aee7fa`) and enable/dispatch Pages deploy (`52935572926`).
+**Felt reason**: Following `release.yml`'s strict invariant cleanly so the very first push publishes both the release and live docs without manual recovery.
+**Valence**: positive
+**Confidence**: high — verified `CI` (`52934322819`), `Release Pipeline` (`52934322726` → `v0.0.0.1`), and `Deploy Documentation` (`52935572926` → `https://clawstackstudios.github.io/CrustAgent/`) all completed with `conclusion: success`.
+**Pattern reference**: `Instantiates` `long-term/patterns.md § Reuse Existing Seams Over New Schema or Signature Churn`
+**Relational signature**: `strict-release-doc-gate-plus-pages-visibility-prereq`
+**Contrast**:
+**Outcome**: `ClawStackStudios/CrustAgent` public, CI green, `v0.0.0.1` published, and VitePress docs live.
