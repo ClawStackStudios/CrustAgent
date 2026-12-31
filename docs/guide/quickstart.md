@@ -1,10 +1,10 @@
 # Cold-Zero Quickstart
 
-Get **CrustAgent** built, running, and pair-programming on your machine in minutes—no prior familiarity with the harness required.
+Get **CrustAgent** running and pair-programming on your machine in minutes—either from a prebuilt release binary or by building from source.
 
 ```mermaid
 flowchart LR
-  S1["1. Build &amp; Launch<br/>npm run tauri dev"] --> S2["2. Connect OpenRouter<br/>OS Keyring or Vault"]
+  S1["1. Launch CrustAgent<br/>Release Binary or tauri dev"] --> S2["2. Connect OpenRouter<br/>OS Keyring or Vault"]
   S2 --> S3["3. Add Workspace<br/>Repo or Git Worktree"]
   S3 --> S4["4. Optional /interview<br/>FirstRunCard + Test Model"]
   S4 --> S5["5. Pair Program<br/>Gated Strokes &amp; Brain"]
@@ -12,7 +12,32 @@ flowchart LR
 
 ---
 
-## 1. Prerequisites
+## Option A — Install Prebuilt Release (`0.0.0.1` — No Rust or Node Needed)
+
+If you just want to run **CrustAgent** without compiling anything, grab the latest release (`v0.0.0.1` / `v0.0.0-alpha.1`) from [GitHub Releases](https://github.com/ClawStackStudios/CrustAgent/releases):
+
+::: code-group
+```bash [Linux (AppImage)]
+chmod +x CrustAgent_*.AppImage
+./CrustAgent_*.AppImage
+```
+
+```bash [Linux (Debian / Ubuntu .deb)]
+sudo dpkg -i CrustAgent_*.deb
+# If apt reports missing runtime libs:
+sudo apt-get install -f
+```
+:::
+
+- **Zero toolchain setup:** No Rust, Cargo, Node.js, or `-dev` headers required.
+- **Only external requirement:** An OpenRouter API key (`sk-or-v1-...` from [openrouter.ai/keys](https://openrouter.ai/keys)), entered directly inside the app in **Step 1** below.
+- *(On Linux Wayland/NVIDIA or container desktops, if WebKitGTK flickers or renders blank, launch with `WEBKIT_DISABLE_DMABUF_RENDERER=1 ./CrustAgent_*.AppImage`.)*
+
+---
+
+## Option B — Build From Source (Contributors & Developers)
+
+### 1. Prerequisites
 
 | Dependency | Requirement | Notes |
 | :--- | :--- | :--- |
@@ -47,7 +72,7 @@ and ensure WebView2 is present (pre-installed on Windows 11).
 
 ---
 
-## 2. Clone, Install & Launch
+### 2. Clone, Install & Launch
 
 ```bash
 # 1. Enter the CrustAgent repository
