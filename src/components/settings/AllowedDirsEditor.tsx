@@ -6,12 +6,14 @@ import type { PermissionMode, WorkspaceSettingsPayload } from '../../lib/types';
 interface AllowedDirsEditorProps {
   workspaceId: string;
   workspaceName: string;
+  hideModeOverride?: boolean;
   onModeChanged?: (mode: PermissionMode | null) => void;
 }
 
 export function AllowedDirsEditor({
   workspaceId,
   workspaceName,
+  hideModeOverride = false,
   onModeChanged,
 }: AllowedDirsEditorProps) {
   const [data, setData] = useState<WorkspaceSettingsPayload | null>(null);
@@ -78,38 +80,39 @@ export function AllowedDirsEditor({
         </div>
       )}
 
-      {/* Per-project Secure/Turbo override */}
-      <div>
-        <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-slate-200">
-          <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
-          <span>Workspace Permission Mode Override ({workspaceName})</span>
+      {!hideModeOverride && (
+        <div>
+          <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-slate-200">
+            <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
+            <span>Workspace Permission Mode Override ({workspaceName})</span>
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            {(
+              [
+                { val: null, label: 'Inherit Global' },
+                { val: 'secure' as PermissionMode, label: 'Default' },
+                { val: 'turbo' as PermissionMode, label: 'Turbo' },
+              ] as const
+            ).map((opt) => {
+              const active = (data?.permission_mode_override ?? null) === opt.val;
+              return (
+                <button
+                  key={String(opt.val)}
+                  type="button"
+                  onClick={() => void handleModeOverride(opt.val)}
+                  className={`rounded-lg border px-3 py-2 text-xs font-medium transition ${
+                    active
+                      ? 'border-sky-400/50 bg-sky-500/15 text-sky-200'
+                      : 'border-[#262c36] bg-[#0d1117] text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
-        <div className="grid grid-cols-3 gap-2">
-          {(
-            [
-              { val: null, label: 'Inherit Global' },
-              { val: 'secure' as PermissionMode, label: 'Secure' },
-              { val: 'turbo' as PermissionMode, label: 'Turbo (Safety Floor)' },
-            ] as const
-          ).map((opt) => {
-            const active = (data?.permission_mode_override ?? null) === opt.val;
-            return (
-              <button
-                key={String(opt.val)}
-                type="button"
-                onClick={() => void handleModeOverride(opt.val)}
-                className={`rounded-lg border px-3 py-2 text-xs font-medium transition ${
-                  active
-                    ? 'border-sky-400/50 bg-sky-500/15 text-sky-200'
-                    : 'border-[#262c36] bg-[#0d1117] text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                {opt.label}
-              </button>
-            );
-          })}
-        </div>
-      </div>
+      )}
 
       {/* T13: Workspace Command-Hook Trust */}
       <div className="flex items-center justify-between gap-3 rounded-lg border border-[#262c36] bg-[#0d1117] px-3 py-2.5">

@@ -3,8 +3,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PermissionMode {
-    RequestReview,
-    #[serde(alias = "default")]
+    #[serde(alias = "default", alias = "request_review")]
     Secure,
     Turbo,
 }
@@ -12,7 +11,6 @@ pub enum PermissionMode {
 impl PermissionMode {
     pub fn as_str(&self) -> &'static str {
         match self {
-            Self::RequestReview => "request_review",
             Self::Secure => "secure",
             Self::Turbo => "turbo",
         }
@@ -20,8 +18,7 @@ impl PermissionMode {
 
     pub fn parse(s: &str) -> Option<Self> {
         match s {
-            "request_review" => Some(Self::RequestReview),
-            "secure" | "default" => Some(Self::Secure),
+            "secure" | "default" | "request_review" => Some(Self::Secure),
             "turbo" => Some(Self::Turbo),
             _ => None,
         }

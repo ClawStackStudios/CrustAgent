@@ -88,7 +88,7 @@ export function ProjectDetailTab({ workspaceId }: { workspaceId: string }) {
           <AllowedDirsEditor
             workspaceId={ws.id}
             workspaceName={ws.name}
-            onModeChanged={() => void hydrateWorkspaces()}
+            hideModeOverride
           />
         </div>
       </section>
@@ -115,7 +115,6 @@ export function ProjectDetailTab({ workspaceId }: { workspaceId: string }) {
               className="rounded-lg border border-[#303846] bg-[#161b22] px-3 py-1.5 text-xs text-slate-100"
             >
               <option value="inherit">Inherit Global</option>
-              <option value="request_review">Request Review</option>
               <option value="secure">Default</option>
               <option value="turbo">Turbo</option>
             </select>

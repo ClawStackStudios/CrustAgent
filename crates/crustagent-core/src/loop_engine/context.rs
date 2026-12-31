@@ -1,7 +1,8 @@
 use serde_json::Value;
 
 use crate::brain::bootstrap_budget::{
-    render_core_files_section, render_project_story_digest, CoreFilesBundle,
+    render_core_files_section, render_project_story_digest, render_promoted_budgeted,
+    CoreFilesBundle,
 };
 use crate::brain::customizations::{CustomizationBundle, LoadedRule, LoadedSkill};
 use crate::brain::history::{HistoryEntry, UserProfile};
@@ -53,8 +54,10 @@ pub struct SessionContextExtras {
     pub plan_locked: bool,
     pub user_profile: Option<UserProfile>,
     pub session_story_md: String,
+    pub suppress_story_orbit: bool,
     pub memory_index: String,
     pub active_artifacts: Vec<ArtifactRecord>,
+    pub suppress_active_artifacts: bool,
     pub recent_sessions: Vec<HistoryEntry>,
     pub recent_workspace_artifacts: Vec<WorkspaceArtifactSummary>,
     pub workflows: Vec<WorkflowSummary>,
@@ -200,8 +203,9 @@ pub fn assemble_chat_request_with_extras(
     ));
 
     if !promoted_block.trim().is_empty() {
+        let budgeted = render_promoted_budgeted(promoted_block);
         sys.push_str("\n\n## Durable Habits You Carry Across Projects\nFrom past work, you carry these verified principles:\n");
-        sys.push_str(promoted_block.trim());
+        sys.push_str(budgeted.trim());
     }
 
     if !story_block.trim().is_empty() {
@@ -230,20 +234,6 @@ pub fn assemble_chat_request_with_extras(
                 prof.user_name,
                 prof.preferred_address.as_deref().unwrap_or(&prof.user_name)
             ));
-        }
-        if !ex.session_story_md.trim().is_empty() {
-            let orbit = render_compact_session_orbit(&ex.session_story_md);
-            sys.push_str("\n\n## Your Current Session Thread (`story.md` — Compact Orbit)\n");
-            sys.push_str(orbit.trim());
-        }
-        if !ex.active_artifacts.is_empty() {
-            sys.push_str("\n\n## Artifacts You Have Written In This Session (Newest First)\n");
-            for a in ex.active_artifacts.iter().take(12) {
-                sys.push_str(&format!(
-                    "- `{}` ({}) | updated: {} | {}\n",
-                    a.filename, a.title, a.updated_at, a.summary
-                ));
-            }
         }
         if !ex.recent_sessions.is_empty() {
             sys.push_str("\n\n## What You Remember From Prior Sessions\nYou recall these recent threads in this workspace (walk backwards if details feel faint):\n");
@@ -313,9 +303,27 @@ pub fn assemble_chat_request_with_extras(
         });
     }
 
-    // Dynamic turn tail (KV-cache prefix stability: glob rules, @rule:, active workflow/skill, nudges)
+    // Dynamic turn tail (KV-cache prefix stability: live story orbit, active artifacts delta,
+    // glob rules, @rule:, active workflow/skill, task evidence, nudges)
     let mut tail_parts: Vec<String> = Vec::new();
     if let Some(ex) = extras {
+        if !ex.suppress_story_orbit && !ex.session_story_md.trim().is_empty() {
+            let orbit = render_compact_session_orbit(&ex.session_story_md);
+            tail_parts.push(format!(
+                "## Your Current Session Thread (`story.md` — Compact Orbit)\n{}",
+                orbit.trim()
+            ));
+        }
+        if !ex.suppress_active_artifacts && !ex.active_artifacts.is_empty() {
+            let mut art_block = String::from("## Artifacts You Have Written In This Session (Newest First)\n");
+            for a in ex.active_artifacts.iter().take(12) {
+                art_block.push_str(&format!(
+                    "- `{}` ({}) | updated: {} | {}\n",
+                    a.filename, a.title, a.updated_at, a.summary
+                ));
+            }
+            tail_parts.push(art_block.trim_end().to_string());
+        }
         for r in ex.matched_glob_rules.iter().chain(ex.manual_rules.iter()) {
             tail_parts.push(format!(
                 "<RULE scope=\"{}\" trigger=\"{}\" path=\"{}\">\n{}\n</RULE>",
@@ -418,11 +426,48 @@ mod tests {
             Some(&extras),
         );
         let sys = req.messages[0].content.as_deref().unwrap();
+        let tail = req.messages.last().unwrap().content.as_deref().unwrap();
         assert!(sys.contains("## Your Current Environment"));
         assert!(sys.contains("## Durable Habits You Carry Across Projects"));
-        assert!(sys.contains("## Your Current Session Thread (`story.md`)"));
+        assert!(tail.contains("## Your Current Session Thread (`story.md` — Compact Orbit)"));
+        assert!(!sys.contains("## Your Current Session Thread"));
         assert!(!sys.contains("## Active Workspace"));
         assert!(!sys.contains("## Global Promoted Memory (Tier 2)"));
+    }
+
+    #[test]
+    fn frozen_prefix_stays_byte_identical_across_story_and_artifact_updates() {
+        let tmp = TempDir::new().unwrap();
+        let brain_dir = tmp.path().join("brain");
+        std::fs::create_dir_all(&brain_dir).unwrap();
+        let boundary = WorkspaceBoundary::new(tmp.path(), &[], &brain_dir).unwrap();
+        let ws = WorkspaceRecord {
+            id: "ws-1".into(), name: "Demo".into(), root_path: tmp.path().display().to_string(),
+            git_common_dir: None, is_worktree: false, permission_mode: None,
+            hooks_trusted: false, created_at: "2026-01-01T00:00:00Z".into(),
+        };
+        let mut ex1 = SessionContextExtras::default();
+        ex1.session_story_md = "## Goal\nShip\n## Trajectory\n- beat 1".into();
+        let (req1, _) = assemble_chat_request_with_extras(
+            "anthropic/claude-sonnet-4", true, false, &ws, &boundary, PermissionMode::Secure,
+            "Habit A", "Project story", None, &[], None, Some(&ex1),
+        );
+        let mut ex2 = ex1.clone();
+        ex2.session_story_md = "## Goal\nShip\n## Trajectory\n- beat 1\n- beat 2".into();
+        ex2.active_artifacts.push(ArtifactRecord {
+            id: "a1".into(), conversation_id: "c1".into(), filename: "plan.md".into(),
+            title: "Plan".into(), summary: "Updated".into(), relative_path: "artifacts/plan.md".into(),
+            artifact_kind: crate::brain::types::ArtifactKind::Plan, push_to_user: true,
+            created_at: "2026-01-01".into(), updated_at: "2026-01-02".into(),
+        });
+        let (req2, _) = assemble_chat_request_with_extras(
+            "anthropic/claude-sonnet-4", true, false, &ws, &boundary, PermissionMode::Secure,
+            "Habit A", "Project story", None, &[], None, Some(&ex2),
+        );
+        assert_eq!(req1.messages[0].content, req2.messages[0].content);
+        let tail2 = req2.messages.last().unwrap().content.as_deref().unwrap();
+        assert!(tail2.contains("- beat 2"));
+        assert!(tail2.contains("`plan.md`"));
     }
 
     #[test]

@@ -79,27 +79,11 @@ export function PermissionsTab() {
         <div>
           <h3 className="text-sm font-semibold text-slate-100">Default Permission Mode</h3>
           <p className="mt-0.5 text-xs text-slate-400">
-            In-workspace reads/writes auto-run; outside-boundary and <code className="font-mono">.git/**</code> writes always gate.
+            Artifacts and in-workspace reads always auto-run. Outside-workspace access,{' '}
+            <code className="font-mono">.git/**</code> writes, and explicit deny rules always enforce.
           </p>
         </div>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <button
-            type="button"
-            onClick={() => setMode('request_review')}
-            className={`flex flex-col items-start rounded-xl border p-3.5 text-left transition ${
-              settings.global_permission_mode === 'request_review'
-                ? 'border-sky-400/50 bg-sky-500/10'
-                : 'border-[#262c36] bg-[#0d1117] hover:border-slate-600'
-            }`}
-          >
-            <div className="flex items-center gap-2 text-xs font-semibold text-sky-300">
-              <ShieldCheck className="h-4 w-4" />
-              <span>Request Review</span>
-            </div>
-            <p className="mt-1.5 text-[11px] leading-relaxed text-slate-400">
-              Every terminal command requires approval (even saved prefix rules).
-            </p>
-          </button>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <button
             type="button"
             onClick={() => setMode('secure')}
@@ -114,7 +98,7 @@ export function PermissionsTab() {
               <span>Default</span>
             </div>
             <p className="mt-1.5 text-[11px] leading-relaxed text-slate-400">
-              Ask for sensitive or novel commands; saved prefix &amp; condition rules auto-run.
+              Gates file edits, terminal commands, web requests, and outside-workspace access unless matched by saved allow rules.
             </p>
           </button>
           <button
@@ -131,14 +115,14 @@ export function PermissionsTab() {
               <span>Turbo</span>
             </div>
             <p className="mt-1.5 text-[11px] leading-relaxed text-slate-400">
-              Auto-runs in-boundary commands under Hard Safety Floor (+ Active Guard if enabled).
+              Auto-runs in-workspace file edits &amp; tools without prompts; still gates outside-workspace ops, web hosts not in Allowed Sites, and non-whitelisted terminal commands.
             </p>
           </button>
         </div>
         <div className="flex items-start gap-2 rounded-lg border border-amber-500/25 bg-amber-500/5 p-3 text-[11px] text-amber-200/90">
           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
           <span>
-            <strong>Honest Turbo Boundary:</strong> Turbo auto-runs shell commands as your OS user; Hard Safety Floor blocks catastrophic patterns.
+            <strong>Honest Turbo Boundary:</strong> Turbo auto-runs in-workspace file edits; terminal commands still require whitelist approval and Hard Safety Floor blocks catastrophic patterns.
           </span>
         </div>
       </section>

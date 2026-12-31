@@ -147,17 +147,23 @@ where
     };
 
     // Web-taint guard (mirrors OpenClaw write-path boundary): if web_fetch or web_search ran
-    // in the current turn, require explicit user approval before mutating global identity files.
-    if tool_name == "brain_core_file" {
-        if eff_args.get("action").and_then(Value::as_str) == Some("write")
+    // in the current turn, require explicit user approval before mutating global identity or promoted memory.
+    if tool_name == "brain_core_file" || tool_name == "brain_promote" {
+        let is_mutating = tool_name == "brain_promote"
+            || eff_args.get("action").and_then(Value::as_str) == Some("write");
+        if is_mutating
             && crate::tools::memory_tools::is_current_turn_web_tainted(ctx.db, ctx.conversation_id)
         {
-            let target = eff_args.get("file").and_then(Value::as_str).unwrap_or("core file");
+            let target = if tool_name == "brain_promote" {
+                "global/promoted.md"
+            } else {
+                eff_args.get("file").and_then(Value::as_str).unwrap_or("core file")
+            };
             let spec = GatePromptSpec {
                 tool_name: tool_name.to_string(),
                 tool_summary: tool_summary.to_string(),
                 reason: GateReason::ProtectedCustomization,
-                reason_detail: "Network content (web_fetch/web_search) was read in this turn. Confirm before updating persistent global identity files.".into(),
+                reason_detail: "Network content (web_fetch/web_search) was read in this turn. Confirm before updating persistent global identity or promoted memory.".into(),
                 target_display: sanitize_display(target),
                 allow_prefix_option: false,
                 suggested_prefix: None,
@@ -171,8 +177,11 @@ where
                 return Ok(denied_res);
             }
         }
-        return dispatch_reconstruction_tool(ctx, tool_name, eff_args)
-            .ok_or_else(|| CoreError::Internal("brain_core_file dispatch missing".into()))?;
+        if tool_name == "brain_core_file" {
+            return dispatch_reconstruction_tool(ctx, tool_name, eff_args)
+                .ok_or_else(|| CoreError::Internal("brain_core_file dispatch missing".into()))?;
+        }
+        return dispatch_misc_tool(ctx, tool_name, eff_args).await;
     }
 
     if let Some(res) = dispatch_reconstruction_tool(ctx, tool_name, eff_args) {
@@ -253,7 +262,7 @@ fn apply_classifier_and_hooks(
         if ctx.permission_mode == PermissionMode::Turbo
             && pre_hook.gate_label.as_deref() == Some("protected_customization")
         {
-            return verdict;
+            return check_stage1_deny_only(ctx, tool_name, target).unwrap_or(verdict);
         }
         let reason = match pre_hook.gate_label.as_deref() {
             Some("protected_git_internal") => GateReason::ProtectedGitInternal,
@@ -274,21 +283,36 @@ fn apply_classifier_and_hooks(
             suggested_site: None,
         });
     }
-    if matches!(verdict, GateVerdict::Prompt(_)) && !pre_hook.decision.is_prompt() {
+    if !matches!(verdict, GateVerdict::HardDeny { .. }) {
         if let Ok(conds) = ctx.db.list_classifier_conditions(Some(ctx.workspace_id)) {
             if let Some(cv) = evaluate_stage1(tool_name, target, &conds) {
                 match cv {
                     ClassifierVerdict::HardDeny { reason } => return GateVerdict::HardDeny { reason },
-                    ClassifierVerdict::Pass => return GateVerdict::AutoAllow,
-                    ClassifierVerdict::Ambiguous { .. } => {}
+                    ClassifierVerdict::Pass
+                        if matches!(verdict, GateVerdict::Prompt(_)) && !pre_hook.decision.is_prompt() =>
+                    {
+                        return GateVerdict::AutoAllow;
+                    }
+                    _ => {}
                 }
             }
         }
-        if ctx.gate.matches_session_whitelist(ctx.conversation_id, tool_name, target) {
+        if matches!(verdict, GateVerdict::Prompt(_))
+            && !pre_hook.decision.is_prompt()
+            && ctx.gate.matches_session_whitelist(ctx.conversation_id, tool_name, target)
+        {
             return GateVerdict::AutoAllow;
         }
     }
     verdict
+}
+
+fn check_stage1_deny_only(ctx: &ToolContext<'_>, tool_name: &str, target: &str) -> Option<GateVerdict> {
+    let conds = ctx.db.list_classifier_conditions(Some(ctx.workspace_id)).ok()?;
+    match evaluate_stage1(tool_name, target, &conds) {
+        Some(ClassifierVerdict::HardDeny { reason }) => Some(GateVerdict::HardDeny { reason }),
+        _ => None,
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -311,7 +335,7 @@ where
         "write_to_file" | "replace_file_content" | "multi_replace_file_content"
     );
     let raw_base = if is_write {
-        decide_file_write(tool_name, tool_summary, &resolved, ctx.boundary)
+        decide_file_write(tool_name, tool_summary, &resolved, ctx.permission_mode, ctx.boundary)
     } else {
         decide_file_read(tool_name, tool_summary, &resolved, ctx.boundary)
     };
@@ -478,16 +502,7 @@ where
         Err(e) => return Err(e),
     };
 
-    let raw_base = decide_web_fetch(tool_name, tool_summary, &target, ctx.web_rules);
-    let base = match raw_base {
-        GateVerdict::Prompt(ref spec)
-            if ctx.permission_mode == PermissionMode::Turbo
-                && spec.reason == GateReason::WebFetch =>
-        {
-            GateVerdict::AutoAllow
-        }
-        other => other,
-    };
+    let base = decide_web_fetch(tool_name, tool_summary, &target, ctx.web_rules);
     let verdict = apply_classifier_and_hooks(ctx, base, pre_hook, tool_name, tool_summary, &target.normalized_url);
     let (gate_label, denied) = resolve_verdict(ctx, verdict, Some(target.normalized_url.clone()), on_gate_request, on_gate_resolved).await?;
     if let Some(deny_res) = denied {

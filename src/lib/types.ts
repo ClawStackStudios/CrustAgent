@@ -1,4 +1,4 @@
-export type PermissionMode = 'request_review' | 'secure' | 'turbo';
+export type PermissionMode = 'secure' | 'turbo';
 export type ClassifierAutoBehavior = 'advisory_only' | 'active_guard';
 export type PlanReviewPolicy = 'always_ask' | 'auto_proceed';
 export type SessionMode =
@@ -10,6 +10,7 @@ export type BrainEntryStatus = 'open' | 'verified';
 export type NudgeCadenceType = 'turns' | 'tool_calls';
 export type GateReason =
   | 'secure_command'
+  | 'secure_write'
   | 'outside_boundary'
   | 'safety_floor'
   | 'protected_git_internal'

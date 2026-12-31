@@ -128,10 +128,11 @@ fn aligned_becomes_suppressed_and_soft_delta_never_mentions_jev() {
 }
 
 #[test]
-fn mutating_stroke_filter_excludes_read_only_tools() {
+fn mutating_stroke_filter_excludes_read_only_and_artifact_tools() {
     assert!(is_mutating_stroke("write_to_file"));
     assert!(is_mutating_stroke("replace_file_content"));
     assert!(is_mutating_stroke("run_command"));
+    assert!(!is_mutating_stroke("write_artifact"));
     assert!(!is_mutating_stroke("view_file"));
     assert!(!is_mutating_stroke("grep_search"));
 }

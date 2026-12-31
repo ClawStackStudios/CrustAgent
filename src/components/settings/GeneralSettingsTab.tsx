@@ -47,7 +47,6 @@ export function GeneralSettingsTab() {
               }
               className="rounded-lg border border-[#303846] bg-[#161b22] px-3 py-1.5 text-xs text-slate-100 focus:border-sky-400 focus:outline-none"
             >
-              <option value="request_review">Request Review</option>
               <option value="secure">Default</option>
               <option value="turbo">Turbo</option>
             </select>
