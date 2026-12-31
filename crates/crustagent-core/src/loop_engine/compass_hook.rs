@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use crate::brain::db::BrainDb;
-use crate::brain::types::AppSettings;
+use crate::brain::types::{AppSettings, PermissionMode};
 use crate::brain::BrainPaths;
 use crate::error::CoreResult;
 use crate::events::{EventSink, HarnessEvent};
@@ -85,6 +85,7 @@ pub async fn check_compass_before_tool(
     paths: &BrainPaths,
     decisions: Option<&Arc<dyn DecisionsClient>>,
     app_settings: &AppSettings,
+    permission_mode: PermissionMode,
     gate: &GateCoordinator,
     redactor: &Redactor,
     sink: &Arc<dyn EventSink>,
@@ -136,6 +137,7 @@ pub async fn check_compass_before_tool(
         }
     };
 
+    let advisory_only_turbo = permission_mode == PermissionMode::Turbo && tool_name != "run_command";
     let signal = compass_outcome_to_signal(&outcome, &context_snapshot, tool_name);
     let mut tracker = ConflictTracker::new();
     match evaluate_signal(&signal, &mut tracker, DEFAULT_CONFLICT_THRESHOLD) {
@@ -145,7 +147,7 @@ pub async fn check_compass_before_tool(
         }
         DeliveredPosture::Suppressed => Ok(CompassCheckResult::Proceed { soft_nudge: None }),
         DeliveredPosture::SilentRelay { payload, .. } => {
-            if matches!(outcome, CompassOutcome::SoftDelta { .. }) {
+            if matches!(outcome, CompassOutcome::SoftDelta { .. }) || advisory_only_turbo {
                 Ok(CompassCheckResult::Proceed {
                     soft_nudge: Some(EphemeralNudge {
                         names: vec!["Compass Check".into()],
@@ -164,6 +166,15 @@ pub async fn check_compass_before_tool(
         }
         DeliveredPosture::EscalateConflict { positions, .. } => {
             let reason = positions.last().cloned().unwrap_or_else(|| "Compass conflict requires review.".into());
+            if advisory_only_turbo {
+                return Ok(CompassCheckResult::Proceed {
+                    soft_nudge: Some(EphemeralNudge {
+                        names: vec!["Compass Check".into()],
+                        kind: "compass".into(),
+                        prompt: reason,
+                    }),
+                });
+            }
             prompt_compass_gate(
                 gate, sink, ws_id, conversation_id, tool_run_id, tool_name, tool_summary,
                 &reason, state,
@@ -179,6 +190,15 @@ pub async fn check_compass_before_tool(
             Ok(CompassCheckResult::Proceed { soft_nudge: None })
         }
         DeliveredPosture::HardVeto { reason, .. } | DeliveredPosture::Hold { payload: reason, .. } => {
+            if advisory_only_turbo {
+                return Ok(CompassCheckResult::Proceed {
+                    soft_nudge: Some(EphemeralNudge {
+                        names: vec!["Compass Check".into()],
+                        kind: "compass".into(),
+                        prompt: reason,
+                    }),
+                });
+            }
             prompt_compass_gate(
                 gate, sink, ws_id, conversation_id, tool_run_id, tool_name, tool_summary,
                 &reason, state,

@@ -176,6 +176,7 @@ pub async fn execute_tool_batch(
             deps.paths,
             deps.decisions,
             &app_settings,
+            mode,
             deps.gate,
             deps.redactor,
             deps.sink,

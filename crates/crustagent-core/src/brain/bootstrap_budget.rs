@@ -11,6 +11,7 @@ pub const SOUL_MAX_CHARS: usize = 2_000;
 /// Un-raisable fixed cap for global USER.md (mirrors OpenClaw's USER_BOOTSTRAP_MAX_CHARS).
 pub const USER_MAX_CHARS: usize = 4_000;
 pub const TOOLS_MAX_CHARS: usize = 2_000;
+pub const PROMOTED_MAX_CHARS: usize = 3_200;
 pub const PROJECT_STORY_DIGEST_MAX_CHARS: usize = 2_800;
 pub const NEAR_LIMIT_RATIO: f64 = 0.85;
 
@@ -183,6 +184,30 @@ pub fn render_core_files_section(bundle: &CoreFilesBundle) -> String {
     out
 }
 
+/// Cheap `mtime` + length fingerprint of the 4 optional global core files so manual edits
+/// immediately invalidate the per-conversation frozen prefix cache.
+pub fn core_files_fingerprint(paths: &BrainPaths) -> String {
+    let mut parts = Vec::with_capacity(4);
+    for kind in CoreFileKind::ALL {
+        let p = paths.global_core_file_path(kind);
+        let sig = match fs::symlink_metadata(&p) {
+            Ok(m) if m.is_file() && !m.file_type().is_symlink() => {
+                let secs = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
+                format!("{}:{}:{}", kind.filename(), m.len(), secs)
+            }
+            _ => format!("{}:-", kind.filename()),
+        };
+        parts.push(sig);
+    }
+    parts.join("|")
+}
+
+/// Deterministic hard char floor on `global/promoted.md` injection (`<= 3,200` chars).
+pub fn render_promoted_budgeted(raw: &str) -> String {
+    let (trimmed, _) = trim_head_tail_utf8(raw, PROMOTED_MAX_CHARS, "promoted.md");
+    trimmed
+}
+
 /// Trim `myStory.md` to a newest-tail digest (`<= 2,800` chars) so full history stays on disk
 /// while keeping per-turn `messages[0]` bounded.
 pub fn render_project_story_digest(raw: &str) -> (String, bool) {
@@ -200,7 +225,7 @@ pub fn render_project_story_digest(raw: &str) -> (String, bool) {
     );
     let digest = trimmed[tail_start..].trim_start();
     let out = format!(
-        "_(Earlier project history omitted — {total_chars} chars total. Call `brain_read_story` if prior context seems missing.)_\n\n{digest}"
+        "_(Earlier project history omitted — {total_chars} chars total. Call `memory_search` or `brain_read_story` if prior context seems missing.)_\n\n{digest}"
     );
     (out, true)
 }

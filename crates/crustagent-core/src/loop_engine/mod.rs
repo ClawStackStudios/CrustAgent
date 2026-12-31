@@ -3,6 +3,7 @@ pub mod compass_hook;
 pub mod context;
 pub mod goal_loop;
 pub mod nudges;
+pub mod prefix_cache;
 pub mod session_lock;
 pub mod task_evidence;
 pub mod tool_batch;
@@ -96,6 +97,7 @@ pub struct LoopEngine {
     redactor: Arc<Redactor>,
     sink: Arc<dyn EventSink>,
     active_turns: Arc<Mutex<HashMap<String, Arc<ActiveTurnState>>>>,
+    context_cache: Arc<Mutex<prefix_cache::ConversationContextCache>>,
     shutdown_token: CancellationToken,
 }
 
@@ -108,7 +110,9 @@ impl LoopEngine {
     ) -> Self {
         Self {
             db, paths, brain, llm, decisions: None, gate, terminals, redactor, sink,
-            active_turns: Arc::new(Mutex::new(HashMap::new())), shutdown_token,
+            active_turns: Arc::new(Mutex::new(HashMap::new())),
+            context_cache: Arc::new(Mutex::new(prefix_cache::ConversationContextCache::default())),
+            shutdown_token,
         }
     }
 
@@ -309,7 +313,6 @@ impl LoopEngine {
         let mut pending_stop_nudge: Option<EphemeralNudge> = initial_nudge;
         let (mut last_error_sig, mut error_strikes) = (None, 0usize);
         let mut last_usage: Option<TokenUsage> = None;
-        let mut seen_truncation_sigs = std::collections::HashSet::<String>::new();
 
         'continuation: loop {
             let mut compacted_this_batch = false;
@@ -328,7 +331,20 @@ impl LoopEngine {
 
                 let checkpoint = self.db.latest_compaction_checkpoint(conversation_id)?;
                 let verbatim = self.db.list_messages(conversation_id, checkpoint.as_ref().map(|c| c.up_to_seq))?;
-                let (promoted_txt, story_txt) = self.brain.format_for_prompt(workspace_id, context_limit).await?;
+                let epoch_key = prefix_cache::PrefixEpochKey {
+                    conversation_id: conversation_id.to_string(),
+                    checkpoint_id: checkpoint.as_ref().map(|c| c.id.clone()),
+                    model_id: model_id.to_string(),
+                    permission_mode: mode,
+                    session_mode: conv.session_mode,
+                    plan_locked: conv.plan_mode.is_locked(),
+                    core_files_fingerprint: crate::brain::bootstrap_budget::core_files_fingerprint(&self.paths),
+                };
+                let cached_snap = self.context_cache.lock().ok().and_then(|c| c.get_if_matching(&epoch_key));
+                let (promoted_txt, story_txt) = match &cached_snap {
+                    Some(snap) => (snap.promoted_txt.clone(), snap.story_txt.clone()),
+                    None => self.brain.format_for_prompt(workspace_id, context_limit).await?,
+                };
 
                 let mut nudge = if let Some(stop_nudge) = pending_stop_nudge.take() {
                     Some(stop_nudge)
@@ -395,14 +411,35 @@ impl LoopEngine {
                 let mut extras = build_session_context_extras(
                     &self.db, &self.paths, &ws, &conv, &boundary, invoked_skill.take(),
                 );
-                if let Some(sig) = extras.core_files.truncation_signature.take() {
-                    if seen_truncation_sigs.insert(sig.clone()) {
-                        let warn = format!(
-                            "Global identity file(s) in ~/.crustagent/ exceeded their char cap and were 75/25 head-tail trimmed ({sig}). Tighten them to preserve full context."
-                        );
-                        match nudge {
-                            Some(ref mut n) => { n.names.push("CoreBudget".into()); n.prompt.push('\n'); n.prompt.push_str(&warn); }
-                            None => nudge = Some(EphemeralNudge { names: vec!["CoreBudget".into()], kind: "core_budget".into(), prompt: warn }),
+                if let Some(snap) = cached_snap {
+                    extras.memory_index = snap.memory_index;
+                    extras.recent_sessions = snap.recent_sessions;
+                    extras.recent_workspace_artifacts = snap.recent_workspace_artifacts;
+                } else if let Ok(mut cache) = self.context_cache.lock() {
+                    cache.store_epoch(epoch_key, prefix_cache::FrozenPrefixSnapshot {
+                        promoted_txt: promoted_txt.clone(),
+                        story_txt: story_txt.clone(),
+                        memory_index: extras.memory_index.clone(),
+                        recent_sessions: extras.recent_sessions.clone(),
+                        recent_workspace_artifacts: extras.recent_workspace_artifacts.clone(),
+                    });
+                }
+                let orbit_now = crate::brain::session_story::render_compact_session_orbit(&extras.session_story_md);
+                let artifacts_sig: String = extras.active_artifacts.iter().take(12)
+                    .map(|a| format!("{}:{}", a.filename, a.updated_at))
+                    .collect::<Vec<_>>().join("|");
+                if let Ok(mut cache) = self.context_cache.lock() {
+                    extras.suppress_story_orbit = !cache.check_and_mark_orbit(conversation_id, &orbit_now);
+                    extras.suppress_active_artifacts = !cache.check_and_mark_artifacts(conversation_id, &artifacts_sig);
+                    if let Some(sig) = extras.core_files.truncation_signature.take() {
+                        if cache.mark_truncation_sig_new(conversation_id, &sig) {
+                            let warn = format!(
+                                "Global identity file(s) in ~/.crustagent/ exceeded their char cap and were 75/25 head-tail trimmed ({sig}). Tighten them to preserve full context."
+                            );
+                            match nudge {
+                                Some(ref mut n) => { n.names.push("CoreBudget".into()); n.prompt.push('\n'); n.prompt.push_str(&warn); }
+                                None => nudge = Some(EphemeralNudge { names: vec!["CoreBudget".into()], kind: "core_budget".into(), prompt: warn }),
+                            }
                         }
                     }
                 }

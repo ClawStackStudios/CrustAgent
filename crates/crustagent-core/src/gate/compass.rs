@@ -13,6 +13,7 @@ pub const GROUNDING_SOFT_THRESHOLD: f64 = 0.50;
 const MAX_STATE_FIELD_CHARS: usize = 600;
 
 /// Tools considered mutating strokes eligible for Compass evaluation.
+/// `write_artifact` is intentionally excluded — artifacts are never gated.
 pub fn is_mutating_stroke(tool_name: &str) -> bool {
     matches!(
         tool_name,
@@ -20,7 +21,6 @@ pub fn is_mutating_stroke(tool_name: &str) -> bool {
             | "replace_file_content"
             | "multi_replace_file_content"
             | "run_command"
-            | "write_artifact"
     )
 }
 

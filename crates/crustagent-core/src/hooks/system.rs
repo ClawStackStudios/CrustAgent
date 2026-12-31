@@ -19,6 +19,8 @@ pub fn is_reconstruction_tool(name: &str) -> bool {
         "brain_read_history"
             | "brain_user_profile"
             | "brain_read_story"
+            | "memory_search"
+            | "memory_get"
             | "list_artifacts"
             | "read_artifact"
             | "brain_read_transcript"

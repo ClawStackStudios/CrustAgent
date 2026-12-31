@@ -42,18 +42,8 @@ export function LeftIconRail({
   const effectiveMode = activeWs?.effective_permission_mode ?? settings.global_permission_mode;
   const classifierMode = settings.classifier_mode ?? 'manual';
 
-  const modeDotClass =
-    effectiveMode === 'request_review'
-      ? 'bg-cyan-400'
-      : effectiveMode === 'secure'
-        ? 'bg-emerald-400'
-        : 'bg-amber-400';
-  const modeLabel =
-    effectiveMode === 'request_review'
-      ? 'Review'
-      : effectiveMode === 'secure'
-        ? 'Default'
-        : 'Turbo';
+  const modeDotClass = effectiveMode === 'turbo' ? 'bg-amber-400' : 'bg-emerald-400';
+  const modeLabel = effectiveMode === 'turbo' ? 'Turbo' : 'Default';
 
   const railBtn = (active: boolean) =>
     `flex h-9 w-9 items-center justify-center rounded-lg transition focus-visible:outline-1 focus-visible:outline-offset-[-2px] focus-visible:outline-sky-400/60 ${

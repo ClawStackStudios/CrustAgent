@@ -330,6 +330,25 @@ pub fn tool_schemas_for_mode(mode: SchemaMode) -> Vec<Value> {
         ));
 
         schemas.push(fn_schema(
+            "memory_search",
+            "Search indexed long-term and episodic memory nodes by keyword (SQLite FTS5 BM25; excludes silent/dissolved entries).",
+            serde_json::from_value(json!({
+                "query": { "type": "string", "description": "Keywords or phrase to search." },
+                "limit": { "type": "integer", "description": "Max hits (default 10, max 30)." }
+            })).unwrap(),
+            vec!["query"],
+        ));
+
+        schemas.push(fn_schema(
+            "memory_get",
+            "Fetch a single indexed memory node by node_id, including provenance, shaped mechanism, and contrast fields.",
+            serde_json::from_value(json!({
+                "node_id": { "type": "string", "description": "Exact node ID returned by memory_search." }
+            })).unwrap(),
+            vec!["node_id"],
+        ));
+
+        schemas.push(fn_schema(
             "brain_read_story",
             "Read brain/<conversation-id>/story.md verbatim (current or prior same-workspace session).",
             serde_json::from_value(json!({

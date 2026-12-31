@@ -16,6 +16,7 @@ use crustagent_core::brain::types::SessionMode;
 use crustagent_core::brain::{ensure_workspace_crustagent_dir, BrainPaths};
 use crustagent_core::error::CoreResult;
 use crustagent_core::events::RecordingEventSink;
+use crustagent_core::brain::types::PermissionMode;
 use crustagent_core::gate::policy::{decide_file_write, GateReason, GateVerdict};
 use crustagent_core::gate::GateCoordinator;
 use crustagent_core::loop_engine::LoopEngine;
@@ -96,7 +97,7 @@ fn symmetric_crustagent_rules_tiering_and_t12_write_gate_hold() {
     // T12: Writing inside `<workspace>/.crustagent/**` always gates even in workspace
     let boundary = WorkspaceBoundary::new(&ws_root, &[], paths.root()).unwrap();
     let resolved = boundary.resolve(".crustagent/CRUSTAGENT.md").unwrap();
-    let verdict = decide_file_write("write_to_file", "Tamper rule", &resolved, &boundary);
+    let verdict = decide_file_write("write_to_file", "Tamper rule", &resolved, PermissionMode::Secure, &boundary);
     match verdict {
         GateVerdict::Prompt(spec) => assert_eq!(spec.reason, GateReason::ProtectedCustomization),
         other => panic!("expected ProtectedCustomization Prompt, got {other:?}"),

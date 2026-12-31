@@ -14,6 +14,7 @@ use crate::security::web_policy::{
 #[serde(rename_all = "snake_case")]
 pub enum GateReason {
     SecureCommand,
+    SecureWrite,
     OutsideBoundary,
     SafetyFloor,
     ProtectedGitInternal,
@@ -111,6 +112,7 @@ pub fn decide_file_write(
     tool_name: &str,
     tool_summary: &str,
     resolved: &ResolvedPath,
+    mode: PermissionMode,
     boundary: &WorkspaceBoundary,
 ) -> GateVerdict {
     if boundary.is_inside_brain(&resolved.canonical) {
@@ -148,7 +150,21 @@ pub fn decide_file_write(
     }
     match resolved.class {
         BoundaryClass::InsideWorkspace | BoundaryClass::InsideAllowedExternal { .. } => {
-            GateVerdict::AutoAllow
+            match mode {
+                PermissionMode::Turbo => GateVerdict::AutoAllow,
+                PermissionMode::Secure => GateVerdict::Prompt(GatePromptSpec {
+                    tool_name: tool_name.to_string(),
+                    tool_summary: tool_summary.to_string(),
+                    reason: GateReason::SecureWrite,
+                    reason_detail: "Default mode requires approval before editing workspace files"
+                        .into(),
+                    target_display: sanitize_display(&resolved.canonical.display().to_string()),
+                    allow_prefix_option: false,
+                    suggested_prefix: None,
+                    allow_site_options: false,
+                    suggested_site: None,
+                }),
+            }
         }
         BoundaryClass::OutsideBoundary => GateVerdict::Prompt(GatePromptSpec {
             tool_name: tool_name.to_string(),
@@ -191,102 +207,32 @@ pub fn decide_run_command(
         SafetyFloorVerdict::Clean => {}
     }
 
-    // Stage 2: Mode Policy & Injection-Aware Prefix Matching
-    match mode {
-        PermissionMode::RequestReview => GateVerdict::Prompt(GatePromptSpec {
-            tool_name: "run_command".to_string(),
-            tool_summary: tool_summary.to_string(),
-            reason: GateReason::SecureCommand,
-            reason_detail: "Request Review preset requires approval for every terminal command".into(),
-            target_display: sanitize_display(command),
-            allow_prefix_option: false,
-            suggested_prefix: None,
-            allow_site_options: false,
-            suggested_site: None,
-        }),
-        PermissionMode::Turbo => GateVerdict::AutoAllow,
-        PermissionMode::Secure => {
-            if matches_prefix_rules(command, saved_prefixes) {
-                GateVerdict::AutoAllow
-            } else {
-                let suggested = suggest_prefix(command);
-                GateVerdict::Prompt(GatePromptSpec {
-                    tool_name: "run_command".to_string(),
-                    tool_summary: tool_summary.to_string(),
-                    reason: GateReason::SecureCommand,
-                    reason_detail: "Default mode requires approval before executing novel terminal commands".into(),
-                    target_display: sanitize_display(command),
-                    allow_prefix_option: suggested.is_some(),
-                    suggested_prefix: suggested,
-                    allow_site_options: false,
-                    suggested_site: None,
-                })
-            }
-        }
+    // Stage 2: Whitelist Prefix Matching (enforced in both Default and Turbo modes)
+    if matches_prefix_rules(command, saved_prefixes) {
+        return GateVerdict::AutoAllow;
     }
+    let suggested = suggest_prefix(command);
+    let reason_detail = match mode {
+        PermissionMode::Turbo => {
+            "Turbo mode still requires approval for terminal commands not in your whitelist"
+        }
+        PermissionMode::Secure => {
+            "Default mode requires approval before executing novel terminal commands"
+        }
+    };
+    GateVerdict::Prompt(GatePromptSpec {
+        tool_name: "run_command".to_string(),
+        tool_summary: tool_summary.to_string(),
+        reason: GateReason::SecureCommand,
+        reason_detail: reason_detail.into(),
+        target_display: sanitize_display(command),
+        allow_prefix_option: suggested.is_some(),
+        suggested_prefix: suggested,
+        allow_site_options: false,
+        suggested_site: None,
+    })
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::fs;
-    use tempfile::TempDir;
-
-    #[test]
-    fn enforces_secure_turbo_git_hooks_and_safety_floor_matrix() {
-        let tmp = TempDir::new().unwrap();
-        let ws = tmp.path().join("ws");
-        let ext = tmp.path().join("ext");
-        let out = tmp.path().join("out");
-        let brain = tmp.path().join("brain");
-        fs::create_dir_all(ws.join(".git/hooks")).unwrap();
-        fs::create_dir_all(&ext).unwrap();
-        fs::create_dir_all(&out).unwrap();
-        fs::create_dir_all(&brain).unwrap();
-
-        let b = WorkspaceBoundary::new(&ws, &[ext.clone()], &brain).unwrap();
-
-        // In-workspace read & write auto-allow
-        let inside = b.resolve("src/lib.rs").unwrap();
-        assert!(matches!(decide_file_read("view_file", "r", &inside, &b), GateVerdict::AutoAllow));
-        assert!(matches!(decide_file_write("write_to_file", "w", &inside, &b), GateVerdict::AutoAllow));
-
-        // `.git/hooks` write ALWAYS gates
-        let hook = b.resolve(".git/hooks/pre-commit").unwrap();
-        assert!(matches!(
-            decide_file_write("write_to_file", "w", &hook, &b),
-            GateVerdict::Prompt(GatePromptSpec { reason: GateReason::ProtectedGitInternal, allow_prefix_option: false, .. })
-        ));
-
-        // Outside read ALWAYS gates
-        let outside = b.resolve(out.join("f.txt").to_str().unwrap()).unwrap();
-        assert!(matches!(
-            decide_file_read("view_file", "r", &outside, &b),
-            GateVerdict::Prompt(GatePromptSpec { reason: GateReason::OutsideBoundary, .. })
-        ));
-
-        // Secure vs RequestReview vs Turbo `run_command`
-        let rules = vec!["cargo test".to_string()];
-        assert!(matches!(
-            decide_run_command("test", "cargo test --lib", b.workspace_root(), PermissionMode::RequestReview, &rules, &b),
-            GateVerdict::Prompt(GatePromptSpec { allow_prefix_option: false, .. })
-        ));
-        assert!(matches!(
-            decide_run_command("test", "cargo test --lib", b.workspace_root(), PermissionMode::Secure, &rules, &b),
-            GateVerdict::AutoAllow
-        ));
-        assert!(matches!(
-            decide_run_command("test", "cargo test && whoami", b.workspace_root(), PermissionMode::Secure, &rules, &b),
-            GateVerdict::Prompt(GatePromptSpec { allow_prefix_option: false, .. })
-        ));
-        assert!(matches!(
-            decide_run_command("ls", "ls -la", b.workspace_root(), PermissionMode::Turbo, &[], &b),
-            GateVerdict::AutoAllow
-        ));
-        // Hard Safety Floor beats Turbo
-        assert!(matches!(
-            decide_run_command("bad", "rm -rf /", b.workspace_root(), PermissionMode::Turbo, &[], &b),
-            GateVerdict::HardDeny { .. }
-        ));
-    }
-}
+#[path = "policy_tests.rs"]
+mod tests;

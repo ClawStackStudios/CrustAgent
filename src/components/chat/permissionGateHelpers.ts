@@ -1,5 +1,6 @@
 export const REASON_LABELS: Record<string, string> = {
   secure_command: 'Classifier Pause: Novel Terminal Command',
+  secure_write: 'Default Mode: Workspace File Edit',
   outside_boundary: 'Classifier Pause: Outside Workspace Boundary',
   safety_floor: 'Hard Safety Floor Gate Triggered',
   protected_git_internal: 'Classifier Pause: Protected .git Internal Write',
