@@ -1,5 +1,8 @@
 # CrustAgent — PROJECT.md
 
+> [!NOTE]
+> **Founding `v0.0.0.1` Milestone Board:** This document preserves the original MVP issue breakdown (`#1`–`#13`). Subsequent Waves `1`–`4` and Migrations `004`–`010` have shipped on top of this baseline; see [`docs/`](./docs/index.md) and [ARCHITECTURE.md](./ARCHITECTURE.md) for current architecture and capabilities.
+
 > **Meta-Build Board:** GitHub Projects / Milestone / Issues tracker for **CrustAgent**.  
 > **Active Milestone:** `v0.0.0.1` — MVP: Core Pair-Programming Loop  
 > **Specs:** [INTENT.md](./INTENT.md) | [ARCHITECTURE.md](./ARCHITECTURE.md)

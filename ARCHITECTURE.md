@@ -27,7 +27,7 @@ flowchart LR
         LOOP["loop_engine: ReAct Loop & Compaction"]
         NUDGE["nudges: Built-in + Custom Scheduler"]
         OR["openrouter: SSE Client & Model Catalog"]
-        GATE["gate: Secure/Turbo + Prefix + Safety Floor"]
+        GATE["gate: Default/Turbo + Prefix + Safety Floor"]
         TOOLS["tools: File, Search, Terminal, Artifact, Brain"]
         WS["security::boundary: Canonicalizer & Worktrees"]
         SEC["security::keyring + redactor"]
@@ -209,7 +209,7 @@ erDiagram
 
 Additional standalone tables:
 - `custom_nudges` (`id`, `workspace_id NULLABLE`, `name`, `prompt`, `cadence_type` [`turns` | `tool_calls`], `cadence_value`, `enabled`, `created_at`)
-- `app_settings` (`key PK`, `value_json`) — strictly non-secret preferences (default model, global Secure/Turbo mode, compaction threshold). **API keys are never stored in SQLite.**
+- `app_settings` (`key PK`, `value_json`) — strictly non-secret preferences (default model, global `Default`/`Turbo` permission preset, classifier settings, compaction threshold). **API keys are never stored in SQLite.**
 
 ---
 
@@ -234,7 +234,7 @@ sequenceDiagram
     end
     alt Model requested Tool Call(s)
         Loop->>Gate: evaluate(tool, args, workspace_boundary)
-        alt Gated (Secure cmd / Outside boundary / Safety floor)
+        alt Gated (Default file edit / Unwhitelisted cmd / Outside boundary / Safety floor)
             Gate-->>UI: emit("gate_request", gate_id, summary)
             User->>UI: Allow Once / Always Allow Prefix / Deny
             UI->>Gate: invoke("resolve_gate", gate_id, decision)
@@ -271,11 +271,15 @@ Every active turn owns a `tokio_util::sync::CancellationToken`. Triggering `canc
 4. **Git Worktree Resolution:** When opening a folder containing a `.git` *file* (`gitdir: <path>`), record both the worktree root (`root_path`) and the shared repository common dir (`git_common_dir`) so worktrees remain distinct, first-class workspaces without colliding IDs or breaking path canonicalization.
 
 ### Policy Matrix (`gate/policy.rs`)
-- **File reads & writes** inside `InsideWorkspace` or `InsideAllowedExternal`: auto-allowed in both Secure and Turbo.
+- **File reads** (`view_file`, `list_dir`, `find_files`, `grep_search`) and **artifacts** (`write_artifact`) inside `InsideWorkspace` or `InsideAllowedExternal`: auto-allowed in both **Default** (`secure`) and **Turbo**.
+- **File writes / edits** (`write_to_file`, `replace_file_content`, `multi_replace_file_content`) inside `InsideWorkspace` or `InsideAllowedExternal`:
+  - **Default (`secure`) mode:** gated (`GateReason::SecureWrite`) unless matched by a saved Stage 1 allow rule or session whitelist.
+  - **Turbo mode:** auto-allowed (except `.git/**` internals and Stage 1 `deny` rules, which remain enforced).
+- **Protected `.git/**` internals & `<workspace>/.crustagent/**` customizations:** `.git/**` writes are always gated in both modes (`ProtectedGitInternal`, `allow_prefix = false`); `.crustagent/**` writes gate in Default mode (`ProtectedCustomization`).
 - **Any operation (including reads)** targeting `OutsideBoundary`: **always gated**.
 - **`run_command`**:
-  - **Secure mode:** always gated unless matched by a saved prefix rule.
-  - **Turbo mode:** auto-allowed within workspace/allowed dirs, subject to the Hard Safety Floor.
+  - **Default & Turbo modes:** **always gated unless matched by an injection-guarded saved prefix rule** or session whitelist, and always subject to Stage 1 `deny` rules and the Hard Safety Floor.
+- **Turn-level Web-Taint Guard (`tools/mod.rs`):** If `web_fetch` or `web_search` succeeded in the active turn, writes to `~/.crustagent/{IDENTITY,SOUL,USER,TOOLS}.md` (`brain_core_file`) or `global/promoted.md` (`brain_promote`) force an explicit user confirmation gate in both modes.
 
 ### Injection-Aware Prefix Matching (`gate/prefix.rs`)
 Before checking a command against saved prefix rules, reject auto-approval immediately if the command contains any shell composition or substitution tokens:
@@ -283,7 +287,7 @@ Before checking a command against saved prefix rules, reject auto-approval immed
 Only clean single-command invocations matching a saved prefix token boundary (e.g., `cargo test` matching `cargo test --lib`) auto-approve.
 
 ### Hard Safety Floor (`gate/safety_floor.rs`)
-Evaluated **before** Secure/Turbo mode and **never** bypassed:
+Evaluated **before** Default/Turbo mode and **never** bypassed:
 - Catastrophic filesystem/device patterns (`rm -rf /`, `rm -rf ~`, `rm -rf $HOME`, `mkfs.*`, `dd of=/dev/...`, `chmod -R 777 /`, fork bombs).
 - Commands explicitly referencing paths outside the workspace + allowed external directories.
 
@@ -334,7 +338,7 @@ Evaluated **before** Secure/Turbo mode and **never** bypassed:
 
 - **Migrations `002`–`005`:** `web_permission_rules` (`002`), `session_mode` / `session_intent` / `artifact_refs_json` (`003`), `classifier_conditions` / `workspaces.hooks_trusted` / `artifacts.artifact_kind` / `artifacts.push_to_user` (`004`), and `goal_status` / `goal_prompt` / `goal_continuations` / `goal_started_at` / `plan_mode` (`005`).
 - **Governance & Classifier (`hooks/`, `gate/classifier.rs`):** Two-layer `System → Global → Workspace` hook cascade across `SessionStart`, `PreInvocation`, `PreToolUse`, `PostToolUse`, and `Stop`, paired with `0ms` Stage 1 + orthogonal `Auto / Manual` Stage 2 Classifier and 4-option `PermissionGateCard` (including in-memory session whitelists and `"Or something else?"` steering).
-- **Slash Commands, Workflows, Rules & Plugins (`loop_engine/goal_loop.rs`, `session_lock.rs`, `brain/{workflows,plugins,customizations}.rs`):** `/goal`, `/cancel-goal`, `/plan`, `/session-open`, `/compact`, 4-tier `/` router (`Built-in > Workflow > Skill > Plain`), `workflows/*.md` respecting `Secure / Turbo`, `glob`/`@rule:`/`@[label](path)` rules in the KV-cache-safe dynamic tail, and local `plugins/<name>/` (`plugin.json` + `~/.crustagent/config.json`, zero hooks).
+- **Slash Commands, Workflows, Rules & Plugins (`loop_engine/goal_loop.rs`, `session_lock.rs`, `brain/{workflows,plugins,customizations}.rs`):** `/interview`, `/goal`, `/cancel-goal`, `/plan`, `/distill`, `/session-open`, `/compact`, `/dream`, 4-tier `/` router (`Built-in > Workflow > Skill > Plain`), `workflows/*.md` subordinated to `Default / Turbo`, `glob`/`model_decision`/`@rule:`/`@[label](path)` rules in the KV-cache-safe dynamic tail, and local `plugins/<name>/` (`plugin.json` + `~/.crustagent/config.json`, plugin hooks isolated unless `allow_hooks: true`).
 - **3-Pane Visual Workbench (`ProjectTree.tsx`, `PanelTopBar.tsx`, `Overview/Review/TerminalView.tsx`):** Nested `Projects > Chats` sidebar with live status dots, conversation-scoped `useBrainPanelStore`, `[Overview | Review | Terminal | Brain] | [Artifact Tabs] | [⇄ ⤢ ✕]`, and safe read-only `tools/git_diff.rs` (`T18`).
 
 ---

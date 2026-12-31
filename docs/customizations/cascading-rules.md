@@ -18,44 +18,79 @@ flowchart TB
   P1 --> P2 --> P3 --> P4 --> P5 --> P6
 ```
 
-| Priority | Scope | Source Path(s) | Precedence Rule |
+| Priority | Scope | Source Path(s) | Precedence & Fallback Behavior |
 | :---: | :--- | :--- | :--- |
-| **1** | `global_plugin` | `~/.crustagent/agent/plugins/<name>/rules/*.md` | Only enabled global plugins |
-| **2** | `global` | `~/.crustagent/AGENTS.md` | Shared cross-harness agent rules |
+| **1** | `global_plugin` | `~/.crustagent/agent/plugins/<name>/rules/*.md` | Loaded only from **enabled** global plugins |
+| **2** | `global` | `~/.crustagent/AGENTS.md` | Cross-harness global baseline rules |
 | **3** | `global` | `~/.crustagent/CRUSTAGENT.md` & `~/.crustagent/agent/rules/*.md` | Overrides global `AGENTS.md`; sibling to optional `{IDENTITY,SOUL,USER,TOOLS}.md` |
-| **4** | `workspace_plugin` | `<ws>/.crustagent/plugins/<name>/rules/*.md` | Only enabled workspace plugins |
-| **5** | `workspace` | `<ws>/.crustagent/AGENTS.md` *(or `<ws>/AGENTS.md`)* | Repo-wide agent instructions |
-| **6** | `workspace` | `<ws>/.crustagent/CRUSTAGENT.md` *(or `<ws>/CRUSTAGENT.md`)* & `<ws>/.crustagent/rules/*.md` | **Highest precedence** — overrides every layer below |
+| **4** | `workspace_plugin` | `<ws>/.crustagent/plugins/<name>/rules/*.md` | Loaded only from **enabled** workspace plugins |
+| **5** | `workspace` | `<ws>/.crustagent/AGENTS.md` *(fallback: `<ws>/AGENTS.md`)* | If `<ws>/.crustagent/AGENTS.md` exists, it shadows root `<ws>/AGENTS.md`; otherwise root `AGENTS.md` loads |
+| **6** | `workspace` | `<ws>/.crustagent/CRUSTAGENT.md` *(fallback: `<ws>/CRUSTAGENT.md`)* & `<ws>/.crustagent/rules/*.md` | **Highest precedence** — overrides every layer below |
+
+::: tip Deduplication by Canonical Path
+Every discovered rule path is canonicalized (`std::fs::canonicalize`) and deduplicated in a `HashSet`, so symlinks pointing to the same rule file are never injected twice.
+:::
 
 ---
 
-## 2. Modular Rule Triggers (`always_on`, `glob`, `manual`)
+## 2. Modular Rule Frontmatter & All 4 Triggers
 
-Modular rules in `rules/*.md` support optional YAML frontmatter so you only pay tokens when a rule is actually relevant:
+Standalone root files (`CRUSTAGENT.md` and `AGENTS.md`) automatically load as **`always_on`** with zero frontmatter needed.
 
+Modular rules inside `rules/*.md` **must** declare an explicit `trigger:` key in YAML frontmatter (`customizations.rs:306–312`) so you never accidentally inject draft notes into every prompt:
+
+### Example 1 — `glob` Trigger (Comma-Separated Globs)
 ```markdown
 ---
 trigger: glob
-globs: ["src/**/*.tsx", "src/**/*.css"]
-description: "Frontend pillbox & dark-theme styling guardrails"
+globs: src/**/*.tsx, src/**/*.css
+description: "Frontend pillbox & WebKitGTK CSS guardrails"
 ---
 
-- Keep React components under 300 lines.
-- Never use `:has()` CSS selectors (WebKitGTK compatibility).
+- Keep React components under 300 lines with nesting <= 3.
+- Avoid `:has()` selectors when targeting older WebKitGTK builds.
 ```
 
-| Trigger | Where It Injects | When It Fires |
-| :--- | :--- | :--- |
-| **`always_on`** *(default)* | `messages[0]` (`<user_rules>`) | Every session in scope (frozen in KV-cache prefix) |
-| **`glob`** | `<ADDITIONAL_METADATA>` turn tail | Automatically whenever active tool paths or `@file` mentions match `globs` |
-| **`manual`** | `<ADDITIONAL_METADATA>` turn tail | Explicitly invoked in chat with `@rule:<filename-stem>` |
+::: warning Exact `globs:` Syntax (`customizations.rs:310–389`)
+Write `globs:` as a **comma-separated string** (`globs: src/**/*.tsx, src/**/*.css` or `"src/**/*.tsx, src/**/*.css"`), **not** a YAML bracket list (`[...]`). And always include `trigger:` in modular `rules/*.md` files—files without `trigger:` are skipped during automatic discovery (unless explicitly invoked via `@rule:<filename-stem>`).
+:::
+
+### The 4 Rule Trigger Modes
+
+| Trigger | Where It Injects | KV-Cache Impact | When to Use |
+| :--- | :--- | :--- | :--- |
+| **`always_on`** | `messages[0]` (`<user_rules>`) | **0% churn** (pinned in frozen prefix) | Non-negotiable project or personal invariants needed on every turn |
+| **`glob`** | `<ADDITIONAL_METADATA>` turn tail | **0% prefix churn** (tail-only) | Language-, directory-, or layer-specific rules (`*.rs`, `src/components/**`) fired when active tool paths or `@file` mentions match |
+| **`model_decision`** | Pointer in `messages[0]`; body on demand | **0% prefix churn** | Situational guidance listed as a 1-line pointer (`description`) so the agent knows it exists without paying full body tokens upfront |
+| **`manual`** | `<ADDITIONAL_METADATA>` turn tail | **0% prefix churn** (tail-only) | Specialized checklists invoked explicitly in chat by typing **`@rule:<filename-stem>`** |
 
 ---
 
-## 3. Built-In Budget Protection (Zero Overflow)
+## 3. Sandboxed `@[label](path)` Includes & Plugin Variables
 
-CrustAgent enforces strict hard ceilings on rule loading (`customizations.rs:11–12`):
-- **Per-file cap:** `24,000` bytes (`MAX_RULE_FILE_BYTES`).
-- **Total active rules budget:** `64,000` chars (`~16k` tokens, `MAX_RULES_CHAR_BUDGET`).
-- **Automatic pointer demotion (`demoted_to_pointer`):** If your combined rules exceed the budget, lower-priority rules are cleanly demoted to concise 1-line pointers (`[scope | priority | path — description]`) instead of silently dropping rules or blowing up your context window.
-- Inspect every active rule, its priority, and live token usage anytime in **Settings → Customizations**.
+Rules can stay modular by inlining shared reference files using `@[label](path)` syntax (`expand_rule_includes`):
+
+```markdown
+---
+trigger: always_on
+description: "Core Rust error handling standards"
+---
+
+Follow our workspace error conventions:
+@[Error Types](crates/crustagent-core/src/error.rs)
+```
+
+- **Resolution order:** Paths starting with `~/.crustagent/` resolve inside your CrustAgent home; relative paths check the rule file's own directory first, then the active workspace root.
+- **Boundary & secret protection:** Every included target is canonicalized and verified to sit strictly inside the active workspace or `~/.crustagent/`—and `vault.enc` / `.vault.key` are **unconditionally blocked** (`[Include '...' blocked: outside workspace/home boundary]`).
+- **Plugin variable substitution:** Rules inside enabled plugins automatically expand `${PLUGIN_ROOT}` (canonical plugin folder) and `${PLUGIN_DATA}` (`~/.crustagent/agent/plugin-data/<plugin-name>`).
+
+---
+
+## 4. Built-In Budget Protection (Zero Context Overflow)
+
+CrustAgent enforces deterministic ceilings on rule loading (`customizations.rs:11–12, 355–369`):
+
+- **Per-file cap:** `24,000` bytes (`MAX_RULE_FILE_BYTES`, clipped cleanly on UTF-8 character boundaries with `[Rule truncated at 24 KB limit]`).
+- **Total active `always_on` budget:** `64,000` chars (`~16,000` tokens, `MAX_RULES_CHAR_BUDGET`).
+- **Priority-first budget allocation (`demoted_to_pointer`):** Rules are sorted **highest priority first (`6 → 1`)**. If your combined `always_on` rules exceed `64,000` chars, lower-priority rules are cleanly demoted to 1-line pointers (`[scope | priority | path — description]`) rather than silently dropping workspace rules or overflowing the model's context window.
+- Inspect every discovered rule, its trigger badge, priority, and a live `X / 16,000` token bar anytime in **Settings → Customizations → Rules**.

@@ -53,7 +53,9 @@ export default defineConfig({
         text: 'Start From Zero',
         items: [
           { text: 'Cold-Zero Quickstart', link: '/guide/quickstart' },
-          { text: 'The 3-Pane Workbench & Brain UI', link: '/guide/workbench' },
+          { text: '3-Pane Workbench, Brain & Shortcuts', link: '/guide/workbench' },
+          { text: 'Automations, Dreamer & 9-Tab Settings', link: '/guide/automations-and-settings' },
+          { text: 'Troubleshooting & Platform FAQ', link: '/guide/troubleshooting' },
         ],
       },
       {
@@ -61,7 +63,8 @@ export default defineConfig({
         items: [
           { text: 'Top-Level System Overview', link: '/architecture/overview' },
           { text: 'Context Shaping & Metabolic Memory', link: '/architecture/context-and-memory' },
-          { text: 'Agent Loop, Slash Modes & Conscience', link: '/architecture/conscience-and-loop' },
+          { text: 'Agent Loop, Slash Modes & Compass', link: '/architecture/conscience-and-loop' },
+          { text: '32-Tool Reference & Mode Locks', link: '/architecture/tools-and-modes' },
         ],
       },
       {

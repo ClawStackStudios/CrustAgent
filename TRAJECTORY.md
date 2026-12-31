@@ -1,5 +1,8 @@
 # CrustAgent — TRAJECTORY.md
 
+> [!NOTE]
+> **Founding Pre-Code Pathway Trace (`v0.0.0.1`):** This document records the pre-implementation failure-mode trace (`T1`–`T11`) run before Issue `#1`. For post-MVP governance traps (`T12`–`T18`) and current shipped architecture, see [SECURITY.md](./SECURITY.md), [ARCHITECTURE.md](./ARCHITECTURE.md), and [`docs/`](./docs/index.md).
+
 > **Pre-Code Load-Bearing Pathway Trace (`v0.0.0.1` MVP)**  
 > Synthesized from 5 parallel deep-trace passes across CrustAgent's invariable pathways before cutting a single line of code.  
 > **Companion Docs:** [INTENT.md](./INTENT.md) · [ARCHITECTURE.md](./ARCHITECTURE.md) · [SECURITY.md](./SECURITY.md) · [PROJECT.md](./PROJECT.md) · [PHILOSOPHY.md](./PHILOSOPHY.md)

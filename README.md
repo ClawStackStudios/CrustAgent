@@ -38,15 +38,18 @@ Most agent harnesses accumulate sprawling feature sets that rarely participate i
 
 ## Documentation
 
+> **Interactive Docs Site (`docs/`):** Run **`npm run docs:dev`** (or `npm run docs:build`) to browse the full 17-page VitePress documentation site locally—covering philosophy, architecture, the 32-tool mode-lock matrix, Default vs. Turbo gates, metabolic memory, Automations, 9-tab Settings, and exact `plugin.json` / `hooks/*.json` schemas.
+
 | Document | Purpose |
 | :--- | :--- |
+| [**`docs/` (VitePress Site)**](./docs/index.md) | Complete interactive documentation manual (`npm run docs:dev`). |
 | [QUICKSTART.md](./QUICKSTART.md) | Prerequisites, build/run commands, and 5-step first-boot walkthrough. |
 | [PHILOSOPHY.md](./PHILOSOPHY.md) | Outside-in philosophy of the human–agent development loop and why CrustAgent is opinionated by design. |
-| [INTENT.md](./INTENT.md) | Product thesis, core invariants, permission matrix, brain lifecycle, and v1 non-goals. |
 | [ARCHITECTURE.md](./ARCHITECTURE.md) | Technical blueprint: Tauri 2.0 / Rust module layout, SQLite schema, IPC contract, agent loop, and OWASP security design. |
-| [SECURITY.md](./SECURITY.md) | Threat model, OWASP OpenRouter API key lifecycle, in-app permission boundaries, Hard Safety Floor, and release security checklist. |
-| [TRAJECTORY.md](./TRAJECTORY.md) | Deep end-to-end pathway trace across all 5 load-bearing subsystems, pre-code trap registry (T1–T11), and reconciled SQLite schema. |
-| [PROJECT.md](./PROJECT.md) | Living GitHub-style Milestone `v0.0.0.1` board tracking Issues `#1`–`#13` and build workflow. |
+| [SECURITY.md](./SECURITY.md) | Threat model, OWASP OpenRouter API key lifecycle, Default vs. Turbo permission boundaries, Hard Safety Floor, and release checklist. |
+| [INTENT.md](./INTENT.md) | Founding `v0.0.0.1` product thesis, invariants, and v1 non-goals. |
+| [TRAJECTORY.md](./TRAJECTORY.md) | Founding pre-code pathway trace across all 5 load-bearing subsystems and trap registry (`T1`–`T11`). |
+| [PROJECT.md](./PROJECT.md) | Founding Milestone `v0.0.0.1` board tracking MVP Issues `#1`–`#13`. |
 
 ---
 

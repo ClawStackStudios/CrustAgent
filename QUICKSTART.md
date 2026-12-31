@@ -98,7 +98,7 @@ flowchart LR
 ### Step 2 — Add a Project (or Git Worktree)
 1. Click **+ Add Project** in the Left Sidebar and select a local folder (a standard Git repo, a **Git worktree**, or any plain project folder).
 2. *(Optional)* Open **Project Settings** on that workspace to:
-   - Override **Secure** vs. **Turbo** mode for just this project.
+   - Override **Default** vs. **Turbo** mode for just this project.
    - Explicitly add **Allowed External Directories** if the agent needs read/write access to a sibling folder outside the workspace root.
 
 ### Step 3 — Optional `/interview` & Starting the Core Loop
@@ -107,15 +107,15 @@ flowchart LR
 2. In the **Center Pane**, you will see:
    - Collapsible **Thinking / Reasoning** blocks.
    - Clean tool activity cards (`toolSummary` / `toolAction`).
-   - Inline **Permission Gate** cards whenever a terminal command runs in Secure mode, a tool touches a path outside your workspace + allowed dirs, or the **Hard Safety Floor** triggers:
+   - Inline **Permission Gate** cards whenever a workspace file edit runs in **Default** mode, an unwhitelisted terminal command runs (in **Default** or **Turbo**), a tool touches `.git/**` or a path outside your workspace + allowed dirs, an unmatched HTTPS site is requested, or the **Hard Safety Floor** / **Web-Taint Guard** triggers:
      - **Allow Once** — runs this single call.
      - **Always Allow Prefix** — saves a safe command prefix rule (injection-guarded against `&&`, `;`, `|`, `$(...)`, backticks).
      - **Deny** — refuses execution and returns your reason to the model so it can adapt.
 3. Click **Stop** at any time to abort streaming or terminate a running terminal command cleanly.
 
 ### Step 4 — Inspect Artifacts & Your Living Brain
-Open the **Right Side Panel** to switch between:
-- **Artifacts:** Live-rendered Markdown, GFM tables, syntax-highlighted code, diffs, and Mermaid diagrams produced during the conversation.
+Open the **Right Side Panel** (`Ctrl+\` / `Cmd+\`, dockable left or right) to switch between its 5 permanent views and open artifact tabs:
+- **Overview, Review (Git Diff), Files, Terminal (PTY) & Dynamic Artifact Tabs:** Inspect live session hooks/tasks, safe read-only Git diffs, workspace files, interactive PTY shells, and sanitized Markdown/Mermaid artifacts with per-line `+` review comments.
 - **Brain Inspector:** Interactive lateral brain SVG opening a floating **Dream-Cloud** modal with:
   - **Hippocampus (Memory River):** Split-pane timeline for `This Session` (`story.md`), `Project Story` (`myStory.md`), and raw `Entries`.
   - **Neocortex (`global/promoted.md`):** Durable habits and invariants carried across all projects.
@@ -164,8 +164,9 @@ CrustAgent keeps all runtime state cleanly outside your repositories under `~/.c
 
 ## 5. Quick Troubleshooting & Power Shortcuts
 
-- **Slash Commands & Shortcuts:** Type `/` in the composer for `/interview`, `/goal`, `/cancel-goal`, `/plan`, `/session-open`, `/compact`, `/dream`, `/distill`, `/story`, plus custom `workflows/` and `skills/`. Type `artifact` (or `/artifact`) to open the active session's `task_list.md` / `walkthrough.md` immediately with zero tokens. Click the token usage pill (`CoreBudgetPill`) to inspect global identity file budgets.
-- **Orthogonal Toggles:** Use `Secure / Turbo` for workspace permissions and `Auto / Manual` (in **Settings → Permissions & Safety**) for Stage 2 Classifier risk summaries.
+- **Full Interactive Docs:** Run `npm run docs:dev` anytime to launch the local 17-page VitePress manual (`docs/`).
+- **Slash Commands & Keyboard Shortcuts:** Type `/` in the composer for `/interview`, `/goal`, `/cancel-goal`, `/plan`, `/session-open`, `/compact`, `/dream`, `/distill`, `/story`, plus custom `workflows/` and `skills/`. Use `Ctrl/Cmd+B` (Left Sidebar), `Ctrl/Cmd+\` (Right Panel), `Ctrl/Cmd+,` (Settings), `Ctrl/Cmd+N` (New Chat), `Ctrl/Cmd+.` (Stop Turn), and keys `1`–`4` on inline Permission Gate cards. Click `CoreBudgetPill` to inspect global identity file budgets.
+- **Orthogonal Toggles:** Use `Default / Turbo` for workspace edit permissions (terminal commands still require saved whitelist prefixes in both modes) and `Manual / Auto` (in **Settings → General / Permissions & Rules**) for Stage 2 Classifier assistance.
 - **Linux: Keyring unavailable / unlock prompt fails**  
   Ensure a Secret Service daemon (`gnome-keyring-daemon` or `kwalletd`) is running, or configure the **Encrypted Fallback Vault** in **Settings → OpenRouter**.
 - **Linux: Blank or flickering WebView on Wayland / NVIDIA**  
