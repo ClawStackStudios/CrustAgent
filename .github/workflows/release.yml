@@ -115,7 +115,7 @@ jobs:
     if: |
       needs.release.result == 'success' &&
       needs.release.outputs.tag != ''
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     permissions:
       contents: write
     steps:
@@ -147,7 +147,7 @@ jobs:
             pkg-config \
             patchelf \
             xdg-utils \
-            libfuse2t64 || sudo apt-get install -y libfuse2
+            libfuse2
 
       - name: 📦 Install Frontend Dependencies
         run: npm ci
