@@ -92,7 +92,7 @@ flowchart LR
 1. Open **Settings** from the bottom of the Left Sidebar.
 2. Paste your OpenRouter API key (`sk-or-v1-...`) and click **Save**.
    - The key is stored directly in your OS credential store via Rust and **never returned to the UI** (you will only see a masked status like `sk-or-...a1b2`).
-3. Click **Sync Models**, pick your default model (check context length and tool-use badge), and choose your default permission mode (**Secure** recommended to start).
+3. Click **Sync Models**, pick your default model (check context length and tool-use badge), and choose your default permission preset (**Default** recommended to start; **Turbo** auto-allows in-workspace file edits while still gating unwhitelisted terminal commands).
 4. All requests are attributed to **CrustAgent** automatically in your OpenRouter activity panel.
 
 ### Step 2 — Add a Project (or Git Worktree)

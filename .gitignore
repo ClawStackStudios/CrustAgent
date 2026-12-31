@@ -28,3 +28,7 @@ Thumbs.db
 
 # Local agent brain / session history
 .agents/brain/
+
+# VitePress docs build & cache
+docs/.vitepress/dist
+docs/.vitepress/cache
