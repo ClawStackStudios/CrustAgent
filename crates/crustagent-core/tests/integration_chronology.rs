@@ -130,7 +130,7 @@ fn cross_session_artifact_walk_allows_same_workspace_and_blocks_other_workspace(
     .unwrap();
 
     // Same workspace session c2 can list & read c1's artifact cleanly
-    let list_ws = exec_list_artifacts(&db, &ws1.id, &c2.id, &json!({ "scope": "workspace" })).unwrap();
+    let list_ws = exec_list_artifacts(&db, &ws1.id, &c2.id, &json!({ "scope": "workspace" }), false).unwrap();
     assert_eq!(list_ws["artifacts"].as_array().unwrap().len(), 1);
     let read_ok = exec_read_artifact(
         &db,
@@ -138,6 +138,7 @@ fn cross_session_artifact_walk_allows_same_workspace_and_blocks_other_workspace(
         &ws1.id,
         &c2.id,
         &json!({ "filename": "MAP.md", "conversation_id": c1.id }),
+        false,
     )
     .unwrap();
     assert!(read_ok["content"].as_str().unwrap().contains("Details from session 1."));
@@ -149,8 +150,21 @@ fn cross_session_artifact_walk_allows_same_workspace_and_blocks_other_workspace(
         &ws2.id,
         &c_other.id,
         &json!({ "filename": "MAP.md", "conversation_id": c1.id }),
+        false,
     )
     .is_err());
+
+    // Global Session (allow_cross_workspace = true) can read across projects read-only
+    let global_read = exec_read_artifact(
+        &db,
+        &paths,
+        &ws2.id,
+        &c_other.id,
+        &json!({ "filename": "MAP.md", "conversation_id": c1.id }),
+        true,
+    )
+    .unwrap();
+    assert!(global_read["content"].as_str().unwrap().contains("Details from session 1."));
 }
 
 #[tokio::test]
@@ -261,9 +275,9 @@ async fn session_open_locks_tools_intercepts_premature_stop_and_releases_on_conf
     // Verify transcript_full & transcript_compact recorded steps backwards-walkable
     let tail = read_transcript_tail(&paths, &conv.id, 20, false).unwrap();
     assert!(!tail.is_empty());
-    let tx_tool = exec_brain_read_transcript(&db, &paths, &ws.id, &conv.id, &json!({ "tail": 10 })).unwrap();
+    let tx_tool = exec_brain_read_transcript(&db, &paths, &ws.id, &conv.id, &json!({ "tail": 10 }), false).unwrap();
     assert!(tx_tool["count"].as_u64().unwrap() >= 3);
-    assert!(exec_brain_read_story(&db, &paths, &ws.id, &conv.id, &json!({})).is_ok());
+    assert!(exec_brain_read_story(&db, &paths, &ws.id, &conv.id, &json!({}), false).is_ok());
 
     // Turn 2: User confirms -> releases lock back to Normal and exposes write_to_file again
     engine

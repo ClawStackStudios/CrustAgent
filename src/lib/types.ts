@@ -208,6 +208,7 @@ export interface WorkspaceSummary {
   git_branch: string | null;
   git_common_dir: string | null;
   is_worktree: boolean;
+  is_global?: boolean;
   permission_mode_override: PermissionMode | null;
   effective_permission_mode: PermissionMode;
   allowed_dirs_count: number;

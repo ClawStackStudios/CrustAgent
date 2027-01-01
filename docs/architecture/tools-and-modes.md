@@ -11,6 +11,7 @@ CrustAgent exposes a focused, high-leverage suite of **32 built-in tools** (`cra
 | **`Normal`** | Standard pair-programming & `/goal` turns | **`32`** | None (governed by `Default` vs. `Turbo` gate policy) |
 | **`PlanLocked`** | Active `/plan` or `/distill` before you click **Proceed** | **`24`** | Workspace file writes (`write_to_file`, `replace_*`), `run_command`, `kill_command`, `manage_task`, `schedule`, `brain_enter_reconstruction`, and `brain_core_file(write)` |
 | **`ReconstructionLocked`** | Active `/session-open` backward context walk | **`14`** | All workspace file writes, all terminal/task/schedule tools, `write_artifact`, `web_fetch`/`web_search`, `ask_question`, `update_steps`, all `story_*`/`brain_promote`/`brain_forget` writes, and `brain_core_file(write)` |
+| **`GlobalMeta`** | Dedicated workspace-less **Global Session** (`~/.crustagent/global/`) | **`18`** | All workspace filesystem reads/writes (`view_file`, `list_dir`, `find_files`, `grep_search`, `write_to_file`, `replace_*`), `run_command`, `kill_command`, `manage_task`, `schedule`, and `web_fetch`/`web_search`. Enables cross-project read-only history/story/transcript/artifact access and requires explicit confirmation on `brain_core_file(write)` / `brain_promote`. |
 
 ---
 

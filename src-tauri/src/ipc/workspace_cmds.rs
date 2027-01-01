@@ -24,6 +24,7 @@ pub struct WorkspaceSummary {
     pub git_branch: Option<String>,
     pub git_common_dir: Option<String>,
     pub is_worktree: bool,
+    pub is_global: bool,
     pub permission_mode_override: Option<PermissionMode>,
     pub effective_permission_mode: PermissionMode,
     pub allowed_dirs_count: usize,
@@ -80,6 +81,7 @@ fn enrich_workspace(state: &AppState, ws: WorkspaceRecord, global_mode: Permissi
         .list_allowed_dirs(&ws.id)
         .map(|v| v.len())
         .unwrap_or(0);
+    let is_global = state.paths.is_global_workspace_root(&ws.root_path);
     WorkspaceSummary {
         id: ws.id,
         name: ws.name,
@@ -87,6 +89,7 @@ fn enrich_workspace(state: &AppState, ws: WorkspaceRecord, global_mode: Permissi
         git_branch: git.as_ref().and_then(|g| g.branch.clone()),
         git_common_dir: ws.git_common_dir,
         is_worktree: ws.is_worktree,
+        is_global,
         permission_mode_override: ws.permission_mode,
         effective_permission_mode: ws.permission_mode.unwrap_or(global_mode),
         allowed_dirs_count,
@@ -107,6 +110,44 @@ pub fn list_workspaces(state: State<'_, AppState>) -> IpcResult<Vec<WorkspaceSum
         .into_iter()
         .map(|ws| enrich_workspace(&state, ws, settings.global_permission_mode))
         .collect())
+}
+
+/// Opens (or creates) the single active Global Session workspace & conversation (`~/.crustagent/global/`).
+/// Archiving the active Global Session lets this command spin up a fresh Global thread.
+#[tauri::command]
+pub fn open_global_session(
+    state: State<'_, AppState>,
+    model_id: Option<String>,
+) -> IpcResult<(WorkspaceSummary, ConversationSummary)> {
+    state
+        .paths
+        .bootstrap()
+        .map_err(|e| map_err(e, &state.redactor))?;
+    let global_dir = state.paths.global_session_dir();
+    let global_path = global_dir.display().to_string();
+    let ws = state
+        .db
+        .add_or_get_workspace("Global Session", &global_path, None, false)
+        .map_err(|e| map_err(e, &state.redactor))?;
+    let settings = state
+        .db
+        .load_app_settings()
+        .map_err(|e| map_err(e, &state.redactor))?;
+    let active_convs = state
+        .db
+        .list_conversations(&ws.id, None)
+        .map_err(|e| map_err(e, &state.redactor))?;
+    let conv = match active_convs.into_iter().next() {
+        Some(existing) => existing,
+        None => state
+            .db
+            .create_conversation(&ws.id, "Global Session", model_id.as_deref())
+            .map_err(|e| map_err(e, &state.redactor))?,
+    };
+    Ok((
+        enrich_workspace(&state, ws, settings.global_permission_mode),
+        summarize_conversation(&state, conv),
+    ))
 }
 
 #[tauri::command]

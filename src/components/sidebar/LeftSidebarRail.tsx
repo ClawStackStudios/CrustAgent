@@ -1,6 +1,7 @@
 import {
   Clock,
   Cpu,
+  Globe,
   MessageSquarePlus,
   MessagesSquare,
   PanelLeft,
@@ -33,7 +34,7 @@ export function LeftIconRail({
   onPeekStart,
   onPeekEnd,
 }: LeftIconRailProps) {
-  const { workspaces, activeWorkspaceId, createNewChat } = useWorkbenchStore();
+  const { workspaces, activeWorkspaceId, createNewChat, openGlobalSession } = useWorkbenchStore();
   const { openModal, settings } = useSettingsStore();
   const automationsOpen = useAutomationsStore((s) => s.viewOpen);
   const setAutomationsOpen = useAutomationsStore((s) => s.setViewOpen);
@@ -71,16 +72,29 @@ export function LeftIconRail({
       <div className="flex flex-1 flex-col items-center gap-2 py-2.5">
         <button
           type="button"
-          disabled={!activeWorkspaceId}
+          disabled={!activeWorkspaceId || Boolean(activeWs?.is_global)}
           onClick={() => {
             setAutomationsOpen(false);
             void createNewChat(settings.default_model_id);
           }}
-          title="New Conversation (Ctrl+N)"
+          title={activeWs?.is_global ? 'Global Session keeps one active thread at a time (archive it to start fresh)' : 'New Conversation (Ctrl+N)'}
           aria-label="New Conversation"
           className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#262c36] bg-[#161b22] text-sky-400 transition hover:border-sky-400/40 hover:bg-[#1c2330] disabled:opacity-40"
         >
           <MessageSquarePlus className="h-[18px] w-[18px]" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setAutomationsOpen(false);
+            void openGlobalSession(settings.default_model_id);
+          }}
+          title="Global Session (/interview, reflection & cross-project synthesis)"
+          aria-label="Global Session"
+          className={railBtn(Boolean(activeWs?.is_global) && !automationsOpen)}
+        >
+          <Globe className="h-[18px] w-[18px]" />
         </button>
 
         <button

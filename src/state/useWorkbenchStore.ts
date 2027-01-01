@@ -18,6 +18,7 @@ interface WorkbenchState {
   error: string | null;
 
   hydrateWorkspaces: () => Promise<void>;
+  openGlobalSession: (modelId?: string | null) => Promise<string | null>;
   selectWorkspace: (workspaceId: string) => Promise<void>;
   addWorkspaceViaDialog: () => Promise<void>;
   removeWorkspace: (workspaceId: string) => Promise<void>;
@@ -67,6 +68,18 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       await get().refreshAllWorkspaceConversations();
     } catch (e) {
       set({ error: formatIpcError(e) });
+    }
+  },
+
+  openGlobalSession: async (modelId) => {
+    try {
+      const [ws, conv] = await ipc.openGlobalSession(modelId);
+      await get().hydrateWorkspaces();
+      set({ activeWorkspaceId: ws.id, activeConversationId: conv.record.id, error: null });
+      return conv.record.id;
+    } catch (e) {
+      set({ error: formatIpcError(e) });
+      return null;
     }
   },
 

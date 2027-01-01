@@ -174,22 +174,26 @@ pub fn build_session_context_extras(
     let active_paths = collect_active_paths(db, &conv.id, latest_user_msg.as_deref());
     let matched_glob_rules = match_glob_rules(&customizations.rules, &active_paths, ws_root);
 
+    let is_global_session = paths.is_global_workspace_root(&ws.root_path);
+    let scope_ws = (!is_global_session).then_some(ws.id.as_str());
+
     SessionContextExtras {
         customizations,
         core_files: load_global_core_files(paths),
         workflows,
         session_mode: Some(conv.session_mode), session_intent: conv.session_intent.clone(),
         plan_locked: conv.plan_mode.is_locked(),
+        is_global_session,
         user_profile: resolve_effective_user_profile(paths, &conv.id), session_story_md,
         suppress_story_orbit: false,
         memory_index: crate::tools::memory_tools::render_memory_index(
             db,
-            Some(&ws.id),
+            scope_ws,
             crate::tools::memory_tools::MEMORY_INDEX_MAX_CHARS,
         ),
         active_artifacts: db.list_artifacts(&conv.id).unwrap_or_default(),
         suppress_active_artifacts: false,
-        recent_sessions: read_history_filtered(paths, Some(&ws.id), None, 8).unwrap_or_default(),
+        recent_sessions: read_history_filtered(paths, scope_ws, None, if is_global_session { 12 } else { 8 }).unwrap_or_default(),
         recent_workspace_artifacts: db.list_workspace_artifacts(&ws.id, 10).unwrap_or_default(),
         active_skill, active_workflow, matched_glob_rules, manual_rules,
         task_evidence: crate::loop_engine::task_evidence::inspect_task_evidence(db, paths, &conv.id).ok(),

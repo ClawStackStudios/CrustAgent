@@ -6,6 +6,7 @@ pub enum SchemaMode {
     BrainOnly,
     ReconstructionLocked,
     PlanLocked,
+    GlobalMeta,
 }
 
 fn fn_schema(name: &str, description: &str, mut props: serde_json::Map<String, Value>, mut required: Vec<&str>) -> Value {
@@ -204,7 +205,7 @@ pub fn tool_schemas_for_mode(mode: SchemaMode) -> Vec<Value> {
 
     }
 
-    if matches!(mode, SchemaMode::Normal | SchemaMode::PlanLocked) {
+    if matches!(mode, SchemaMode::Normal | SchemaMode::PlanLocked | SchemaMode::GlobalMeta) {
         schemas.push(fn_schema(
             "write_artifact",
             "Create or update a Markdown artifact + .metadata.json sidecar in this conversation's brain directory.",
@@ -220,25 +221,27 @@ pub fn tool_schemas_for_mode(mode: SchemaMode) -> Vec<Value> {
             vec!["filename", "title", "content"],
         ));
 
-        schemas.push(fn_schema(
-            "web_fetch",
-            "Fetch a public HTTPS webpage, doc page, JSON, or text document and return clean Markdown/text. Subject to the URL Allow/Deny permission gate.",
-            serde_json::from_value(json!({
-                "url": { "type": "string", "description": "Public https:// URL to fetch." },
-                "max_chars": { "type": "integer", "description": "Max returned characters (default 24000, range 1000-24000)." }
-            })).unwrap(),
-            vec!["url"],
-        ));
+        if matches!(mode, SchemaMode::Normal | SchemaMode::PlanLocked) {
+            schemas.push(fn_schema(
+                "web_fetch",
+                "Fetch a public HTTPS webpage, doc page, JSON, or text document and return clean Markdown/text. Subject to the URL Allow/Deny permission gate.",
+                serde_json::from_value(json!({
+                    "url": { "type": "string", "description": "Public https:// URL to fetch." },
+                    "max_chars": { "type": "integer", "description": "Max returned characters (default 24000, range 1000-24000)." }
+                })).unwrap(),
+                vec!["url"],
+            ));
 
-        schemas.push(fn_schema(
-            "web_search",
-            "Search the web online using a zero-key HTTPS search provider (DuckDuckGo HTML) and return titles, URLs, and snippets. Routed through the URL Allow/Deny permission gate.",
-            serde_json::from_value(json!({
-                "query": { "type": "string", "description": "Search query string." },
-                "max_results": { "type": "integer", "description": "Max results to return (default 8, max 15)." }
-            })).unwrap(),
-            vec!["query"],
-        ));
+            schemas.push(fn_schema(
+                "web_search",
+                "Search the web online using a zero-key HTTPS search provider (DuckDuckGo HTML) and return titles, URLs, and snippets. Routed through the URL Allow/Deny permission gate.",
+                serde_json::from_value(json!({
+                    "query": { "type": "string", "description": "Search query string." },
+                    "max_results": { "type": "integer", "description": "Max results to return (default 8, max 15)." }
+                })).unwrap(),
+                vec!["query"],
+            ));
+        }
 
         schemas.push(fn_schema(
             "ask_question",
@@ -294,7 +297,7 @@ pub fn tool_schemas_for_mode(mode: SchemaMode) -> Vec<Value> {
 
     if matches!(
         mode,
-        SchemaMode::Normal | SchemaMode::ReconstructionLocked | SchemaMode::PlanLocked
+        SchemaMode::Normal | SchemaMode::ReconstructionLocked | SchemaMode::PlanLocked | SchemaMode::GlobalMeta
     ) {
         schemas.push(fn_schema(
             "brain_read_history",
@@ -477,6 +480,42 @@ pub fn tool_schemas_for_mode(mode: SchemaMode) -> Vec<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn global_meta_allows_identity_story_artifacts_and_blocks_code_and_shell() {
+        let names: Vec<String> = tool_schemas_for_mode(SchemaMode::GlobalMeta)
+            .into_iter()
+            .filter_map(|v| v["function"]["name"].as_str().map(str::to_string))
+            .collect();
+        for allowed in [
+            "brain_core_file",
+            "write_artifact",
+            "read_artifact",
+            "list_artifacts",
+            "brain_read_history",
+            "brain_read_story",
+            "brain_read_transcript",
+            "memory_search",
+            "memory_get",
+            "story_append",
+            "brain_promote",
+            "ask_question",
+            "update_steps",
+        ] {
+            assert!(names.iter().any(|n| n == allowed), "missing {allowed}");
+        }
+        for blocked in [
+            "run_command",
+            "write_to_file",
+            "replace_file_content",
+            "multi_replace_file_content",
+            "view_file",
+            "web_fetch",
+            "web_search",
+        ] {
+            assert!(!names.iter().any(|n| n == blocked), "unexpectedly allowed {blocked}");
+        }
+    }
 
     #[test]
     fn plan_locked_allows_read_only_and_write_artifact_but_blocks_mutations() {

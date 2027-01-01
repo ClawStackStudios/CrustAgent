@@ -99,6 +99,10 @@ export const ipc = {
 
   // Workspaces & Conversations
   listWorkspaces: () => invoke<WorkspaceSummary[]>('list_workspaces'),
+  openGlobalSession: (modelId?: string | null) =>
+    invoke<[WorkspaceSummary, ConversationSummary]>('open_global_session', {
+      modelId: modelId ?? null,
+    }),
   addWorkspace: (rootPath: string) =>
     invoke<WorkspaceSummary>('add_workspace', { rootPath }),
   removeWorkspace: (workspaceId: string) =>

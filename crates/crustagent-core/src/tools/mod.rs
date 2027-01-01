@@ -39,6 +39,32 @@ use crate::gate::policy::{
 use crate::gate::prefix::sanitize_display;
 use crate::gate::{GateCoordinator, GateDecision, PendingGateSnapshot};
 pub use crate::hooks::system::{is_brain_tool, is_reconstruction_tool};
+
+/// Tools permitted inside the workspace-less Global Chat Session (`SchemaMode::GlobalMeta`).
+/// Hard-blocks project code edits, filesystem reads, shell/PTY commands, and web fetches.
+pub fn is_global_meta_allowed_tool(tool_name: &str) -> bool {
+    matches!(
+        tool_name,
+        "brain_core_file"
+            | "brain_user_profile"
+            | "brain_read_history"
+            | "brain_read_story"
+            | "brain_read_transcript"
+            | "memory_search"
+            | "memory_get"
+            | "write_artifact"
+            | "read_artifact"
+            | "list_artifacts"
+            | "story_append"
+            | "story_reflect"
+            | "story_update_sections"
+            | "brain_promote"
+            | "brain_forget"
+            | "read_skill"
+            | "ask_question"
+            | "update_steps"
+    )
+}
 use crate::hooks::types::{HookContext, HookDecision, HookEvent, HookOutcome, LoadedHook};
 use crate::hooks::{evaluate_post_tool_use, evaluate_pre_tool_use};
 use crate::openrouter::LlmClient;
@@ -125,6 +151,20 @@ where
     FGR: FnOnce(&str, &GateDecision, Option<&str>),
     FC: Fn(&str) + Send + Sync + 'static,
 {
+    let is_global_session = ctx
+        .paths
+        .is_global_workspace_root(&ctx.boundary.workspace_root().to_string_lossy());
+    if is_global_session && !is_global_meta_allowed_tool(tool_name) {
+        let msg = "Blocked: The global session is for self-reflection, cross-project synthesis, and relational investments — not editing project files or running commands. Open a project workspace to code.";
+        return Ok(ToolExecResult {
+            output: json!({ "denied": true, "reason": msg }),
+            gate_decision_label: "global_session_boundary".into(),
+            status: "denied".into(),
+            denied: true,
+            side_effect: None,
+        });
+    }
+
     let pre_resolved = pre_resolve_fs_target(ctx.boundary, tool_name, args)?;
     let pre_ctx = make_hook_ctx(ctx, HookEvent::PreToolUse, tool_name, tool_summary, args, pre_resolved.as_ref(), None);
     let pre_hook = evaluate_pre_tool_use(&pre_ctx, ctx.user_hooks).await;
@@ -146,24 +186,30 @@ where
         pre_resolved
     };
 
-    // Web-taint guard (mirrors OpenClaw write-path boundary): if web_fetch or web_search ran
-    // in the current turn, require explicit user approval before mutating global identity or promoted memory.
+    // Global Session & web-taint confirmation gate: require explicit user approval before mutating
+    // persistent global identity (`IDENTITY/SOUL/USER/TOOLS.md`) or promoted memory from the Global Session
+    // or during any web-tainted turn.
     if tool_name == "brain_core_file" || tool_name == "brain_promote" {
         let is_mutating = tool_name == "brain_promote"
             || eff_args.get("action").and_then(Value::as_str) == Some("write");
-        if is_mutating
-            && crate::tools::memory_tools::is_current_turn_web_tainted(ctx.db, ctx.conversation_id)
-        {
+        let web_tainted = is_mutating
+            && crate::tools::memory_tools::is_current_turn_web_tainted(ctx.db, ctx.conversation_id);
+        if is_mutating && (is_global_session || web_tainted) {
             let target = if tool_name == "brain_promote" {
                 "global/promoted.md"
             } else {
                 eff_args.get("file").and_then(Value::as_str).unwrap_or("core file")
             };
+            let detail = if web_tainted {
+                "Network content (web_fetch/web_search) was read in this turn. Confirm before updating persistent global identity or promoted memory."
+            } else {
+                "Confirm updating persistent global identity or promoted memory from the Global Session."
+            };
             let spec = GatePromptSpec {
                 tool_name: tool_name.to_string(),
                 tool_summary: tool_summary.to_string(),
                 reason: GateReason::ProtectedCustomization,
-                reason_detail: "Network content (web_fetch/web_search) was read in this turn. Confirm before updating persistent global identity or promoted memory.".into(),
+                reason_detail: detail.into(),
                 target_display: sanitize_display(target),
                 allow_prefix_option: false,
                 suggested_prefix: None,

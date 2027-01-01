@@ -24,9 +24,10 @@ fn verify_same_workspace(
     db: &BrainDb,
     active_workspace_id: &str,
     target_conv_id: &str,
+    allow_cross_workspace: bool,
 ) -> CoreResult<()> {
     let conv = db.get_conversation(target_conv_id)?;
-    if conv.workspace_id != active_workspace_id {
+    if !allow_cross_workspace && conv.workspace_id != active_workspace_id {
         return Err(CoreError::BoundaryViolation(format!(
             "conversation '{target_conv_id}' belongs to a different workspace"
         )));
@@ -158,13 +159,14 @@ pub fn exec_brain_read_story(
     workspace_id: &str,
     active_conv_id: &str,
     args: &Value,
+    allow_cross_workspace: bool,
 ) -> CoreResult<Value> {
     let target_conv_id = args
         .get("conversation_id")
         .and_then(Value::as_str)
         .filter(|s| !s.trim().is_empty())
         .unwrap_or(active_conv_id);
-    verify_same_workspace(db, workspace_id, target_conv_id)?;
+    verify_same_workspace(db, workspace_id, target_conv_id, allow_cross_workspace)?;
 
     let content = if target_conv_id == active_conv_id {
         let ws = db.get_workspace(workspace_id)?;
@@ -186,6 +188,7 @@ pub fn exec_list_artifacts(
     workspace_id: &str,
     active_conv_id: &str,
     args: &Value,
+    allow_cross_workspace: bool,
 ) -> CoreResult<Value> {
     let scope = args
         .get("scope")
@@ -202,7 +205,7 @@ pub fn exec_list_artifacts(
         .and_then(Value::as_str)
         .filter(|s| !s.trim().is_empty())
     {
-        verify_same_workspace(db, workspace_id, conv_id)?;
+        verify_same_workspace(db, workspace_id, conv_id, allow_cross_workspace)?;
         let items = db.list_artifacts(conv_id)?;
         return Ok(json!({ "scope": "conversation", "artifacts": items }));
     }
@@ -222,6 +225,7 @@ pub fn exec_read_artifact(
     workspace_id: &str,
     active_conv_id: &str,
     args: &Value,
+    allow_cross_workspace: bool,
 ) -> CoreResult<Value> {
     let filename = args
         .get("filename")
@@ -237,7 +241,7 @@ pub fn exec_read_artifact(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .unwrap_or(active_conv_id);
-    verify_same_workspace(db, workspace_id, target_conv_id)?;
+    verify_same_workspace(db, workspace_id, target_conv_id, allow_cross_workspace)?;
 
     let record = db.get_artifact_by_filename(target_conv_id, filename)?;
     let artifacts_dir = fs::canonicalize(paths.conversation_artifacts_dir(target_conv_id))?;
@@ -283,6 +287,7 @@ pub fn exec_brain_read_transcript(
     workspace_id: &str,
     active_conv_id: &str,
     args: &Value,
+    allow_cross_workspace: bool,
 ) -> CoreResult<Value> {
     let target_conv_id = args
         .get("conversation_id")
@@ -290,7 +295,7 @@ pub fn exec_brain_read_transcript(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .unwrap_or(active_conv_id);
-    verify_same_workspace(db, workspace_id, target_conv_id)?;
+    verify_same_workspace(db, workspace_id, target_conv_id, allow_cross_workspace)?;
 
     if let Some(step_idx) = args.get("step_index").and_then(Value::as_u64) {
         let entry = read_transcript_step(paths, target_conv_id, step_idx as usize)?;
@@ -340,6 +345,9 @@ pub fn dispatch_reconstruction_tool(
     tool_name: &str,
     args: &Value,
 ) -> Option<CoreResult<crate::tools::ToolExecResult>> {
+    let allow_cross_workspace = ctx
+        .paths
+        .is_global_workspace_root(&ctx.boundary.workspace_root().to_string_lossy());
     let out_res = match tool_name {
         "brain_enter_reconstruction" => {
             return Some(
@@ -363,19 +371,17 @@ pub fn dispatch_reconstruction_tool(
         "brain_user_profile" => {
             exec_brain_user_profile(ctx.db, ctx.paths, ctx.workspace_id, ctx.conversation_id, args)
         }
-        "brain_read_story" => {
-            exec_brain_read_story(ctx.db, ctx.paths, ctx.workspace_id, ctx.conversation_id, args)
-        }
-        "list_artifacts" => exec_list_artifacts(ctx.db, ctx.workspace_id, ctx.conversation_id, args),
-        "read_artifact" => {
-            exec_read_artifact(ctx.db, ctx.paths, ctx.workspace_id, ctx.conversation_id, args)
-        }
+        "brain_read_story" => exec_brain_read_story(
+            ctx.db, ctx.paths, ctx.workspace_id, ctx.conversation_id, args, allow_cross_workspace,
+        ),
+        "list_artifacts" => exec_list_artifacts(
+            ctx.db, ctx.workspace_id, ctx.conversation_id, args, allow_cross_workspace,
+        ),
+        "read_artifact" => exec_read_artifact(
+            ctx.db, ctx.paths, ctx.workspace_id, ctx.conversation_id, args, allow_cross_workspace,
+        ),
         "brain_read_transcript" => exec_brain_read_transcript(
-            ctx.db,
-            ctx.paths,
-            ctx.workspace_id,
-            ctx.conversation_id,
-            args,
+            ctx.db, ctx.paths, ctx.workspace_id, ctx.conversation_id, args, allow_cross_workspace,
         ),
         "read_skill" => exec_read_skill(ctx.paths, ctx.boundary.workspace_root(), args),
         _ => return None,

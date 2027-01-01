@@ -45,6 +45,7 @@ pub fn run() {
             settings_cmds::delete_classifier_condition,
             settings_cmds::clear_session_whitelist,
             workspace_cmds::list_workspaces,
+            workspace_cmds::open_global_session,
             workspace_cmds::add_workspace,
             workspace_cmds::remove_workspace,
             workspace_cmds::get_workspace_settings,

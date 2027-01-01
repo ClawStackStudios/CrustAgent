@@ -98,6 +98,23 @@ impl BrainPaths {
         self.crustagent_home().join("agent")
     }
 
+    /// Reserved directory for the workspace-less Global Chat Session (`~/.crustagent/global/`).
+    pub fn global_session_dir(&self) -> PathBuf {
+        self.crustagent_home().join("global")
+    }
+
+    /// Returns true if `root_path` points to the reserved Global Chat Session directory.
+    pub fn is_global_workspace_root(&self, root_path: &str) -> bool {
+        let global_dir = self.global_session_dir();
+        if Path::new(root_path) == global_dir {
+            return true;
+        }
+        match (fs::canonicalize(root_path), fs::canonicalize(&global_dir)) {
+            (Ok(a), Ok(b)) => a == b,
+            _ => false,
+        }
+    }
+
     pub fn global_rules_dir(&self) -> PathBuf {
         self.agent_dir().join("rules")
     }
@@ -228,6 +245,7 @@ impl BrainPaths {
         ensure_real_dir(&self.global_plugin_data_dir())?;
         ensure_real_dir(&self.root)?;
         ensure_real_dir(&self.global_dir())?;
+        ensure_real_dir(&self.global_session_dir())?;
         ensure_real_dir(&self.projects_dir())?;
         ensure_real_dir(&self.conversations_dir())?;
 

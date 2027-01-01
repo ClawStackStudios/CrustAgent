@@ -63,9 +63,15 @@ All four files live exclusively in `~/.crustagent/` as siblings to `~/.crustagen
 
 ---
 
-## 3. Running `/interview` (Natural First Meeting)
+## 3. Global Chat Session & `/interview` (No Workspace Required)
 
-Typing **`/interview`** in any chat (or clicking **Run `/interview`** on the optional `FirstRunCard` shown in empty chats when `0/4` files exist) launches a conversational introduction modeled on `grill-me`:
+You can open the dedicated **Global Session** from the **Globe** button in the left icon rail—or directly from the **Open Global Session (`/interview`)** button on the first-run onboarding card before ever adding a project repository.
+
+- **Purpose:** Self-reflection, `/interview`, cross-project pattern synthesis (reading history, stories, transcripts, and memory across *all* workspaces), and refining `~/.crustagent/{IDENTITY,SOUL,USER,TOOLS}.md`.
+- **Single active thread:** One active Global Session runs at a time; archive it like any other conversation to start fresh while keeping history intact.
+- **Harness-enforced separation (`SchemaMode::GlobalMeta`):** Terminal commands, web fetches, and project file reads/writes are hard-blocked at the tool choke point, and any `brain_core_file(write)` or `brain_promote` mutation requires explicit inline user confirmation.
+
+Typing **`/interview`** in the Global Session or any workspace chat (or clicking **Run `/interview`** on `FirstRunCard`) launches a conversational introduction modeled on `grill-me`:
 
 1. **Reads existing state first:** Calls `brain_core_file(action="read", ...)` on all 4 files so re-running `/interview` refines your profile instead of overwriting from scratch.
 2. **Human pacing:** Asks **1–2 focused questions per turn** (or uses `ask_question` cards with sensible defaults)—never a cold 12-field form.

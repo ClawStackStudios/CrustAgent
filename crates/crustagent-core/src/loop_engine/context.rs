@@ -52,6 +52,7 @@ pub struct SessionContextExtras {
     pub session_mode: Option<SessionMode>,
     pub session_intent: Option<String>,
     pub plan_locked: bool,
+    pub is_global_session: bool,
     pub user_profile: Option<UserProfile>,
     pub session_story_md: String,
     pub suppress_story_orbit: bool,
@@ -228,6 +229,11 @@ pub fn assemble_chat_request_with_extras(
                 ));
             }
         }
+        if ex.is_global_session {
+            sys.push_str(
+                "\n\n## Global Session Scope\nYou are in the dedicated **Global Session** (not attached to any project repository). This session is strictly for `/interview`, self-reflection, cross-project pattern synthesis across all project stories/transcripts/memory, and relational investments (`IDENTITY.md`, `SOUL.md`, `USER.md`, `TOOLS.md`). Project code edits and terminal commands are hard-blocked at the harness boundary.",
+            );
+        }
         if let Some(prof) = &ex.user_profile {
             sys.push_str(&format!(
                 "\n\n## Who You Are Working With\n- Name: {}\n- Preferred address: {}",
@@ -358,6 +364,8 @@ pub fn assemble_chat_request_with_extras(
 
     let schema_mode = if brain_tools_only {
         SchemaMode::BrainOnly
+    } else if extras.map(|e| e.is_global_session).unwrap_or(false) {
+        SchemaMode::GlobalMeta
     } else if extras
         .and_then(|e| e.session_mode)
         .map(|m| m.is_locked())

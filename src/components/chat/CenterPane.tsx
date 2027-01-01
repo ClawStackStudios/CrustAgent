@@ -33,7 +33,7 @@ import { TurnActivityAccordion } from './TurnActivityAccordion';
 export function CenterPane() {
   const {
     workspaces, activeWorkspaceId, activeConversationId,
-    setRightPanelOpen, addWorkspaceViaDialog, createNewChat,
+    setRightPanelOpen, addWorkspaceViaDialog, createNewChat, openGlobalSession,
   } = useWorkbenchStore();
   const archivedByWorkspace = useArchiveStore((s) => s.archivedByWorkspace);
   const restoreArchived = useArchiveStore((s) => s.restoreArchived);
@@ -316,10 +316,12 @@ export function CenterPane() {
           ) : needsWorkspace ? (
             <OnboardingCard
               icon={<FolderPlus className="h-5 w-5 text-sky-400" />}
-              title="Add Your First Workspace or Git Worktree"
-              body="CrustAgent strictly confines file tools to your active workspace and explicitly approved external directories."
+              title="Add Your First Workspace or Start Global Session"
+              body="CrustAgent confines code tools to your active workspace—or open the dedicated Global Session for /interview, self-reflection, and cross-project synthesis without adding a repo first."
               ctaLabel="Add Project Folder"
               onCta={() => void addWorkspaceViaDialog()}
+              secondaryLabel="Open Global Session (/interview)"
+              onSecondary={() => void openGlobalSession(selectedModelId || null)}
             />
           ) : (
             <>
@@ -547,8 +549,9 @@ export function CenterPane() {
   );
 }
 
-function OnboardingCard({ icon, title, body, ctaLabel, onCta }: {
+function OnboardingCard({ icon, title, body, ctaLabel, onCta, secondaryLabel, onSecondary }: {
   icon: React.ReactNode; title: string; body: string; ctaLabel: string; onCta: () => void;
+  secondaryLabel?: string; onSecondary?: () => void;
 }) {
   return (
     <div className="mx-auto mt-16 max-w-md rounded-xl border border-[#262c36] bg-[#131820] p-6 text-center shadow-lg">
@@ -557,13 +560,24 @@ function OnboardingCard({ icon, title, body, ctaLabel, onCta }: {
       </div>
       <h2 className="text-sm font-semibold text-slate-100">{title}</h2>
       <p className="mt-2 text-xs leading-relaxed text-slate-400">{body}</p>
-      <button
-        type="button"
-        onClick={onCta}
-        className="mt-4 rounded-lg bg-sky-400 px-4 py-2 text-xs font-semibold text-slate-950 transition hover:bg-sky-300"
-      >
-        {ctaLabel}
-      </button>
+      <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+        <button
+          type="button"
+          onClick={onCta}
+          className="rounded-lg bg-sky-400 px-4 py-2 text-xs font-semibold text-slate-950 transition hover:bg-sky-300"
+        >
+          {ctaLabel}
+        </button>
+        {secondaryLabel && onSecondary && (
+          <button
+            type="button"
+            onClick={onSecondary}
+            className="rounded-lg border border-[#262c36] bg-[#0d1117] px-3.5 py-2 text-xs font-medium text-slate-200 transition hover:border-sky-400/40 hover:text-sky-200"
+          >
+            {secondaryLabel}
+          </button>
+        )}
+      </div>
     </div>
   );
 }
