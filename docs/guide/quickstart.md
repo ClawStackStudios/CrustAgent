@@ -30,6 +30,7 @@ sudo apt-get install -f
 :::
 
 - **Zero toolchain setup:** No Rust, Cargo, Node.js, or `-dev` headers required.
+- **Linux baseline:** Prebuilt `.AppImage` and `.deb` bundles are compiled on `ubuntu-22.04` (`glibc 2.35+`) for broad desktop compatibility.
 - **Only external requirement:** An OpenRouter API key (`sk-or-v1-...` from [openrouter.ai/keys](https://openrouter.ai/keys)), entered directly inside the app in **Step 1** below.
 - *(On Linux Wayland/NVIDIA or container desktops, if WebKitGTK flickers or renders blank, launch with `WEBKIT_DISABLE_DMABUF_RENDERER=1 ./CrustAgent_*.AppImage`.)*
 

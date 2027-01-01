@@ -49,9 +49,9 @@ flowchart TB
 - **`src-tauri/`** is a thin Tauri 2.0 adapter (`chat_cmds.rs`, `pty_cmds.rs`, `brain_cmds.rs`, `settings_cmds.rs`) with least-privilege capabilities (`capabilities/default.json` grants **zero** WebView `fs:*`, `shell:*`, or `http:*` access).
 - **`src/`** is pure React 19 + Zustand 5 presentation—it never sees raw OpenRouter API keys, never touches the filesystem directly, and never evaluates security policy on the client.
 
-### 2. Single-Source-of-Truth Local Storage (Migrations `001`–`010`)
+### 2. Single-Source-of-Truth Local Storage (Migrations `001`–`011`)
 - **SQLite WAL (`~/.crustagent/brain/crustagent.db`, `PRAGMA foreign_keys = ON`, `PRAGMA secure_delete = ON`):**
-  - Core sessions: `workspaces`, `workspace_allowed_dirs`, `conversations` (including `plan_mode`, `goal_*`, `session_mode`, `archived_at`), `messages`, `tool_runs`, `compaction_checkpoints`.
+  - Core sessions: `workspaces`, `workspace_allowed_dirs`, `conversations` (including `plan_mode`, `goal_*`, `session_mode`, `reasoning_effort`, `archived_at`), `messages`, `tool_runs`, `compaction_checkpoints`.
   - Governance & automation: `permission_rules`, `classifier_conditions`, `web_permission_rules`, `nudges`, `automations`, `automation_runs`, `dream_reports`.
   - Zero-embedding cognitive graph: `memory_nodes` (with transfer/contrast columns), `memory_edges`, and `memory_fts` (`unicode61` FTS5).
 - **Plain Markdown (`0600` perms):** Human-readable stories (`story.md`, `myStory.md`), cross-project habits (`global/promoted.md`), optional global identity (`IDENTITY.md`, `SOUL.md`, `USER.md`, `TOOLS.md`), customizations (`agent/*`), and conversation artifacts—all directly inspectable in any editor.

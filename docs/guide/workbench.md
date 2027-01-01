@@ -33,7 +33,7 @@ CrustAgent's interface is engineered around **cognitive clarity**: dark obsidian
 - **Real-Time Markdown Formatting:** Headings (`#`), bullet and numbered lists (with automatic list continuation), blockquotes, and code spans render cleanly as you type.
 - **Full-Screen Editor Mode:** Click the expand icon in the top-left of the composer to open a distraction-free full-screen Markdown editor where `Enter` inserts newlines safely without sending (`Esc` closes).
 - **Slash & Rule Autocomplete (`ComposerSlashMenu`):** Type `/` to browse Built-in modes, Workflows, and Skills, or `@rule:<stem>` to attach a manual rule for that turn.
-- **Inline Model & Reasoning Selector + `CoreBudgetPill`:** Switch models or reasoning effort (`Auto`, `Off`, `Low`, `Med`, `High`) inline, and click the **`CoreBudgetPill`** (`% · Xk/Yk`) to inspect active global identity files (`n/4`), per-file character meters, and token usage.
+- **Inline Model & Reasoning Selector + `CoreBudgetPill`:** Switch the **global** active model or the **per-conversation** reasoning effort (`Auto`, `Off`, `Low` default, `Med`, `High`) inline, and click the **`CoreBudgetPill`** (`% · Xk/Yk`) to inspect active global identity files (`n/4`), per-file character meters, and token usage.
 
 ### Inline Human-in-the-Loop Cards
 - **`PermissionGateCard`:** 4-option inline approval with single-key shortcuts (`1`–`4`)—no focus-stealing modal popups.

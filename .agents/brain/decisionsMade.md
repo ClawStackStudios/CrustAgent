@@ -1193,3 +1193,52 @@ The data shows an **over-confidence / rubber-stamp bias** across `decisionsMade.
 **Relational signature**: `strict-release-doc-gate-plus-pages-visibility-prereq`
 **Contrast**:
 **Outcome**: `ClawStackStudios/CrustAgent` public, CI green, `v0.0.0.1` published, and VitePress docs live.
+
+
+## Pin `build_bundles` to `ubuntu-22.04` in `release.yml` — 2026-12-31 15:40
+
+**Context**: Lucas reported the `v0.0.0.1` AppImage failed to launch locally with `GLIBC_2.42`/`GLIBC_2.43 not found`.
+**Source**: external-framed
+**Options considered**:
+- Leave `ubuntu-latest` and ask users to upgrade glibc — breaks compatibility on stable Linux distros.
+- Pin `build_bundles` to `ubuntu-22.04` (`glibc 2.35`) — standard portable Linux AppImage/deb baseline.
+**Chosen**: Pin `build_bundles` to `ubuntu-22.04` (`b085041`) and rerun bundle upload (`52953866868`).
+**Felt reason**: Risk avoidance for end-user Linux compatibility—older glibc at build time runs forward on newer distros without hacks.
+**Valence**: positive
+**Confidence**: high — bundle rebuild succeeded on `ubuntu-22.04` and attached both `.AppImage` and `.deb` to `v0.0.0.1`; live desktop launch test on Lucas's machine still unconfirmed in this turn.
+**Pattern reference**: `New pattern — first instance.`
+**Relational signature**: `ci-runner-glibc-newer-than-target-linux-desktop`
+**Contrast**: Built Linux release bundles on `ubuntu-latest` → failed to launch on target desktop with `GLIBC_2.42/2.43 not found` → pinned `build_bundles` to `ubuntu-22.04`.
+**Outcome**: Rebuilt bundles attached cleanly to `v0.0.0.1`.
+
+## Append `reasoning_effort` at Index `17` of `CONV_COLS` via Migration `011` — 2026-12-31 15:55
+
+**Context**: Lucas requested per-conversation `reasoning_effort` (defaulting to `Low`, keeping model global) with unit tests and Issue #16.
+**Source**: collaborative
+**Options considered**:
+- Insert `reasoning_effort` mid-list in `CONV_COLS` next to `plan_mode` — forces renumbering subsequent column indices in `map_conversation`.
+- Append `reasoning_effort` at the end (index `17`) with forward-only Migration `011` and extract `build_reasoning_config(effort)` — zero index churn, clean pure function for wire testing.
+**Chosen**: Append at index `17`, add forward-only Migration `011`, and extract `build_reasoning_config(effort)` (`2834f28`).
+**Felt reason**: Lowest blast radius and cleanest diff; keeping `map_conversation`'s existing indices intact avoids silent column-swap bugs.
+**Valence**: positive
+**Confidence**: medium — all 3 new unit tests, `typecheck`, `vite build`, and `cargo check --workspace` passed locally; live UI toggle and GitHub CI completion pending.
+**Pattern reference**: `Instantiates` `long-term/patterns.md § Reuse Existing Seams Over New Schema or Signature Churn`
+**Relational signature**: `append-migration-column-to-avoid-row-index-shift`
+**Contrast**:
+**Outcome**: Pushed to `origin/main` as `2834f28`; GitHub CI (`5306050...`) running.
+
+## Run Local `cargo test` While `tauri dev` Was Active (Course-Corrected to GitHub CI Norm) — 2026-12-31 15:57
+
+**Context**: After implementing Issue #16, I launched `cargo test -p crustagent-core && cargo check --workspace` locally without checking for an active `tauri dev` process.
+**Source**: self-generated
+**Options considered**:
+- Check `ps` / ask Lucas or rely on GitHub CI — avoids lock contention and `/tmp` exhaustion.
+- Run `cargo test` immediately in background — collided with `tauri dev` recompilation and hit 8 `/tmp` `ENOSPC` failures.
+**Chosen**: Ran `cargo test` immediately (later corrected by Lucas's explicit rule to offload builds/tests to GitHub CI).
+**Felt reason**: Habitual momentum toward local stacked verification before remembering the active dev server and CI-offload preference.
+**Valence**: negative
+**Confidence**: high — verified by `ps -ef` showing PID `572196` (`npm run tauri dev`) holding the Cargo lock and 8 tests panicking with `os error 28`.
+**Pattern reference**: `Violates` *Respect External Build Locks and Calibrate Confidence to Executed Layers*
+**Relational signature**: `local-cargo-run-collides-with-dev-lock-and-tmp-enospc`
+**Contrast**: Launched local `cargo test` immediately → blocked on `tauri dev` lock and hit 8 `/tmp` `ENOSPC` failures → inspected failure cause honestly, pushed to `origin/main`, and adopted GitHub CI as the default build/test runner.
+**Outcome**: `2834f28` pushed; GitHub CI & Deploy Docs triggered on `origin/main`.

@@ -343,9 +343,9 @@ Evaluated **before** Default/Turbo mode and **never** bypassed:
 
 ---
 
-## 9. Cohesive Memory, Global Identity & KV-Cache Context Synthesis (Migrations `006`–`010`)
+## 9. Cohesive Memory, Global Identity & KV-Cache Context Synthesis (Migrations `006`–`011`)
 
-- **Migrations `006`–`010`:** Automations & runs, cross-conversation Dreamer reports, SQLite graph + FTS5 memory engine (`008`: `memory_nodes`, `memory_edges`, `memory_fts`), transfer/contrast columns (`009`: `relational_signature`, `contrast_*`, `mapping_note`), and non-destructive conversation archiving (`010`: `conversations.archived_at`).
+- **Migrations `006`–`011`:** Automations & runs, cross-conversation Dreamer reports, SQLite graph + FTS5 memory engine (`008`: `memory_nodes`, `memory_edges`, `memory_fts`), transfer/contrast columns (`009`: `relational_signature`, `contrast_*`, `mapping_note`), non-destructive conversation archiving (`010`: `conversations.archived_at`), and per-conversation reasoning effort (`011`: `conversations.reasoning_effort`, default `'low'`).
 - **Global Home Layout (`brain/mod.rs`):** Global customization directories live under `~/.crustagent/agent/{rules,skills,plugins,workflows,hooks,plugin-data}/`; per-conversation brains live under `~/.crustagent/brain/conversations/<id>/`. Optional global operating identity files (`~/.crustagent/{IDENTITY,SOUL,USER,TOOLS}.md`, sibling to `CRUSTAGENT.md`) are global-only, never created on boot, officially initialized by `/interview`, and passively loaded at `CRUSTAGENT.md` authority level whenever any subset exists.
 - **Budgeting & Frozen KV-Cache Prefix (`brain/bootstrap_budget.rs`, `loop_engine/prefix_cache.rs`):**
   - UTF-8 `char_indices()`-safe `75/25` head-tail trimming with caps: `IDENTITY.md ≤ 1,000`, `SOUL.md ≤ 2,000`, `USER.md ≤ 4,000` (fixed), `TOOLS.md ≤ 2,000`, `promoted.md ≤ 3,200`, `myStory.md` digest `≤ 2,800`, and labels-only `## Indexed Memory` `≤ 1,500` chars.

@@ -541,7 +541,18 @@ export function CenterPane() {
             void ipc
               .setConversationReasoningEffort(activeConversationId, effort)
               .then(updateConversationRecord)
-              .catch(() => {});
+              .catch((e) => {
+                useChatStreamStore.setState((s) => ({
+                  errorByConv: {
+                    ...s.errorByConv,
+                    [activeConversationId]: {
+                      code: 'REASONING_EFFORT_ERROR',
+                      message: formatIpcError(e),
+                      retryable: false,
+                    },
+                  },
+                }));
+              });
           }}
           onSelectModel={handleSelectModel}
           onSend={handleSend}
