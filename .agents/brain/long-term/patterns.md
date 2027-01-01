@@ -3,7 +3,7 @@
 > Ratified architectural and workflow patterns (weight >= 3). Append-only history; `pinned: true` entries are immune to decay.
 
 ## Reuse Existing Seams Over New Schema or Signature Churn
-**weight**: 25 | **last validated**: 2026-12-30 | **first observed**: 2026-12-16 | **pinned**: false
+**weight**: 29 | **last validated**: 2026-12-31 | **first observed**: 2026-12-16 | **pinned**: false
 
 Host new transient or stateful capabilities inside existing owners (`GateCoordinator`, `ActiveTerminalRegistry`, `PlanMode::Locked -> AwaitingProceed`, `tool_runs`, `agent_edits.json`, `tools/mod.rs`) before introducing new SQLite migrations, crate dependencies, or widened public signatures.
 
@@ -31,7 +31,7 @@ Host new transient or stateful capabilities inside existing owners (`GateCoordin
 **Shaped perspective:** This holds because existing owners already carry lifecycle, shutdown, persistence, and test-harness wiring, so reusing them minimizes blast radius and signature churn. It would break if a new concern required independent cross-session SQL queries, incompatible security isolation, or pushed the host file past the 300–500 LOC ceiling. What it costs to maintain is discipline to inspect existing owners thoroughly before designing and to extract cohesive submodules once an owner approaches crowding.
 
 ## Keep Code Files Under 300 LOC and Nesting at 3 or Less
-**weight**: 9 | **last validated**: 2026-12-30 | **first observed**: 2026-12-16 | **pinned**: false
+**weight**: 11 | **last validated**: 2026-12-31 | **first observed**: 2026-12-16 | **pinned**: false
 
 Enforce `<300` LOC and `<=3` nesting depth strictly on code files (excluding Markdown/docs) by extracting focused single-responsibility modules and flattening control flow with early returns.
 

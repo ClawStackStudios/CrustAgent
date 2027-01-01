@@ -71,3 +71,18 @@
   - `2026-12-25` unwired-islands scope → Narrowed to `gephyros_loop`, persistent `ConflictTracker`, and `ConscienceQueue` (`memory::*` wired in `446d6a7`)
 - **Story:** `7` `DRAFT`s archived verbatim to `myStory_archive.md` and compressed into cortical entries in `myStory.md`; `3` reconsolidation annotations appended (`2026-12-19`, `2026-12-23`, `2026-12-24`).
 - **Accumulating:** `module-level-empty-constants` (`2/3`), `source-monitoring-boundary` (`2/3`), `path-owner-audit-before-move` (`2/3`), `portal-escape-for-bounded-panels` (`2/3`), `unique-context-anchor-before-edit` (`2/3`), `verified-joints-over-unwired-islands` (`1/3`), `frozen-epoch-prefix-plus-delta-dedup-tail` (`1/3`), `top-down-plan-over-architected-inverted-bottom-up` (`1/3`).
+
+
+## Dream 5 Consolidation — 2027-01-01
+
+- **Promoted:** `Verify Anchors, Callers & Exact Symbols Before Cutting or Pushing` (`weight: 3`) → `long-term/learnings.md`
+- **Reinforced:**
+  - `Reuse Existing Seams Over New Schema or Signature Churn`: `25 → 29` (`long-term/patterns.md`)
+  - `Read the Live Body Before Cutting, Staging, or Claiming`: `14 → 18` (`long-term/learnings.md`)
+  - `Trust Boundary Separates Human Authority From Agent Autonomy`: `9 → 11` (`long-term/constraints.md`)
+  - `Keep Code Files Under 300 LOC and Nesting at 3 or Less`: `9 → 11` (`long-term/patterns.md`)
+  - `Deterministic Floor Over Prose Compliance`: `6 → 7` (`long-term/decisions.md`)
+  - `Respect External Build Locks and Calibrate Confidence to Executed Layers`: `3 → 4` (`long-term/learnings.md`)
+- **Story consolidated:** `3` raw `DRAFT`s (`2026-12-31` ×2, `2027-01-01`) archived verbatim to `myStory_archive.md` and replaced in `myStory.md`.
+- **Story reconsolidated:** `4` append-only `> [reconsolidated 2027-01-01]` notes (`2026-12-24` ×2, `2026-12-25`, `2026-12-28`).
+- **Superseded / Narrowed:** standalone `.agents/brain/.git`, `hook_common.py` / `bootstrap_budget.rs` watchpoints, unwired `ConflictTracker`/`ConscienceQueue`, and local-cargo-first reflex.

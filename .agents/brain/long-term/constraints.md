@@ -3,7 +3,7 @@
 > Ratified invariants and security boundaries (weight >= 3). Append-only history; `pinned: true` entries are immune to decay.
 
 ## Trust Boundary Separates Human Authority From Agent Autonomy
-**weight**: 9 | **last validated**: 2026-12-30 | **first observed**: 2026-12-16 | **pinned**: false
+**weight**: 11 | **last validated**: 2026-12-31 | **first observed**: 2026-12-16 | **pinned**: false
 
 Keep agent execution gated, isolated by default, and `$0`-safe while giving direct human actions clean bypass channels. Never solve user friction or hook failures by weakening agent safety walls.
 

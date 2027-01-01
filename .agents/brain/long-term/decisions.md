@@ -3,7 +3,7 @@
 > Shaped framings of why X beat Y and what makes the choice legible. Exclusive writer: `/dream` (post-approval). Never delete; re-scope or supersede.
 
 ## Deterministic Floor Over Prose Compliance
-**weight**: 6 | **last validated**: 2026-12-28 | **first observed**: 2026-12-16 | **pinned**: false
+**weight**: 7 | **last validated**: 2026-12-31 | **first observed**: 2026-12-16 | **pinned**: false
 
 Enforce load-bearing invariants—task verification receipts, `<300` LOC code limits, commit attribution trailers, LTM immutability, and brain path hygiene—via deterministic code hooks, tests, or SQLite receipts rather than trusting model prose compliance across compaction or smaller models. Reserve system prompts for soft, higher-level phrasing on top of that floor.
 

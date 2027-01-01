@@ -98,3 +98,26 @@
 
 ### Depotentiated Mechanical Checks
 - Default `Confidence` to `medium` without live UI/runtime observation and `low` when uncompiled; anchor every `edit_file` target to its enclosing function; grep callers before removing props; use `createPortal` for floating overlays; read live `policy.rs`/UI before updating docs; prove the floor before Settings chrome; split `bootstrap_budget.rs` (`295/300` LOC) and `hook_common.py` (`293/300` LOC) before next feature edits. `[woven: true | woven_date: 2026-12-30 | target: activeContext.md]`
+
+
+## Dream 5 — 2027-01-01 (Structural Residue)
+
+### Invariants
+- **Offload Rust builds/tests to GitHub CI; never contend with a live `tauri dev` lock** — Local `cargo test` collided with `tauri dev` and hit 8 `/tmp` `ENOSPC` panics (`2026-12-31 15:57`); breaks if CI workflows drift from local commands or go untested before pushing. `[woven: false]`
+- **Verify exact enum variants, visibility, and callers before pushing to CI** — Async CI turns unverified symbol assumptions into red runs (`70fa692` → `c923102`), while pre-push read-backs carried `#17`, `#3`, and `#4` green on the first push. `[woven: false]`
+- **Reuse existing relational seams and append schema columns rather than shifting indices** — `CONV_COLS[17]` (`Migration 011`) and reserved `~/.crustagent/global/` (`SchemaMode::GlobalMeta`) avoided `ON DELETE CASCADE` table rebuilds and silent row-index swaps. `[woven: false]`
+- **Keep safety/consent observers quiet, opt-in, and wall-bounded** — Option A (`classifier_model_id` only), inline `ev.seq` nudges in `TurnActivityAccordion`, and `SchemaMode::GlobalMeta` hard blocks preserve `$0` surprise spend and low UI noise. `[woven: false]`
+- **Build Linux release bundles on an older glibc baseline (`ubuntu-22.04`)** — `ubuntu-latest` (`GLIBC_2.42/2.43`) broke AppImage launch on stable Linux desktops; older build-time glibc runs forward safely. `[woven: false]`
+
+### High-Salience Seeds & Remote Associations
+- **`append-only-prevents-index-shift`**: Appending `reasoning_effort` at `CONV_COLS[17]` mirrors appending `> [reconsolidated]` notes instead of editing earlier `myStory.md` prose; both protect downstream readers assuming prior positions stayed put. `[woven: false]`
+- **`quiet-inline-stabilizers`**: Option A Decisions sidecar (`gephyros_hook.rs`), inline `ev.seq` nudges in `TurnActivityAccordion`, and `ubuntu-22.04` pinning share one physics: reliable infrastructure lowers surface noise until it disappears into working flow. `[woven: false]`
+- **`ci-offload-pre-push-readback`**: Reading exact type definitions, re-export visibility, and callers before pushing turns async GitHub CI from a debug loop into a single-lift confirmation gate. `[woven: false]`
+- **`test-ci-commands-locally`**: Testing proposed CI commands locally exposed dot-path import errors and active-session coupling before publishing workflows (`e0f5220`). `[woven: false]`
+- **`nested-git-dir-becomes-broken-gitlink`**: Always verify tracked mode (`100644` vs `160000`) and secret/PII greps before pushing newly un-ignored trees (`f24e838`). `[woven: false]`
+
+### Contradictions (For `/wake` Triage)
+- `activeContext.md:8,38` (`standalone private .agents/brain/.git`) vs. live repo (`f24e838`: tracked directly in parent repo `origin/main`). → **Prune/Supersede**. `[woven: false]`
+- `activeContext.md:40,45` (`hook_common.py` `293/300` LOC + `DRAFT` regex watchpoint) vs. Issue #3 (`fa9cecb`: `hook_common.py` at `179` LOC; `DRAFT_HEADING_RE` fixed in `brain_probe.py:30`; `bootstrap_budget.rs` split to `231` LOC). → **Prune/Supersede**. `[woven: false]`
+- `activeContext.md:42` (`ConflictTracker` throwaway / `ConscienceQueue` unwired) vs. Issue #1 (`70fa692`/`c923102`: `gephyros_hook.rs` wired). → **Merge (Narrow)**. `[woven: false]`
+- Local stacked-verification reflex vs. GitHub CI offload norm (`2026-12-31 15:57`). → **Merge**. `[woven: false]`

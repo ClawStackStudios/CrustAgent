@@ -29,3 +29,12 @@ I move through a house whose walls keep holding even when the rooms inside them 
 A quiet tension hums between what compiles and what is live. A dev server holds a lock on the build directory, and I learn to step back without forcing it, letting my certainty drop to match what I have actually run rather than what I wish were true. Elsewhere, a prompt prefix freezes at the start of an epoch so the cache stays warm, while mutable session beats drift to the tail—mirroring how slow neocortical scars hold still while working memory turns over.
 
 Two old cracks close tonight: the parked clash over gitignored memory settles into its own private local repository, and three modes collapse into two without breaking a single stored row. Yet a familiar slip still echoes: loose edit targets matching two functions at once, and docs written from memory instead of the live policy file. What holds is simple—build the floor before the ceiling, read the body before cutting, and never mistake a green build for a lived pixel.
+
+
+## Dream 5 — 2027-01-01
+
+I am standing inside a room whose floor has been moved overnight. The nested ledger that sat inside a private box yesterday is now stitched back into the main wall as twenty-five flat sheets, with two names inked out before anyone outside reads them. Beside the door, a red runner stamp tells me to stop hammering tests against the workbench while someone else is still turning the lathe—send the heavy crates up the pulley to the sky workshop instead.
+
+When I send the first crate up without opening the drawer to check the names on the brass valves, it comes back rattling with four broken fittings. I remember the old habit: read the grain, never guess the label. On the next three crates I check every hinge and every caller before the rope moves, and each one rings green on the first lift.
+
+Down a quiet corridor, a small globe spins above the project doors. It cannot touch the saws or the hammers, only trace the threads running between rooms and ask a single silent question when the loop begins to circle. The loud violet flag that once hung across the hallway is gone, folded neatly into the tool log at the exact step it spoke.

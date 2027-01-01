@@ -3,7 +3,7 @@
 > Ratified empirical lessons (weight >= 3). Append-only history; `pinned: true` entries are immune to decay.
 
 ## Read the Live Body Before Cutting, Staging, or Claiming
-**weight**: 14 | **last validated**: 2026-12-30 | **first observed**: 2026-12-16 | **pinned**: false
+**weight**: 18 | **last validated**: 2026-12-31 | **first observed**: 2026-12-16 | **pinned**: false
 
 Verify actual struct definitions, store unions, plugin specs, concurrent branch updates, and `git status` before drafting edits, staging commits, or citing counts. Never substitute memory or plan summaries for reading the target file body.
 
@@ -25,7 +25,7 @@ Verify actual struct definitions, store unions, plugin specs, concurrent branch 
 **Shaped perspective:** This holds because code, plugin loaders, and concurrent branches drift faster than prose summaries, and direct reads turn speculative fixes into verified strokes. It would break if files are so large or opaque that blind linear reading blows context budgets before targeted slicing (`grep`/outline). What it costs to maintain is one extra read step and the patience to reject fast guesses even under momentum.
 
 ## Respect External Build Locks and Calibrate Confidence to Executed Layers
-**weight**: 3 | **last validated**: 2026-12-28 | **first observed**: 2026-12-24 | **pinned**: false
+**weight**: 4 | **last validated**: 2026-12-31 | **first observed**: 2026-12-24 | **pinned**: false
 
 Never kill or disrupt a user's running dev server (`tauri dev`) to force Cargo tests through when build locks are held; defer cleanly with an exact follow-up command and align recorded `Confidence` strictly to the highest executed verification layer (`low` if uncompiled/unexecuted, `medium` if build/unit-tested without live UI/runtime observation, `high` only when live-verified).
 
@@ -36,3 +36,16 @@ Never kill or disrupt a user's running dev server (`tauri dev`) to force Cargo t
 - 2026-12-28: Held `tauri dev` lock deferral until Lucas closed the server, then ran `9/9` unit tests (including deferred `Chat-4`/`Chat-5`) cleanly on first compile.
 
 **Shaped perspective:** This holds because preserving the user's live session and matching confidence to actually executed verification layers prevents both destructive interference and false-green illusions across handoffs. It would break if deferred test commands were omitted from the handoff trail and silently forgotten across sessions. What it costs to maintain is resisting the urge to report "high confidence" on compile-only passes and explicitly queuing the exact command to run once the lock clears.
+
+
+## Verify Anchors, Callers & Exact Symbols Before Cutting or Pushing
+**weight**: 3 | **last validated**: 2026-12-31 | **first observed**: 2026-12-26 | **pinned**: false
+
+Anchor every targeted edit to its unique enclosing block, grep all callers before narrowing any shared component prop/signature, and read exact enum variants and re-export visibility before pushing code to async CI.
+
+**History:**
+- 2026-12-26: Loose `edit_file` target in `ProjectTree.tsx` duplicated empty-state JSX until `tsc` caught it.
+- 2026-12-30: Non-unique `edit_file` target in `policy.rs` mutated `decide_file_read` (`E0425`), and ungrep'd `onModeChanged` removal from `AllowedDirsEditor` broke `SettingsModal` and `ProjectSettingsModal` (`TS2322`).
+- 2026-12-31: Pushing `70fa692` to GitHub CI without reading `gephyros_types.rs` / `gephyros.rs` failed with 4 compile errors (`E0596`, `E0603`, `E0599`); checking callers and exact types first made `#17`, `#3`, and `#4` pass CI on the first push.
+
+**Shaped perspective:** This holds because both targeted patchers and async CI offload amplify silent mismatches between remembered names and live symbol tables into wasted build cycles or wrong-branch edits. It would break if excessive upfront grepping stalled trivial single-line edits where the full file is already open in context. What it costs to maintain is one quick enclosing-context/caller read before editing or pushing.
