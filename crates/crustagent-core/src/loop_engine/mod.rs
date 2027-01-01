@@ -1,6 +1,9 @@
 pub mod compaction;
 pub mod compass_hook;
 pub mod context;
+pub mod gephyros_hook;
+#[cfg(test)]
+mod gephyros_hook_tests;
 pub mod goal_loop;
 pub mod nudges;
 pub mod prefix_cache;
@@ -98,6 +101,7 @@ pub struct LoopEngine {
     sink: Arc<dyn EventSink>,
     active_turns: Arc<Mutex<HashMap<String, Arc<ActiveTurnState>>>>,
     context_cache: Arc<Mutex<prefix_cache::ConversationContextCache>>,
+    gephyros: Arc<Mutex<gephyros_hook::GephyrosRuntime>>,
     shutdown_token: CancellationToken,
 }
 
@@ -112,6 +116,7 @@ impl LoopEngine {
             db, paths, brain, llm, decisions: None, gate, terminals, redactor, sink,
             active_turns: Arc::new(Mutex::new(HashMap::new())),
             context_cache: Arc::new(Mutex::new(prefix_cache::ConversationContextCache::default())),
+            gephyros: Arc::new(Mutex::new(gephyros_hook::GephyrosRuntime::new())),
             shutdown_token,
         }
     }
@@ -425,6 +430,9 @@ impl LoopEngine {
                     });
                 }
                 let orbit_now = crate::brain::session_story::render_compact_session_orbit(&extras.session_story_md);
+                if let Ok(mut rt) = self.gephyros.lock() {
+                    rt.set_memory_index(conversation_id, extras.memory_index.clone());
+                }
                 let artifacts_sig: String = extras.active_artifacts.iter().take(12)
                     .map(|a| format!("{}:{}", a.filename, a.updated_at))
                     .collect::<Vec<_>>().join("|");
@@ -525,7 +533,7 @@ impl LoopEngine {
 
                 let batch_deps = ToolBatchDeps {
                     db: &self.db, paths: &self.paths, brain: &self.brain, llm: &self.llm,
-                    decisions: self.decisions.as_ref(),
+                    decisions: self.decisions.as_ref(), gephyros: &self.gephyros,
                     gate: &self.gate, terminals: &self.terminals, redactor: &self.redactor, sink: &self.sink,
                 };
                 match execute_tool_batch(
@@ -536,6 +544,11 @@ impl LoopEngine {
                         if let Some(cn) = compass_nudge {
                             pending_stop_nudge = Some(cn);
                         }
+                        let _ = gephyros_hook::maybe_queue_conscience_probe(
+                            &self.gephyros, &self.db, &self.llm, &self.redactor, &settings,
+                            conversation_id, &crate::gate::gephyros::TurnHealthObservation::default(),
+                            state.cancel.clone(),
+                        ).await;
                     }
                     Err(err) => {
                         if !matches!(err, CoreError::Cancelled)

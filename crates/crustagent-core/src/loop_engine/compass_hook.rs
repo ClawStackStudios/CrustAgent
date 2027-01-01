@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use crate::brain::db::BrainDb;
 use crate::brain::types::{AppSettings, PermissionMode};
@@ -9,12 +9,12 @@ use crate::gate::compass::{
     build_compass_request, compass_outcome_to_signal, interpret_compass_response,
     is_mutating_stroke, CompassInput, CompassOutcome,
 };
-use crate::gate::gephyros::{
-    evaluate_signal, ConflictTracker, DeliveredPosture, DEFAULT_CONFLICT_THRESHOLD,
-};
+use crate::gate::gephyros::DeliveredPosture;
+use crate::gate::gephyros_conscience::{conscience_probe_to_signal, inject_conscience_probe};
 use crate::gate::policy::{GatePromptSpec, GateReason};
 use crate::gate::{GateCoordinator, GateDecision};
 use crate::loop_engine::context::EphemeralNudge;
+use crate::loop_engine::gephyros_hook::GephyrosRuntime;
 use crate::loop_engine::ActiveTurnState;
 use crate::openrouter::decisions::DecisionsClient;
 use crate::security::redactor::Redactor;
@@ -27,20 +27,12 @@ pub enum CompassCheckResult {
 fn latest_user_spec(db: &BrainDb, conversation_id: &str) -> String {
     db.list_messages(conversation_id, None)
         .ok()
-        .and_then(|msgs| {
-            msgs.into_iter()
-                .rev()
-                .find(|m| m.role == "user")
-                .map(|m| m.content)
-        })
+        .and_then(|msgs| msgs.into_iter().rev().find(|m| m.role == "user").map(|m| m.content))
         .unwrap_or_default()
 }
 
 fn session_intent_text(db: &BrainDb, conversation_id: &str) -> String {
-    db.get_conversation(conversation_id)
-        .ok()
-        .and_then(|c| c.session_intent)
-        .unwrap_or_default()
+    db.get_conversation(conversation_id).ok().and_then(|c| c.session_intent).unwrap_or_default()
 }
 
 fn recent_tool_runs_digest(db: &BrainDb, conversation_id: &str, redactor: &Redactor) -> String {
@@ -84,6 +76,7 @@ pub async fn check_compass_before_tool(
     db: &BrainDb,
     paths: &BrainPaths,
     decisions: Option<&Arc<dyn DecisionsClient>>,
+    gephyros: &Arc<Mutex<GephyrosRuntime>>,
     app_settings: &AppSettings,
     permission_mode: PermissionMode,
     gate: &GateCoordinator,
@@ -116,7 +109,7 @@ pub async fn check_compass_before_tool(
     let active_phase = active_task_phase(paths, conversation_id);
     let recent_tool_runs = recent_tool_runs_digest(db, conversation_id, redactor);
     let context_snapshot = format!("phase: {active_phase} | tool: {tool_name}");
-    let req = build_compass_request(
+    let mut req = build_compass_request(
         &CompassInput {
             model_id,
             session_intent: &session_intent,
@@ -128,19 +121,31 @@ pub async fn check_compass_before_tool(
         },
         redactor,
     );
+    let queued_probe = gephyros.lock().ok().and_then(|rt| rt.take_conscience_probe(conversation_id));
+    if let Some(ref probe) = queued_probe {
+        inject_conscience_probe(&mut req, probe);
+    }
 
-    let outcome = match client.evaluate_decisions(req, state.cancel.clone()).await {
-        Ok(r) => interpret_compass_response(&r),
-        Err(e) => {
-            tracing::warn!(tool = tool_name, error = %redactor.redact(&e.to_string()), "compass check returned no signal");
-            CompassOutcome::NoSignal
+    let raw_resp = client.evaluate_decisions(req, state.cancel.clone()).await.ok();
+    let outcome = raw_resp
+        .as_ref()
+        .map(interpret_compass_response)
+        .unwrap_or(CompassOutcome::NoSignal);
+    let probe_posture = match (queued_probe.as_deref(), raw_resp.as_ref()) {
+        (Some(q), Some(resp)) => {
+            let ps = conscience_probe_to_signal(resp, q, &context_snapshot, tool_name);
+            gephyros.lock().ok().map(|mut rt| rt.evaluate_conscience_signal(conversation_id, &ps))
         }
+        _ => None,
     };
 
     let advisory_only_turbo = permission_mode == PermissionMode::Turbo && tool_name != "run_command";
     let signal = compass_outcome_to_signal(&outcome, &context_snapshot, tool_name);
-    let mut tracker = ConflictTracker::new();
-    match evaluate_signal(&signal, &mut tracker, DEFAULT_CONFLICT_THRESHOLD) {
+    let posture = gephyros
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .evaluate_compass_signal(conversation_id, &outcome, &signal);
+    let result = match posture {
         DeliveredPosture::NoSignalHonest { topic, .. } => {
             tracing::debug!(tool = %topic, "compass emitted NoSignal");
             Ok(CompassCheckResult::Proceed { soft_nudge: None })
@@ -205,7 +210,12 @@ pub async fn check_compass_before_tool(
             )
             .await
         }
+    };
+    if let (Ok(CompassCheckResult::Proceed { ref mut soft_nudge }), Some(DeliveredPosture::SilentRelay { payload, .. })) = (result.as_mut(), probe_posture) {
+        if let Some(ref mut n) = soft_nudge { n.prompt.push('\n'); n.prompt.push_str(&payload); }
+        else { *soft_nudge = Some(EphemeralNudge { names: vec!["Compass Check".into()], kind: "compass".into(), prompt: payload }); }
     }
+    result
 }
 
 #[allow(clippy::too_many_arguments)]

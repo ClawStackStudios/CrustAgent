@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use chrono::Utc;
@@ -15,6 +15,7 @@ use crate::gate::GateCoordinator;
 use crate::hooks::user_loader::load_all_runtime_hooks;
 use crate::loop_engine::compass_hook::{check_compass_before_tool, CompassCheckResult};
 use crate::loop_engine::context::EphemeralNudge;
+use crate::loop_engine::gephyros_hook::GephyrosRuntime;
 use crate::loop_engine::ActiveTurnState;
 use crate::openrouter::decisions::DecisionsClient;
 use crate::openrouter::sse::CompletedToolCall;
@@ -32,6 +33,7 @@ pub struct ToolBatchDeps<'a> {
     pub brain: &'a BrainService,
     pub llm: &'a Arc<dyn LlmClient>,
     pub decisions: Option<&'a Arc<dyn DecisionsClient>>,
+    pub gephyros: &'a Arc<Mutex<GephyrosRuntime>>,
     pub gate: &'a GateCoordinator,
     pub terminals: &'a ActiveTerminalRegistry,
     pub redactor: &'a Arc<Redactor>,
@@ -175,6 +177,7 @@ pub async fn execute_tool_batch(
             deps.db,
             deps.paths,
             deps.decisions,
+            deps.gephyros,
             &app_settings,
             mode,
             deps.gate,
