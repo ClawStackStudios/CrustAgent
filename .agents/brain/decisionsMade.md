@@ -1242,3 +1242,52 @@ The data shows an **over-confidence / rubber-stamp bias** across `decisionsMade.
 **Relational signature**: `local-cargo-run-collides-with-dev-lock-and-tmp-enospc`
 **Contrast**: Launched local `cargo test` immediately → blocked on `tauri dev` lock and hit 8 `/tmp` `ENOSPC` failures → inspected failure cause honestly, pushed to `origin/main`, and adopted GitHub CI as the default build/test runner.
 **Outcome**: `2834f28` pushed; GitHub CI & Deploy Docs triggered on `origin/main`.
+
+
+## Keep Slow-Lane Conscience Strictly Silent & Option A (`classifier_model_id` Only) — 2026-12-31 17:45
+
+**Context**: Issue #1 needed a policy for which model runs `formulate_conscience_question()` when `detect_loop_or_drift()` flags `StuckLoop` or `Drift`.
+**Source**: collaborative
+**Options considered**:
+- Fallback to active chat `model_id` when `classifier_model_id` is unset — risks self-echo, hidden main-model token spend, `429` cascades, and `10s` timeouts on heavy reasoning models.
+- Strictly require both `decision_model_enabled` and explicit `classifier_model_id` (Option A) — `$0` surprise spend, true cognitive independence, quiet invisible stabilizer.
+**Chosen**: Option A (`70fa692`).
+**Felt reason**: Cleanest consent boundary and lowest complexity; matches Lucas's framing of the Decisions model as a silent coherence amplifier you only notice when turned off.
+**Valence**: positive
+**Confidence**: high — unit tests (`option_a_skips_when_classifier_unset_and_grounds_when_configured`) and GitHub CI run `53073593636` passed green.
+**Pattern reference**: `Instantiates` `long-term/patterns.md § Reuse Existing Seams Over New Schema or Signature Churn`
+**Relational signature**: `background-observer-same-model-self-echo-and-unconsented-spend`
+**Contrast**:
+**Outcome**: Shipped and green on `origin/main` (`c923102`).
+
+## Push `70fa692` Before Verifying `gephyros_types.rs` Enum Variants — 2026-12-31 18:06
+
+**Context**: Offloading all builds/tests to GitHub CI meant the compiler was no longer running locally before `git push`.
+**Source**: self-generated
+**Options considered**:
+- Grep every referenced enum variant and import path before pushing.
+- Push right after checking `insert_tool_run` and `DecisionRequest`.
+**Chosen**: Pushed `70fa692` too early; fixed 4 compile errors in `c923102`.
+**Felt reason**: Momentum after verifying two signatures led me to assume the enum variant names in `gephyros_hook_tests.rs` from context.
+**Valence**: negative
+**Confidence**: high — GitHub CI failed with `E0596`, `E0603`, and two `E0599` errors, then passed green on `c923102`; subsequent caller/type checks made `#17`, `#3`, and `#4` pass CI on the first push.
+**Pattern reference**: `Violates` reading actual bodies before cutting
+**Relational signature**: `ci-offload-unverified-enum-variants-fail-compile`
+**Contrast**: Assumed `SignalType::HardConflict`, `RelayLane::FastSync`, and `openrouter::ModelInfo` → GitHub CI failed (`E0599`, `E0603`, `E0596`) → read `gephyros_types.rs` + `gephyros.rs`, fixed all 4 in `c923102`, and grepped all callers before pushing `#17`, `#3`, and `#4`.
+**Outcome**: `c923102`, `4bceaf8`, `fa9cecb`, and `c366326` all passed CI green.
+
+## Implement Global Session as Reserved Workspace + `SchemaMode::GlobalMeta` — 2026-12-31 21:55
+
+**Context**: Lucas reshaped Issue #4 into a dedicated, single-active-thread Global Session for `/interview`, cross-project synthesis, and gated global identity updates without project code edits or shell access.
+**Source**: collaborative
+**Options considered**:
+- Rebuild SQLite `conversations` table to make `workspace_id` nullable — wide cross-stack blast radius and `T14` `ON DELETE CASCADE` risk.
+- Reuse `workspaces` with reserved `~/.crustagent/global/` + add `SchemaMode::GlobalMeta` + defense-in-depth `tools/mod.rs` hard block + confirmation gate on `brain_core_file(write)`/`brain_promote`.
+**Chosen**: Reserved `~/.crustagent/global/` + `SchemaMode::GlobalMeta` + confirmation gate (`c366326`).
+**Felt reason**: Zero SQLite migrations, honors existing `NOT NULL` FK invariant, and enforces the Global Session's concern boundary at both schema and dispatch layers.
+**Valence**: positive
+**Confidence**: medium — GitHub CI (`2m12s` Rust + `39s` Docs) passed green on first push; live UI walkthrough of Globe button, `/interview`, and cross-project reads still unrun.
+**Pattern reference**: `Instantiates` `long-term/patterns.md § Reuse Existing Seams Over New Schema or Signature Churn`
+**Relational signature**: `reuse-non-null-fk-with-reserved-meta-workspace-and-schema-mode`
+**Contrast**:
+**Outcome**: Pushed to `origin/main` as `c366326`; CI green on first push.
