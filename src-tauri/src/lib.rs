@@ -71,6 +71,7 @@ pub fn run() {
             chat_cmds::resolve_gate,
             chat_cmds::compact_conversation,
             chat_cmds::update_conversation_model,
+            chat_cmds::set_conversation_reasoning_effort,
             chat_cmds::release_reconstruction_mode,
             chat_cmds::cancel_goal,
             chat_cmds::resume_goal,

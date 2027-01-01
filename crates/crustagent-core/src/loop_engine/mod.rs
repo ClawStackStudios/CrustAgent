@@ -454,15 +454,18 @@ impl LoopEngine {
                     model_id, supports_tools && !is_wrap_up, false, &ws, &boundary, mode,
                     &promoted_txt, &story_txt, checkpoint.as_ref(), &verbatim, nudge.as_ref(), Some(&extras),
                 );
-                if let Ok(app_settings) = self.db.load_app_settings() {
-                    req.reasoning = match app_settings.reasoning_effort {
-                        crate::brain::types::ReasoningEffort::Default => None,
-                        crate::brain::types::ReasoningEffort::Off => Some(crate::openrouter::ReasoningConfig { effort: None, enabled: Some(false) }),
-                        crate::brain::types::ReasoningEffort::Low => Some(crate::openrouter::ReasoningConfig { effort: Some("low".into()), enabled: None }),
-                        crate::brain::types::ReasoningEffort::Medium => Some(crate::openrouter::ReasoningConfig { effort: Some("medium".into()), enabled: None }),
-                        crate::brain::types::ReasoningEffort::High => Some(crate::openrouter::ReasoningConfig { effort: Some("high".into()), enabled: None }),
-                    };
-                }
+                let effort = self
+                    .db
+                    .get_conversation(conversation_id)
+                    .map(|c| c.reasoning_effort)
+                    .unwrap_or(conv.reasoning_effort);
+                req.reasoning = build_reasoning_config(effort);
+                tracing::debug!(
+                    conversation_id = %conversation_id,
+                    effort = %effort.as_str(),
+                    reasoning = ?req.reasoning,
+                    "configured outbound reasoning effort"
+                );
                 self.sink.emit(HarnessEvent::UsageUpdated {
                     conversation_id: conversation_id.to_string(), turn_id: state.turn_id.clone(),
                     seq: state.next_seq(), prompt_tokens: est_tokens, completion_tokens: 0,
@@ -570,5 +573,61 @@ struct ActiveTurnGuard {
 impl Drop for ActiveTurnGuard {
     fn drop(&mut self) {
         if let Ok(mut map) = self.map.lock() { map.remove(&self.conv_id); }
+    }
+}
+
+pub fn build_reasoning_config(
+    effort: crate::brain::types::ReasoningEffort,
+) -> Option<crate::openrouter::ReasoningConfig> {
+    use crate::brain::types::ReasoningEffort;
+    use crate::openrouter::ReasoningConfig;
+    match effort {
+        ReasoningEffort::Default => None,
+        ReasoningEffort::Off => Some(ReasoningConfig { effort: None, enabled: Some(false) }),
+        ReasoningEffort::Low => Some(ReasoningConfig { effort: Some("low".into()), enabled: None }),
+        ReasoningEffort::Medium => Some(ReasoningConfig { effort: Some("medium".into()), enabled: None }),
+        ReasoningEffort::High => Some(ReasoningConfig { effort: Some("high".into()), enabled: None }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::build_reasoning_config;
+    use crate::brain::types::ReasoningEffort;
+    use crate::openrouter::ChatRequest;
+
+    fn serialize_reasoning_field(effort: ReasoningEffort) -> serde_json::Value {
+        let req = ChatRequest {
+            model: "test/model".into(),
+            messages: vec![],
+            stream: true,
+            tools: None,
+            usage: None,
+            reasoning: build_reasoning_config(effort),
+        };
+        serde_json::to_value(&req).unwrap()
+    }
+
+    #[test]
+    fn reasoning_effort_defaults_to_low() {
+        assert_eq!(ReasoningEffort::default(), ReasoningEffort::Low);
+    }
+
+    #[test]
+    fn reasoning_config_wire_serialization() {
+        let auto_json = serialize_reasoning_field(ReasoningEffort::Default);
+        assert!(auto_json.get("reasoning").is_none(), "Default should omit reasoning field");
+
+        let off_json = serialize_reasoning_field(ReasoningEffort::Off);
+        assert_eq!(off_json.get("reasoning"), Some(&serde_json::json!({ "enabled": false })));
+
+        let low_json = serialize_reasoning_field(ReasoningEffort::Low);
+        assert_eq!(low_json.get("reasoning"), Some(&serde_json::json!({ "effort": "low" })));
+
+        let med_json = serialize_reasoning_field(ReasoningEffort::Medium);
+        assert_eq!(med_json.get("reasoning"), Some(&serde_json::json!({ "effort": "medium" })));
+
+        let high_json = serialize_reasoning_field(ReasoningEffort::High);
+        assert_eq!(high_json.get("reasoning"), Some(&serde_json::json!({ "effort": "high" })));
     }
 }

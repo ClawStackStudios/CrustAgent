@@ -88,7 +88,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     favorite_model_ids: [],
     decision_model_enabled: false,
     decision_model_id: null,
-    reasoning_effort: 'default',
+    reasoning_effort: 'low',
   },
   nudges: { builtin: [], custom: [] },
   webRules: [],

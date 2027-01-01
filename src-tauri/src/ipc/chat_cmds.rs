@@ -1,7 +1,7 @@
 use serde::Serialize;
 use tauri::State;
 
-use crustagent_core::brain::types::{CompactionCheckpointRecord, ConversationRecord};
+use crustagent_core::brain::types::{CompactionCheckpointRecord, ConversationRecord, ReasoningEffort};
 use crustagent_core::error::CoreError;
 use crustagent_core::events::EventSink;
 use crustagent_core::gate::GateDecision;
@@ -123,6 +123,18 @@ pub fn update_conversation_model(
     state
         .db
         .update_conversation_model(&conversation_id, &model_id)
+        .map_err(|e| map_err(e, &state.redactor))
+}
+
+#[tauri::command]
+pub fn set_conversation_reasoning_effort(
+    state: State<'_, AppState>,
+    conversation_id: String,
+    effort: ReasoningEffort,
+) -> IpcResult<ConversationRecord> {
+    state
+        .db
+        .set_conversation_reasoning_effort(&conversation_id, effort)
         .map_err(|e| map_err(e, &state.redactor))
 }
 

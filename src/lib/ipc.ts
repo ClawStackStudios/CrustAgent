@@ -22,6 +22,7 @@ import type {
   NudgeCadenceType,
   NudgesPayload,
   PermissionMode,
+  ReasoningEffort,
   SkillSummary,
   SlashCommandItem,
   VaultUnlockMode,
@@ -165,6 +166,8 @@ export const ipc = {
     invoke<CompactionCheckpointRecord>('compact_conversation', { conversationId }),
   updateConversationModel: (conversationId: string, modelId: string) =>
     invoke<ConversationRecord>('update_conversation_model', { conversationId, modelId }),
+  setConversationReasoningEffort: (conversationId: string, effort: ReasoningEffort) =>
+    invoke<ConversationRecord>('set_conversation_reasoning_effort', { conversationId, effort }),
   releaseReconstructionMode: (conversationId: string) =>
     invoke<ConversationRecord>('release_reconstruction_mode', { conversationId }),
   cancelGoal: (conversationId: string) =>

@@ -252,6 +252,7 @@ export interface ConversationRecord {
   goal_continuations?: number;
   goal_started_at?: string | null;
   plan_mode?: PlanMode;
+  reasoning_effort?: ReasoningEffort;
   created_at: string;
   updated_at: string;
 }

@@ -7,11 +7,11 @@ use std::collections::HashMap;
 
 use crate::brain::types::{
     CompactionCheckpointRecord, ConversationRecord, GoalStatus, MessageRecord, PlanMode,
-    SessionMode, ToolRunRecord, WorkspaceConversationsGroup,
+    ReasoningEffort, SessionMode, ToolRunRecord, WorkspaceConversationsGroup,
 };
 use crate::error::{CoreError, CoreResult};
 
-pub(super) const CONV_COLS: &str = "id, workspace_id, title, model_id, turn_count, tool_call_count,     last_story_write_tool_count, last_reflect_tool_count, session_mode, session_intent,     goal_status, goal_prompt, goal_continuations, goal_started_at, plan_mode, created_at, updated_at";
+pub(super) const CONV_COLS: &str = "id, workspace_id, title, model_id, turn_count, tool_call_count,     last_story_write_tool_count, last_reflect_tool_count, session_mode, session_intent,     goal_status, goal_prompt, goal_continuations, goal_started_at, plan_mode, created_at, updated_at, reasoning_effort";
 
 impl BrainDb {
     pub fn create_conversation(
@@ -44,6 +44,7 @@ impl BrainDb {
                 goal_continuations: 0,
                 goal_started_at: None,
                 plan_mode: PlanMode::Inactive,
+                reasoning_effort: ReasoningEffort::Low,
                 created_at: now.clone(),
                 updated_at: now,
             })
@@ -170,6 +171,22 @@ impl BrainDb {
             let n = conn.execute(
                 "UPDATE conversations SET plan_mode = ?2, updated_at = ?3 WHERE id = ?1",
                 params![conv_id, plan_mode.as_str(), Utc::now().to_rfc3339()],
+            )?;
+            if n == 0 { return Err(CoreError::NotFound(format!("conversation {conv_id}"))); }
+            Ok(())
+        })?;
+        self.get_conversation(conv_id)
+    }
+
+    pub fn set_conversation_reasoning_effort(
+        &self,
+        conv_id: &str,
+        effort: ReasoningEffort,
+    ) -> CoreResult<ConversationRecord> {
+        self.with_conn(|conn| {
+            let n = conn.execute(
+                "UPDATE conversations SET reasoning_effort = ?2, updated_at = ?3 WHERE id = ?1",
+                params![conv_id, effort.as_str(), Utc::now().to_rfc3339()],
             )?;
             if n == 0 { return Err(CoreError::NotFound(format!("conversation {conv_id}"))); }
             Ok(())
@@ -444,6 +461,7 @@ pub(super) fn map_conversation(r: &rusqlite::Row<'_>) -> rusqlite::Result<Conver
     let mode_str: String = r.get(8)?;
     let goal_str: String = r.get(10)?;
     let plan_str: String = r.get(14)?;
+    let reasoning_str: String = r.get(17)?;
     Ok(ConversationRecord {
         id: r.get(0)?,
         workspace_id: r.get(1)?,
@@ -460,6 +478,7 @@ pub(super) fn map_conversation(r: &rusqlite::Row<'_>) -> rusqlite::Result<Conver
         goal_continuations: r.get(12)?,
         goal_started_at: r.get(13)?,
         plan_mode: PlanMode::parse(&plan_str),
+        reasoning_effort: ReasoningEffort::parse(&reasoning_str),
         created_at: r.get(15)?,
         updated_at: r.get(16)?,
     })

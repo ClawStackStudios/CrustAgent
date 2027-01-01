@@ -535,9 +535,13 @@ export function CenterPane() {
           selectedModelId={selectedModelId}
           usage={usage}
           compactionThresholdPct={settings.compaction_threshold_pct}
-          reasoningEffort={settings.reasoning_effort ?? 'default'}
+          reasoningEffort={detail?.conversation.reasoning_effort ?? 'low'}
           onChangeReasoningEffort={(effort) => {
-            void useSettingsStore.getState().updateSettings({ reasoning_effort: effort });
+            if (!activeConversationId) return;
+            void ipc
+              .setConversationReasoningEffort(activeConversationId, effort)
+              .then(updateConversationRecord)
+              .catch(() => {});
           }}
           onSelectModel={handleSelectModel}
           onSend={handleSend}

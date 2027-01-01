@@ -7,7 +7,7 @@ use rusqlite::{params, Connection};
 use crate::brain::{set_file_0600, BrainPaths};
 use crate::error::{CoreError, CoreResult};
 
-const LATEST_MIGRATION_VERSION: i64 = 10;
+const LATEST_MIGRATION_VERSION: i64 = 11;
 
 const MIGRATION_009_MEMORY_TRANSFER_CONTRAST: &str = r#"
 ALTER TABLE memory_nodes ADD COLUMN relational_signature   TEXT NULL;
@@ -334,6 +334,10 @@ ALTER TABLE conversations ADD COLUMN archived_at TEXT NULL;
 CREATE INDEX IF NOT EXISTS idx_conversations_archived ON conversations(workspace_id, archived_at, updated_at DESC);
 "#;
 
+const MIGRATION_011_CONVERSATION_REASONING_EFFORT: &str = r#"
+ALTER TABLE conversations ADD COLUMN reasoning_effort TEXT NOT NULL DEFAULT 'low' CHECK(reasoning_effort IN ('default', 'off', 'low', 'medium', 'high'));
+"#;
+
 #[derive(Clone)]
 pub struct BrainDb {
     conn: Arc<Mutex<Connection>>,
@@ -493,6 +497,7 @@ fn run_migrations(conn: &Connection) -> CoreResult<()> {
         (8, "008_memory_graph", MIGRATION_008_MEMORY_GRAPH),
         (9, "009_memory_transfer_contrast", MIGRATION_009_MEMORY_TRANSFER_CONTRAST),
         (10, "010_conversation_archive", MIGRATION_010_CONVERSATION_ARCHIVE),
+        (11, "011_conversation_reasoning_effort", MIGRATION_011_CONVERSATION_REASONING_EFFORT),
     ];
 
     for &(version, name, sql) in migrations {
@@ -550,5 +555,27 @@ mod tests {
         assert!(repaired >= 1);
         let after = db.get_conversation(&conv.id).unwrap();
         assert_eq!(after.goal_status, GoalStatus::Paused);
+    }
+
+    #[test]
+    fn migration_011_reasoning_effort_default_and_isolation() {
+        use crate::brain::types::ReasoningEffort;
+        let db = BrainDb::open_in_memory().unwrap();
+        let ws = db.add_or_get_workspace("ws", "/tmp/ws-reasoning-test", None, false).unwrap();
+        let conv_a = db.create_conversation(&ws.id, "Chat A", None).unwrap();
+        let conv_b = db.create_conversation(&ws.id, "Chat B", None).unwrap();
+
+        assert_eq!(conv_a.reasoning_effort, ReasoningEffort::Low);
+        assert_eq!(conv_b.reasoning_effort, ReasoningEffort::Low);
+
+        let updated_a = db
+            .set_conversation_reasoning_effort(&conv_a.id, ReasoningEffort::High)
+            .unwrap();
+        assert_eq!(updated_a.reasoning_effort, ReasoningEffort::High);
+
+        let fetched_a = db.get_conversation(&conv_a.id).unwrap();
+        let fetched_b = db.get_conversation(&conv_b.id).unwrap();
+        assert_eq!(fetched_a.reasoning_effort, ReasoningEffort::High);
+        assert_eq!(fetched_b.reasoning_effort, ReasoningEffort::Low);
     }
 }

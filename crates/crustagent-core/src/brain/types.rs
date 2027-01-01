@@ -142,6 +142,8 @@ pub struct ConversationRecord {
     pub goal_started_at: Option<String>,
     #[serde(default)]
     pub plan_mode: PlanMode,
+    #[serde(default)]
+    pub reasoning_effort: ReasoningEffort,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -421,12 +423,35 @@ pub use crate::gate::classifier::{ClassifierAutoBehavior, PlanReviewPolicy};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum ReasoningEffort {
-    #[default]
     Default,
     Off,
+    #[default]
     Low,
     Medium,
     High,
+}
+
+impl ReasoningEffort {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Default => "default",
+            Self::Off => "off",
+            Self::Low => "low",
+            Self::Medium => "medium",
+            Self::High => "high",
+        }
+    }
+
+    pub fn parse(s: &str) -> Self {
+        match s {
+            "default" => Self::Default,
+            "off" => Self::Off,
+            "low" => Self::Low,
+            "medium" => Self::Medium,
+            "high" => Self::High,
+            _ => Self::Low,
+        }
+    }
 }
 
 fn default_true() -> bool {
@@ -513,7 +538,7 @@ impl Default for AppSettings {
             dreamer: DreamerConfig::default(),
             decision_model_enabled: false,
             decision_model_id: None,
-            reasoning_effort: ReasoningEffort::Default,
+            reasoning_effort: ReasoningEffort::Low,
             git_attribution: GitAttributionConfig::default(),
         }
     }
