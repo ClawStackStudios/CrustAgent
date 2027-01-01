@@ -1,4 +1,6 @@
 pub mod bootstrap_budget;
+#[cfg(test)]
+mod bootstrap_budget_tests;
 pub mod customizations;
 pub mod db;
 pub mod default_templates;

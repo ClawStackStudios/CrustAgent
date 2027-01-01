@@ -135,7 +135,10 @@ class TestCognitiveMemoryAndAuditCli(unittest.TestCase):
             brain = root / ".agents" / "brain"
             brain.mkdir(parents=True)
             story = brain / "myStory.md"
-            story.write_text("# My Story\n\n## [2026-12-16] — DRAFT\nTrace.\n", encoding="utf-8")
+            story.write_text(
+                "# My Story\n\n## [2026-12-16] — DRAFT\nTrace.\n\n## 2026-12-31 — DRAFT\nUnbracketed.\n",
+                encoding="utf-8",
+            )
             (brain / "dreamLearnings.md").write_text(
                 "# Dream Learnings\n\n## Unwoven\nRaw.\n\n## Parked\nwoven: parked\n\n## Done\nwoven: true\n",
                 encoding="utf-8",
@@ -152,7 +155,7 @@ class TestCognitiveMemoryAndAuditCli(unittest.TestCase):
                 "workspacePaths": [str(root)],
             })
             msg = r["injectSteps"][0]["ephemeralMessage"]
-            self.assertIn("1 unconsolidated DRAFT(s) -> `/dream` ready", msg)
+            self.assertIn("2 unconsolidated DRAFT(s) -> `/dream` ready", msg)
             self.assertIn("1 unwoven dream learning(s) -> `/wake` ready", msg)
             self.assertIn("1 parked learning(s) awaiting corroboration", msg)
             self.assertIn("1 silent seed(s) in `dissolved.md` (cue-only)", msg)

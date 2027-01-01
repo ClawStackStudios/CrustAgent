@@ -27,7 +27,7 @@ CORE_LTM_FILES = (
     "constraints.md",
 )
 
-DRAFT_HEADING_RE = re.compile(r"^##\s+\[\d{4}-\d{2}-\d{2}\]\s+[—-]\s+DRAFT\b", re.MULTILINE)
+DRAFT_HEADING_RE = re.compile(r"^##\s+\[?\d{4}-\d{2}-\d{2}\]?\s+[—-]\s+DRAFT\b", re.MULTILINE)
 WOVEN_DONE_RE = re.compile(r"\bwoven:\s*(true|n/a)\b", re.IGNORECASE)
 WOVEN_PARKED_RE = re.compile(r"\bwoven:\s*parked\b", re.IGNORECASE)
 DISSOLVED_SEED_RE = re.compile(r"^\s*git:\s*[0-9a-f]{6,40}\b", re.MULTILINE | re.IGNORECASE)
