@@ -1,6 +1,6 @@
 # CrustAgent — ARCHITECTURE.md
 
-> Technical blueprint for **CrustAgent** (`v0.0.0.1` MVP).  
+> Technical blueprint for **CrustAgent** (`v0.0.1` MVP).  
 > Derived from [INTENT.md](./INTENT.md) and tracked in [PROJECT.md](./PROJECT.md).
 
 ---

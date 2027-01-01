@@ -1,9 +1,9 @@
 # CrustAgent — TRAJECTORY.md
 
 > [!NOTE]
-> **Founding Pre-Code Pathway Trace (`v0.0.0.1`):** This document records the pre-implementation failure-mode trace (`T1`–`T11`) run before Issue `#1`. For post-MVP governance traps (`T12`–`T18`) and current shipped architecture, see [SECURITY.md](./SECURITY.md), [ARCHITECTURE.md](./ARCHITECTURE.md), and [`docs/`](./docs/index.md).
+> **Founding Pre-Code Pathway Trace (`v0.0.1`):** This document records the pre-implementation failure-mode trace (`T1`–`T11`) run before Issue `#1`. For post-MVP governance traps (`T12`–`T18`) and current shipped architecture, see [SECURITY.md](./SECURITY.md), [ARCHITECTURE.md](./ARCHITECTURE.md), and [`docs/`](./docs/index.md).
 
-> **Pre-Code Load-Bearing Pathway Trace (`v0.0.0.1` MVP)**  
+> **Pre-Code Load-Bearing Pathway Trace (`v0.0.1` MVP)**  
 > Synthesized from 5 parallel deep-trace passes across CrustAgent's invariable pathways before cutting a single line of code.  
 > **Companion Docs:** [INTENT.md](./INTENT.md) · [ARCHITECTURE.md](./ARCHITECTURE.md) · [SECURITY.md](./SECURITY.md) · [PROJECT.md](./PROJECT.md) · [PHILOSOPHY.md](./PHILOSOPHY.md)
 
@@ -174,4 +174,4 @@ Baking these exact columns into **Issue #2** eliminates mid-milestone schema chu
 - **Issue #10 (Artifacts & Right Panel):** Strict filename validation, `COLLATE NOCASE` UPSERT, `MermaidBlock` (`htmlLabels: false` + `DOMPurify` + serialized queue + `ErrorBoundary`), `rehype-highlight` `diff`, XSS smoke test.
 - **Issue #11 (Two-Tier Brain & Story):** `BrainLockRegistry`, `dirty`-flag crash recovery + external-edit SHA-256 reconciler, `story_append`/`story_reflect`/`brain_promote`/`brain_forget` (hard delete), token-budgeted `open`-first cold-start packing, `BrainInspector` UI.
 - **Issue #12 (Nudges & Compaction):** Delta-triggered `NudgeScheduler` (`step == 0` guard, subsumption, tail `<crustagent_nudge>`), ephemeral Brain-only Story Flush + atomic-unit tail cut + rolling checkpoint + post-compaction Context Meter reset.
-- **Issue #13 (MVP Sign-Off):** Full E2E walkthrough + `SECURITY.md` §5 OWASP audit + tag `v0.0.0.1`.
+- **Issue #13 (MVP Sign-Off):** Full E2E walkthrough + `SECURITY.md` §5 OWASP audit + tag `v0.0.1`.

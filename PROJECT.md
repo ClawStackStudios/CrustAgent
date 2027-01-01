@@ -1,10 +1,10 @@
 # CrustAgent — PROJECT.md
 
 > [!NOTE]
-> **Founding `v0.0.0.1` Milestone Board:** This document preserves the original MVP issue breakdown (`#1`–`#13`). Subsequent Waves `1`–`4` and Migrations `004`–`011` have shipped on top of this baseline; see [`docs/`](./docs/index.md) and [ARCHITECTURE.md](./ARCHITECTURE.md) for current architecture and capabilities.
+> **Founding `v0.0.1` Milestone Board:** This document preserves the original MVP issue breakdown (`#1`–`#13`). Subsequent Waves `1`–`4` and Migrations `004`–`011` have shipped on top of this baseline; see [`docs/`](./docs/index.md) and [ARCHITECTURE.md](./ARCHITECTURE.md) for current architecture and capabilities.
 
 > **Meta-Build Board:** GitHub Projects / Milestone / Issues tracker for **CrustAgent**.  
-> **Active Milestone:** `v0.0.0.1` — MVP: Core Pair-Programming Loop  
+> **Active Milestone:** `v0.0.1` — MVP: Core Pair-Programming Loop  
 > **Specs:** [INTENT.md](./INTENT.md) | [ARCHITECTURE.md](./ARCHITECTURE.md)
 
 ---
@@ -14,11 +14,11 @@
 1. **One Issue at a time:** Move an Issue `Todo` → `In Progress` → `Done` (with commit/verification notes).
 2. **Respect the grain:** Follow the dependency graph—never build UI or loop layers on top of unverified security/storage seams.
 3. **Definition of Done:** Every Issue must satisfy all acceptance criteria, pass `cargo test` / `tsc --noEmit` where applicable, and update `.agents/brain/myStory.md` with what was traced, verified, and left open.
-4. **Scope discipline:** If a new idea falls outside `v0.0.0.1` (e.g., MCP, sub-agents, browser tools), log it under **Future Backlog** rather than expanding active MVP Issues.
+4. **Scope discipline:** If a new idea falls outside `v0.0.1` (e.g., MCP, sub-agents, browser tools), log it under **Future Backlog** rather than expanding active MVP Issues.
 
 ---
 
-## Milestone `v0.0.0.1` — MVP: Core Pair-Programming Loop
+## Milestone `v0.0.1` — MVP: Core Pair-Programming Loop
 
 **Progress:** `12 / 13` Issues Closed (`#13` Automated Gates Green — Live Desktop Pass Pending)
 
@@ -36,7 +36,7 @@
 | **#10** | Artifact Tool (`write_artifact`) & Right-Side Markdown/Mermaid/Diff Panel | Phase 3 | `phase-3`, `rust`, `ui`, `artifacts` | #8 | `Done` |
 | **#11** | Two-Tier Brain & Story Engine (`myStory.md`, `global/promoted.md`, Hard-Forget) | Phase 4 | `phase-4`, `rust`, `ui`, `brain` | #2, #10 | `Done` |
 | **#12** | Periodic Nudges (Built-in + Custom) & Token-Aware Compaction | Phase 4 | `phase-4`, `rust`, `ui`, `core-loop` | #8, #11 | `Done` |
-| **#13** | `v0.0.0.1` End-to-End Integration Verification & OWASP Audit | Sign-off | `mvp`, `qa`, `security` | #9, #10, #11, #12 | `In Progress` |
+| **#13** | `v0.0.1` End-to-End Integration Verification & OWASP Audit | Sign-off | `mvp`, `qa`, `security` | #9, #10, #11, #12 | `In Progress` |
 
 ---
 
@@ -117,14 +117,14 @@
 
 ### MVP Sign-Off
 
-#### Issue #13: `v0.0.0.1` End-to-End Integration Verification & OWASP Audit
+#### Issue #13: `v0.0.1` End-to-End Integration Verification & OWASP Audit
 - [x] Automated verification gate (`cargo test --workspace` 77/77 passing, `cargo check --workspace` 0 warnings, `npm run build` green).
 - [ ] Full live `npm run tauri dev` E2E walkthrough on a real repo + Git worktree (chat, edit, gated terminal, prefix/injection/safety-floor checks, artifact render, nudges, story/promote/hard-forget, compaction, cold restart).
-- [ ] Final OWASP security sign-off & tag `v0.0.0.1`.
+- [ ] Final OWASP security sign-off & tag `v0.0.1`.
 
 ---
 
-## Post-MVP Capabilities Completed (`v0.0.0.2` — Waves 1–4)
+## Post-MVP Capabilities Completed (`v0.0.2` — Waves 1–4)
 
 - **Host Hardening & Web Fetch (`feat/web-fetch-permissions`, Migration `002`):** Unified model selection, pure-Rust AES-256-GCM/Argon2id fallback vault, and HTTPS-only DNS-pinned `web_fetch` + `web_search`.
 - **Chronological Brain & `/session-open` (`feat/chronological-brain-artifacts`, Migration `003`):** Symmetric `.crustagent/` homes (`T12`), per-session story/transcripts/sidecars, and `ReconstructionLocked` state machine.
@@ -135,6 +135,6 @@
 
 ---
 
-## Future Backlog (Post-`v0.0.0.1`)
+## Future Backlog (Post-`v0.0.1`)
 
 - *(Empty — parked ideas outside MVP scope will be recorded here.)*

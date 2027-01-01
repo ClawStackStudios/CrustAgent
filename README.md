@@ -47,19 +47,19 @@ Most agent harnesses accumulate sprawling feature sets that rarely participate i
 | [PHILOSOPHY.md](./PHILOSOPHY.md) | Outside-in philosophy of the human–agent development loop and why CrustAgent is opinionated by design. |
 | [ARCHITECTURE.md](./ARCHITECTURE.md) | Technical blueprint: Tauri 2.0 / Rust module layout, SQLite schema, IPC contract, agent loop, and OWASP security design. |
 | [SECURITY.md](./SECURITY.md) | Threat model, OWASP OpenRouter API key lifecycle, Default vs. Turbo permission boundaries, Hard Safety Floor, and release checklist. |
-| [INTENT.md](./INTENT.md) | Founding `v0.0.0.1` product thesis, invariants, and v1 non-goals. |
+| [INTENT.md](./INTENT.md) | Founding `v0.0.1` product thesis, invariants, and v1 non-goals. |
 | [TRAJECTORY.md](./TRAJECTORY.md) | Founding pre-code pathway trace across all 5 load-bearing subsystems and trap registry (`T1`–`T11`). |
-| [PROJECT.md](./PROJECT.md) | Founding Milestone `v0.0.0.1` board tracking MVP Issues `#1`–`#13`. |
+| [PROJECT.md](./PROJECT.md) | Founding Milestone `v0.0.1` board tracking MVP Issues `#1`–`#13`. |
 
 ---
 
 ## v1 Scope Guardrails
 
-To keep the core loop sharp and inspectable, the following are explicitly **out of scope** for `v0.0.0.1`:
+To keep the core loop sharp and inspectable, the following are explicitly **out of scope** for `v0.0.1`:
 
 - No MCP (Model Context Protocol) client/server
 - No Sub-agents or multi-agent orchestration
 - No Browser automation / embedded browser tooling
 - No Cloud sync or multi-user authentication
 
-*(Git worktrees **are** supported as first-class workspaces in `v0.0.0.1`.)*
+*(Git worktrees **are** supported as first-class workspaces in `v0.0.1`.)*

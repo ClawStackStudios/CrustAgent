@@ -3,7 +3,7 @@
 > **Core Invariant:** *Build features around security, never security around features.*  
 > When a security boundary creates friction during legitimate work, we refine the design inside the boundary—we never punch holes in the wall.
 
-This document defines **CrustAgent's** threat model, in-app permission architecture, OpenRouter API key lifecycle (OWASP), WebView/IPC hardening, and release verification gates for Milestone `v0.0.0.1`.
+This document defines **CrustAgent's** threat model, in-app permission architecture, OpenRouter API key lifecycle (OWASP), WebView/IPC hardening, and release verification gates for Milestone `v0.0.1`.
 
 ---
 
@@ -171,7 +171,7 @@ Evaluated **before** Default/Turbo policy and never bypassable by mode toggles:
 
 ## 5. OWASP Release Verification Checklist (Issue #13 Gate)
 
-Before tagging `v0.0.0.1` (and any subsequent release), the following checks must pass:
+Before tagging `v0.0.1` (and any subsequent release), the following checks must pass:
 
 - [ ] **Key Isolation:** Inspect WebView DevTools memory/network/localStorage and `~/.crustagent/brain/crustagent.db` — zero occurrences of the raw OpenRouter key.
 - [ ] **Redaction Tests:** Unit tests confirm `sk-or-v1-...` and exact active keys are scrubbed from error chains, logs, and `run_command` stdout/stderr.

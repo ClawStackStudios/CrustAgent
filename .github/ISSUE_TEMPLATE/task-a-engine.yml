@@ -13,8 +13,8 @@ body:
     attributes:
       label: Target Milestone
       options:
-        - "v0.0.0.2 — Live Gephyros, Release Bundles & Polish"
-        - "v0.0.0.3 — Future Milestone"
+        - "v0.0.2 — Live Gephyros, Release Bundles & Polish"
+        - "v0.0.3 — Future Milestone"
         - "Unscheduled / Backlog"
     validations:
       required: true
