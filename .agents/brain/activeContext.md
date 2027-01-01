@@ -46,6 +46,7 @@
 - ~~**Migration numbering (`db.rs`): `LATEST_MIGRATION_VERSION = 8`**~~ → Updated by `/wake 2027-01-01`: Migrations `009`, `010`, and `011` (`conversations.reasoning_effort`, default `'low'`) are live on `main`.
 - ~~**300-LOC crowding guards: `bootstrap_budget.rs` & `hook_common.py`**~~ → Cleared by `/wake 2027-01-01`: `hook_common.py` already split (`179` LOC), `DRAFT_HEADING_RE` fixed in `brain_probe.py:30` (`fa9cecb`), and `bootstrap_budget.rs` split to `231` LOC (`bootstrap_budget_tests.rs` `65` LOC).
 - ~~**Integration priority: wire `ConflictTracker`, `gephyros_loop`, `ConscienceQueue`**~~ → Cleared by `/wake 2027-01-01`: Wired via `gephyros_hook.rs` (`204` LOC, `c923102`); remaining risk is live desktop UI click-through (`#2`).
+- **New 300-LOC crowding watchpoints (2027-01-01 `/reflect`):** `compass_hook.rs` (`294/300` LOC) and `useWorkbenchStore.ts` (`293/300` LOC) — split before their next feature edit.
 - **Accumulating patterns:** `module-level-empty-constants` (`2/3`), `source-monitoring-boundary` (`2/3`), `path-owner-audit-before-move` (`2/3`), `portal-escape-for-bounded-panels` (`2/3`), `ci-offload-with-pre-push-readback` (`2/3`), `verified-joints-over-unwired-islands` (`2/3`), `frozen-epoch-prefix-plus-delta-dedup-tail` (`1/3`), `top-down-plan-over-architected-inverted-bottom-up` (`1/3`), `ci-runner-glibc-baseline` (`1/3`), `background-observer-same-model-self-echo` (`1/3`), `quiet-inline-telemetry-over-loud-banner` (`1/3`).
 
 ## Prospective Priming
