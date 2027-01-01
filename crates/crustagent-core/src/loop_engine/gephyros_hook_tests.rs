@@ -10,14 +10,15 @@ use crate::error::CoreResult;
 use crate::gate::compass::CompassOutcome;
 use crate::gate::gephyros::{
     ActionIntent, CallosalSignal, DeliveredPosture, OriginAgent, RelayLane, SignalType,
-    TurnHealthObservation,
+    TurnHealthObservation, DEFAULT_CONFLICT_THRESHOLD,
 };
 use crate::gate::gephyros_conscience::{inject_conscience_probe, CONSCIENCE_PROBE_KEY};
 use crate::gate::gephyros_loop::{LoopDriftState, ToolRunDigest};
 use crate::loop_engine::gephyros_hook::{maybe_queue_conscience_probe, GephyrosRuntime};
 use crate::openrouter::decisions::DecisionRequest;
 use crate::openrouter::sse::StreamEvent;
-use crate::openrouter::{ChatRequest, LlmClient, ModelInfo};
+use crate::openrouter::models::ModelInfo;
+use crate::openrouter::{ChatRequest, LlmClient};
 use crate::security::redactor::Redactor;
 
 struct CountingMockLlm {
@@ -46,9 +47,9 @@ impl LlmClient for CountingMockLlm {
 fn conflict_signal(topic: &str, payload: &str) -> CallosalSignal {
     CallosalSignal {
         origin_agent: OriginAgent::Compass,
-        signal_type: SignalType::HardConflict,
-        action_intent: ActionIntent::Veto,
-        lane: RelayLane::FastSync,
+        signal_type: SignalType::Alert,
+        action_intent: ActionIntent::Escalate,
+        lane: RelayLane::FastInterrupt,
         completeness: 1.0,
         confidence: 0.9,
         context_snapshot: Some("task: issue-1 | file: loop_engine/gephyros_hook.rs".into()),
@@ -66,12 +67,14 @@ fn persistent_conflict_tracker_escalates_and_isolates_conversations() {
     };
     let sig = conflict_signal("edit_file", "drifts from spec");
 
-    let p1 = rt.evaluate_compass_signal("conv-a", &outcome, &sig);
-    let p2 = rt.evaluate_compass_signal("conv-a", &outcome, &sig);
+    for _ in 1..DEFAULT_CONFLICT_THRESHOLD {
+        let p = rt.evaluate_compass_signal("conv-a", &outcome, &sig);
+        assert!(matches!(p, DeliveredPosture::SilentRelay { .. }));
+    }
+    let p_escalated = rt.evaluate_compass_signal("conv-a", &outcome, &sig);
     let p_other = rt.evaluate_compass_signal("conv-b", &outcome, &sig);
 
-    assert!(matches!(p1, DeliveredPosture::SilentRelay { .. }));
-    assert!(matches!(p2, DeliveredPosture::EscalateConflict { .. }));
+    assert!(matches!(p_escalated, DeliveredPosture::EscalateConflict { .. }));
     assert!(matches!(p_other, DeliveredPosture::SilentRelay { .. }));
 }
 

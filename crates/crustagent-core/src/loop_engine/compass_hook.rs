@@ -145,7 +145,7 @@ pub async fn check_compass_before_tool(
         .lock()
         .unwrap_or_else(|p| p.into_inner())
         .evaluate_compass_signal(conversation_id, &outcome, &signal);
-    let result = match posture {
+    let mut result = match posture {
         DeliveredPosture::NoSignalHonest { topic, .. } => {
             tracing::debug!(tool = %topic, "compass emitted NoSignal");
             Ok(CompassCheckResult::Proceed { soft_nudge: None })
