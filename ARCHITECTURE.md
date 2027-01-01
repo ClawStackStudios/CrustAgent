@@ -1,6 +1,6 @@
 # CrustAgent — ARCHITECTURE.md
 
-> Technical blueprint for **CrustAgent** (`v0.0.0.1` MVP).  
+> Technical blueprint for **CrustAgent** (`v0.0.1` MVP).  
 > Derived from [INTENT.md](./INTENT.md) and tracked in [PROJECT.md](./PROJECT.md).
 
 ---
@@ -355,6 +355,6 @@ Evaluated **before** Default/Turbo mode and **never** bypassed:
   - `memory_search` (FTS5 BM25 × `state_gain` × `(1 + ln_1p(weight))`, excluding `silent` nodes) and `memory_get` (full provenance + `shaped_*` + `contrast_*`).
   - Shared labels-only `render_memory_index()` feeds both `messages[0]` and `build_conscience_prompt_with_memory()` for scar-grounded Gephyros slow-lane Socratic nudges.
   - `brain_core_file` provides enum-restricted (`IDENTITY.md | SOUL.md | USER.md | TOOLS.md`) `0600` read/write access without weakening `WorkspaceBoundary`.
-- **Workbench & Brain UI (`0.0.0-alpha.1`):** Collapsible `LeftSidebarRail`, Active ↔ Archived sidebar filter (`useArchiveStore`) + `ArchiveUndoBar` + read-only Restore bar, transactional `fork_conversation`, TipTap `RichMarkdownInput` + full-screen editor, `WorkspaceFilesView`, anatomical `BrainNodeMap` → portal `DreamCloudDrawer` → split-pane `MemoryRiver`, `IdentityProfileTab`, `CoreBudgetPill`, and optional `FirstRunCard`.
+- **Workbench & Brain UI (`0.0.1`):** Collapsible `LeftSidebarRail`, Active ↔ Archived sidebar filter (`useArchiveStore`) + `ArchiveUndoBar` + read-only Restore bar, transactional `fork_conversation`, TipTap `RichMarkdownInput` + full-screen editor, `WorkspaceFilesView`, anatomical `BrainNodeMap` → portal `DreamCloudDrawer` → split-pane `MemoryRiver`, `IdentityProfileTab`, `CoreBudgetPill`, and optional `FirstRunCard`.
 
 

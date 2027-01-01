@@ -44,5 +44,5 @@ flowchart LR
 ```
 
 ::: tip Built for the delete key — not feature sprawl
-CrustAgent is **MIT Licensed** (`v0.0.0-alpha.1`), runs 100% locally on your machine with OS Keyring (or AES-256-GCM `vault.enc`) key isolation, and needs **zero** cloud accounts, **zero** embedding APIs, and **zero** external daemons.
+CrustAgent is **MIT Licensed** (`v0.0.1`), runs 100% locally on your machine with OS Keyring (or AES-256-GCM `vault.enc`) key isolation, and needs **zero** cloud accounts, **zero** embedding APIs, and **zero** external daemons.
 :::

@@ -23,7 +23,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing or target release tag (e.g. v0.0.0.1) to build and attach bundles for'
+        description: 'Existing or target release tag (e.g. v0.0.1) to build and attach bundles for'
         required: false
         default: ''
 

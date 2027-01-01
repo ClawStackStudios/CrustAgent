@@ -1,7 +1,7 @@
 # CrustAgent — INTENT.md
 
 > [!NOTE]
-> **Founding `v0.0.0.1` Product Specification:** This document records CrustAgent's initial MVP thesis and baseline invariants. For current shipped behavior (2-mode `Default`/`Turbo` permission matrix, zero-embedding FTS5 memory graph, KV-cache frozen prefix, Global Identity & `/interview`, Automations, and Hooks/Plugins), see the VitePress manual in [`docs/`](./docs/index.md), [ARCHITECTURE.md](./ARCHITECTURE.md), and [SECURITY.md](./SECURITY.md).
+> **Founding `v0.0.1` Product Specification:** This document records CrustAgent's initial MVP thesis and baseline invariants. For current shipped behavior (2-mode `Default`/`Turbo` permission matrix, zero-embedding FTS5 memory graph, KV-cache frozen prefix, Global Identity & `/interview`, Automations, and Hooks/Plugins), see the VitePress manual in [`docs/`](./docs/index.md), [ARCHITECTURE.md](./ARCHITECTURE.md), and [SECURITY.md](./SECURITY.md).
 
 > **Core Thesis:** Build the *essential pair-programming loop* into a lean, secure, local-first desktop application—focused on the human–agent working relationship rather than feature bloat.
 

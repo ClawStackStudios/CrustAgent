@@ -91,7 +91,7 @@ export default defineConfig({
     },
     footer: {
       message: 'Local-first desktop pair-programming harness · MIT Licensed',
-      copyright: 'CrustAgent v0.0.0-alpha.1',
+      copyright: 'CrustAgent v0.0.1',
     },
   },
 });

@@ -40,7 +40,7 @@ You don't need to memorize all 19 skills — start with these four:
 
 | Component | Path | Role |
 | :--- | :--- | :--- |
-| **Manifest** | `plugin.json` | Antigravity plugin declaration (`v0.0.0-alpha.1`) |
+| **Manifest** | `plugin.json` | Antigravity plugin declaration (`v0.0.1`) |
 | **Always-On Rules (2)** | `rules/AGENTS.md` + `rules/brain-git-isolation.md` | Compressed senior-developer invariants + strict Project Git vs. Brain Git (`git -C .agents/brain`) separation |
 | **Lifecycle Hooks (4)** | `hooks.json` + `scripts/hook_*.py` | `PreInvocation` cold-boot/delta nudges, `PreToolUse` safety/append-only guards, `PostToolUse` LOC/nesting/failure tracker, 1-strike `Stop` verification gate |
 | **Standalone CLIs (3)** | `scripts/brain_init.py`, `ksd_audit.py`, `evidence.py` | 12-file + dual-Git scaffolder; `<300` LOC / `<=3` nesting / brain-hygiene auditor; SHA-256 code-slice evidence capture & staleness verifier |

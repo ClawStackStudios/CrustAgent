@@ -84,4 +84,4 @@ Configures CrustAgent's read-only offline consolidation engine (`brain/dreamer.r
 - **Scope & Proposal Filters:** Toggle `include_all_workspaces`, `max_sessions_per_dream` (default `20`), `include_tool_telemetry`, and individual proposal categories (`propose_promotions`, `propose_merges`, `propose_forgets`, `propose_whitelist_rules`), plus an optional **Custom Focus Prompt** and **Run Dream Now** button.
 
 ### Tab 9 — About Harness (`AboutHarnessTab`)
-- Displays version metadata (`v0.0.0-alpha.1`), license (`MIT`), active `~/.crustagent/` paths, and architecture summary.
+- Displays version metadata (`v0.0.1`), license (`MIT`), active `~/.crustagent/` paths, and architecture summary.
