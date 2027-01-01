@@ -14,7 +14,7 @@ flowchart LR
 
 ## Option A — Install Prebuilt Release (`0.0.0.1` — No Rust or Node Needed)
 
-If you just want to run **CrustAgent** without compiling anything, grab the latest release (`v0.0.0.1` / `v0.0.0-alpha.1`) from [GitHub Releases](https://github.com/ClawStackStudios/CrustAgent/releases):
+If you just want to run **CrustAgent** without compiling anything, grab the latest release (`v0.0.1`) from [GitHub Releases](https://github.com/ClawStackStudios/CrustAgent/releases):
 
 ::: code-group
 ```bash [Linux (AppImage)]

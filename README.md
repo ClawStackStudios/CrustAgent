@@ -4,7 +4,7 @@ A lean, local-first desktop AI pair-programming harness built with **Tauri 2.0**
 
 **CrustAgent** is built around the *core pair-programming loop*—focusing on the human–agent working relationship, tight trust boundaries, and durable session continuity rather than feature bloat.
 
-> **Status:** Active `v0.0.0-alpha.1` development (**MIT Licensed**).
+> **Status:** Active `v0.0.1` development (**MIT Licensed**).
 
 ---
 

@@ -1,7 +1,7 @@
 # CrustAgent — QUICKSTART.md
 
 > Get **CrustAgent** built, running, and pair-programming on your machine in minutes.  
-> **Target:** `v0.0.0-alpha.1` (Tauri 2.0 + Rust + React/TypeScript, MIT Licensed).  
+> **Target:** `v0.0.1` (Tauri 2.0 + Rust + React/TypeScript, MIT Licensed).  
 > **Related Docs:** [README.md](./README.md) · [PHILOSOPHY.md](./PHILOSOPHY.md) · [INTENT.md](./INTENT.md) · [ARCHITECTURE.md](./ARCHITECTURE.md)
 
 ---
