@@ -29,6 +29,8 @@ export interface LiveToolCard {
   resultJson: string | null;
   status: string;
   durationMs: number | null;
+  seq?: number;
+  kind?: 'tool' | 'nudge';
 }
 
 export interface LiveTurnState {
@@ -46,11 +48,6 @@ export interface UsageState {
   isEstimate: boolean;
 }
 
-export interface NudgeBanner {
-  summary: string;
-  kind: string;
-}
-
 export interface DreamProgressState {
   model_id: string;
   steps: import('./useStepsStore').StepItem[];
@@ -64,7 +61,6 @@ interface ChatStreamState {
   terminalOutputByToolRun: Record<string, string>;
   pendingGatesByConv: Record<string, PendingGateSnapshot[]>;
   usageByConv: Record<string, UsageState>;
-  nudgeByConv: Record<string, NudgeBanner | null>;
   compactingByConv: Record<string, string | null>;
   errorByConv: Record<string, IpcError | null>;
   dreamProgress: DreamProgressState | null;
@@ -75,7 +71,6 @@ interface ChatStreamState {
   removeOptimisticMessage: (convId: string, tempId: string) => void;
   applyBufferedDeltas: (batch: BufferedDeltas[]) => void;
   handleEvent: (ev: HarnessEvent, onArtifact: (convId: string) => void, onBrain: (wsId: string) => void, onRefreshConvs: () => void) => void;
-  dismissNudge: (convId: string) => void;
   clearError: (convId: string) => void;
   updateConversationRecord: (conv: ConversationDetail['conversation']) => void;
   resolveGate: (convId: string, gateId: string, decision: GateDecision) => Promise<void>;
@@ -98,7 +93,6 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
   terminalOutputByToolRun: {},
   pendingGatesByConv: {},
   usageByConv: {},
-  nudgeByConv: {},
   compactingByConv: {},
   errorByConv: {},
   dreamProgress: null,
@@ -308,6 +302,8 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
                     resultJson: null,
                     status: 'running',
                     durationMs: null,
+                    seq: ev.seq,
+                    kind: 'tool',
                   },
                 ],
               },
@@ -415,12 +411,35 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
         break;
 
       case 'nudge_injected':
-        set((s) => ({
-          nudgeByConv: {
-            ...s.nudgeByConv,
-            [ev.conversation_id]: { summary: ev.summary, kind: ev.nudge_kind },
-          },
-        }));
+        set((s) => {
+          const cur = s.liveTurnsByConv[ev.conversation_id];
+          if (!cur || ev.seq <= cur.lastSeq) return s;
+          return {
+            liveTurnsByConv: {
+              ...s.liveTurnsByConv,
+              [ev.conversation_id]: {
+                ...cur,
+                lastSeq: ev.seq,
+                tools: [
+                  ...cur.tools,
+                  {
+                    toolRunId: `nudge-${ev.turn_id}-${ev.seq}`,
+                    toolName: 'nudge',
+                    toolSummary: ev.summary,
+                    toolAction: ev.summary,
+                    argsPreview: JSON.stringify({ kind: ev.nudge_kind, names: ev.nudge_names }),
+                    outputStream: '',
+                    resultJson: null,
+                    status: 'noted',
+                    durationMs: null,
+                    seq: ev.seq,
+                    kind: 'nudge',
+                  },
+                ],
+              },
+            },
+          };
+        });
         break;
 
       case 'usage_updated':
@@ -504,9 +523,6 @@ export const useChatStreamStore = create<ChatStreamState>((set, get) => ({
         break;
     }
   },
-
-  dismissNudge: (convId) =>
-    set((s) => ({ nudgeByConv: { ...s.nudgeByConv, [convId]: null } })),
 
   appendOptimisticUserMessage: (convId, content) => {
     const tempId = `optimistic-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;

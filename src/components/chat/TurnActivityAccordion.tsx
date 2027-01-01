@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ChevronDown, ChevronRight, FileCode2, FilePlus2, Loader2, Search, Terminal } from 'lucide-react';
+import { ChevronDown, ChevronRight, FileCode2, FilePlus2, Loader2, Search, Sparkles, Terminal } from 'lucide-react';
 import { extractExitCode, ToolExpandedView, ToolOutcomeChip } from './ToolExpandedView';
 
 export interface ActivityToolItem {
@@ -11,6 +11,7 @@ export interface ActivityToolItem {
   resultJson: string | null;
   liveOutput?: string;
   durationMs?: number | null;
+  kind?: 'tool' | 'nudge';
 }
 
 function safeJson(raw: string | null | undefined): Record<string, unknown> | null {
@@ -44,18 +45,19 @@ export function formatDuration(ms: number): string {
 }
 
 function summarizeGroup(tools: ActivityToolItem[]): string {
-  const read = tools.some((t) =>
+  const realTools = tools.filter((t) => t.kind !== 'nudge');
+  const read = realTools.some((t) =>
     ['view_file', 'list_dir', 'find_files', 'grep_search'].includes(t.toolName),
   );
-  const cmd = tools.some((t) => t.toolName === 'run_command');
-  const edit = tools.some((t) =>
+  const cmd = realTools.some((t) => t.toolName === 'run_command');
+  const edit = realTools.some((t) =>
     ['write_to_file', 'replace_file_content', 'multi_replace_file_content'].includes(t.toolName),
   );
   const parts: string[] = [];
   if (read) parts.push('Explored files');
   if (cmd) parts.push('ran commands');
   if (edit) parts.push('edited files');
-  if (parts.length === 0) return `${tools.length} tool ${tools.length === 1 ? 'call' : 'calls'}`;
+  if (parts.length === 0) return `${realTools.length} tool ${realTools.length === 1 ? 'call' : 'calls'}`;
   const joined = parts.join(', ');
   return joined.charAt(0).toUpperCase() + joined.slice(1);
 }
@@ -120,11 +122,16 @@ export function TurnActivityAccordion({
   const [expandedRowId, setExpandedRowId] = useState<string | null>(null);
   if (tools.length === 0) return null;
 
-  const totalMs = tools.reduce((acc, t) => acc + (t.durationMs ?? 0), 0);
-  const activeTool = isStreaming ? tools.find((t) => t.status === 'running') ?? tools[tools.length - 1] : null;
+  const realTools = tools.filter((t) => t.kind !== 'nudge');
+  const totalMs = realTools.reduce((acc, t) => acc + (t.durationMs ?? 0), 0);
+  const activeTool = isStreaming
+    ? realTools.find((t) => t.status === 'running') ?? realTools[realTools.length - 1]
+    : null;
   const headerLabel = activeTool
     ? `${activeTool.toolSummary || activeTool.toolName} ${totalMs > 0 ? formatDuration(totalMs) : ''}`.trim()
-    : `Worked for ${totalMs > 0 ? formatDuration(totalMs) : '<1s'}`;
+    : realTools.length === 0
+      ? 'Context note'
+      : `Worked for ${totalMs > 0 ? formatDuration(totalMs) : '<1s'}`;
 
   return (
     <div className="space-y-0.5">
@@ -142,6 +149,17 @@ export function TurnActivityAccordion({
         <div className="ml-1 space-y-0.5 border-l border-[#262c36]/80 pl-3 pt-0.5">
           <div className="pb-0.5 text-[11px] font-medium text-slate-500">{summarizeGroup(tools)}</div>
           {tools.map((t) => {
+            if (t.kind === 'nudge') {
+              return (
+                <div
+                  key={t.id}
+                  className="flex w-full items-center gap-2 rounded-xl px-2 py-0.5 text-[11px] text-slate-500"
+                >
+                  <Sparkles className="h-3 w-3 shrink-0 text-slate-500/80" />
+                  <span className="min-w-0 flex-1 truncate">{t.toolSummary}</span>
+                </div>
+              );
+            }
             const d = describeRow(t);
             const rowOpen = expandedRowId === t.id;
             const exitCode = t.toolName === 'run_command' ? extractExitCode(t.resultJson) : null;

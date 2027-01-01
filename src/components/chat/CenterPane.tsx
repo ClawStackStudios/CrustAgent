@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle, ArchiveRestore, ArrowDown, FolderPlus, KeyRound, Lock, Sparkles, Unlock, X,
+  AlertTriangle, ArchiveRestore, ArrowDown, FolderPlus, KeyRound, Lock, Unlock, X,
 } from 'lucide-react';
 import { formatIpcError, ipc } from '../../lib/ipc';
 import type { SkillSummary } from '../../lib/types';
@@ -45,8 +45,8 @@ export function CenterPane() {
   );
   const { apiKeyStatus, models, settings, error: settingsError, openModal, selectModel, unlockVault } = useSettingsStore();
   const {
-    detailsByConv, liveTurnsByConv, pendingGatesByConv, usageByConv, nudgeByConv,
-    compactingByConv, errorByConv, dismissNudge, clearError, resolveGate, updateConversationRecord,
+    detailsByConv, liveTurnsByConv, pendingGatesByConv, usageByConv,
+    compactingByConv, errorByConv, clearError, resolveGate, updateConversationRecord,
   } = useChatStreamStore();
   const setRightTab = useBrainPanelStore((s) => s.setActiveTab);
   const setRightMode = useBrainPanelStore((s) => s.setMode);
@@ -77,7 +77,6 @@ export function CenterPane() {
     useStepsStore((s) => (activeConversationId ? s.byConv[activeConversationId] : undefined)) ??
     EMPTY_STEPS;
   const usage = activeConversationId ? usageByConv[activeConversationId] ?? null : null;
-  const nudge = activeConversationId ? nudgeByConv[activeConversationId] ?? null : null;
   const compactStage = activeConversationId ? compactingByConv[activeConversationId] ?? null : null;
   const turnErr = activeConversationId ? errorByConv[activeConversationId] ?? null : null;
 
@@ -378,6 +377,7 @@ export function CenterPane() {
                         resultJson: t.resultJson,
                         liveOutput: t.outputStream,
                         durationMs: t.durationMs,
+                        kind: t.kind,
                       }))}
                     />
                   )}
@@ -409,25 +409,6 @@ export function CenterPane() {
                   }}
                 />
               ))}
-
-              {/* Ephemeral Nudge Banner */}
-              {nudge && activeConversationId && (
-                <div className="flex items-center justify-between rounded-lg border border-violet-400/35 bg-violet-500/10 px-3.5 py-2 text-xs text-violet-200">
-                  <div className="flex items-center gap-2">
-                    <Sparkles className="h-3.5 w-3.5 text-violet-400" />
-                    <span>
-                      Nudge triggered: <strong>{nudge.summary}</strong> (ephemeral)
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => dismissNudge(activeConversationId)}
-                    className="rounded p-0.5 text-violet-300 hover:bg-violet-500/20"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              )}
 
               {/* Compaction progress cue */}
               {compactStage && (
