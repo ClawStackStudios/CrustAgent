@@ -11,6 +11,7 @@ import type { VaultUnlockMode } from '../../lib/types';
 import { useSettingsStore } from '../../state/useSettingsStore';
 import { StatusPill } from '../shared/StatusPill';
 import { DecisionModelSection } from './DecisionModelSection';
+import { ClassifierModelSection } from './ClassifierModelSection';
 import { ModelCatalogSection } from './ModelCatalogSection';
 
 export function OpenRouterTab() {
@@ -422,6 +423,9 @@ export function OpenRouterTab() {
 
       {/* Decision Models */}
       <DecisionModelSection />
+
+      {/* Classifier Model */}
+      <ClassifierModelSection />
     </div>
   );
 }
