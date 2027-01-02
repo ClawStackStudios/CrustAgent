@@ -159,7 +159,7 @@ export function PermissionsTab() {
           <select
             value={classifierModelId}
             onChange={(e) =>
-              void updateSettings({ classifier_model_id: e.target.value } as Partial<typeof settings>)
+              void updateSettings({ classifier_model_id: e.target.value || null })
             }
             disabled={classifierMode !== 'auto'}
             className="min-w-[220px] flex-1 rounded-md border border-[#262c36] bg-[#0d1117] px-2.5 py-1.5 text-xs text-slate-200 disabled:opacity-50"

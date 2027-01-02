@@ -4,6 +4,7 @@ import { formatIpcError, ipc } from '../../lib/ipc';
 import type { DreamerConfig, DreamTriggerMode } from '../../lib/types';
 import { useSettingsStore } from '../../state/useSettingsStore';
 import { useWorkbenchStore } from '../../state/useWorkbenchStore';
+import { ModelPickerList } from './ModelPickerList';
 
 const DEFAULT_DREAMER: DreamerConfig = {
   trigger_mode: 'manual',
@@ -78,9 +79,9 @@ export function BackgroundAgentTab() {
         </div>
       )}
 
-      {/* Trigger & Model */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <label className="block space-y-1">
+      {/* Trigger & Dreamer Model */}
+      <div className="space-y-3">
+        <label className="block max-w-xs space-y-1">
           <span className="text-[11px] font-medium text-slate-300">Trigger Mode</span>
           <select
             value={cfg.trigger_mode}
@@ -93,55 +94,43 @@ export function BackgroundAgentTab() {
           </select>
         </label>
 
-        <div className="space-y-1.5">
-          <label className="block space-y-1">
-            <span className="text-[11px] font-medium text-slate-300">Dreamer Model</span>
-            <select
-              value={cfg.dreamer_model_id ?? ''}
-              onChange={(e) => patchDreamer({ dreamer_model_id: e.target.value || null })}
-              className="w-full rounded-lg border border-[#262c36] bg-[#0d1117] px-2.5 py-1.5 text-xs text-slate-200 focus:border-violet-400 focus:outline-none"
-            >
-              <option value="">Inherit Classifier / Default Model</option>
-              {cfg.dreamer_model_id && !models.some((m) => m.id === cfg.dreamer_model_id) && (
-                <option value={cfg.dreamer_model_id}>{cfg.dreamer_model_id} (custom)</option>
-              )}
-              {models.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name} ({m.id})
-                </option>
-              ))}
-            </select>
-          </label>
-          <div className="flex items-center gap-1.5">
-            <input
-              type="text"
-              value={cfg.dreamer_model_id ?? ''}
-              onChange={(e) => patchDreamer({ dreamer_model_id: e.target.value.trim() || null })}
-              placeholder="Or enter model ID (e.g. openrouter/free)"
-              className="min-w-0 flex-1 rounded-lg border border-[#262c36] bg-[#0d1117] px-2.5 py-1 font-mono text-[11px] text-slate-200 placeholder:text-slate-500 focus:border-violet-400 focus:outline-none"
-            />
+        <div className="space-y-2 rounded-xl border border-[#262c36] bg-[#0d1117]/60 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span className="text-[11px] font-medium text-slate-300">Dreamer Model</span>
+              <p className="font-mono text-[10px] text-slate-500">
+                Resolves to:{' '}
+                <span className="text-violet-300">
+                  {cfg.dreamer_model_id
+                    ? cfg.dreamer_model_id
+                    : settings.classifier_model_id
+                      ? `${settings.classifier_model_id} (classifier)`
+                      : settings.default_model_id
+                        ? `${settings.default_model_id} (default)`
+                        : 'none configured'}
+                </span>
+              </p>
+            </div>
             {cfg.dreamer_model_id && (
               <button
                 type="button"
                 onClick={() => patchDreamer({ dreamer_model_id: null })}
-                className="rounded-lg border border-[#262c36] bg-[#161b22] px-2 py-1 text-[10px] text-slate-400 transition hover:text-slate-100"
+                className="rounded-lg border border-[#262c36] bg-[#161b22] px-2.5 py-1 text-[10px] font-medium text-slate-300 transition hover:text-slate-100"
               >
-                Reset
+                Reset to inherit
               </button>
             )}
           </div>
-          <p className="font-mono text-[10px] text-slate-500">
-            Resolves to:{' '}
-            <span className="text-slate-300">
-              {cfg.dreamer_model_id
-                ? cfg.dreamer_model_id
-                : settings.classifier_model_id
-                  ? `${settings.classifier_model_id} (classifier)`
-                  : settings.default_model_id
-                    ? `${settings.default_model_id} (default)`
-                    : 'none configured'}
-            </span>
-          </p>
+          <ModelPickerList
+            models={models}
+            selectedModelId={cfg.dreamer_model_id ?? null}
+            onSelect={(modelId) => patchDreamer({ dreamer_model_id: modelId })}
+            placeholder="Filter Dreamer models (e.g. gemini, claude, deepseek)..."
+            emptyHint='Sync models in OpenRouter & Models first.'
+            showReasoningBadge
+            accent="violet"
+            maxHeightClass="max-h-48"
+          />
         </div>
       </div>
 
